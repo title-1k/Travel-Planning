@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { CATEGORY_META, type MapStopItem } from '../types/trip';
 import { detectStopHighlight } from '../lib/stopHighlight';
+import {
+  formatTravelDuration,
+  parseTravelStopTitle,
+  TRAVEL_MODE_ICONS,
+} from '../lib/travelMeta';
 import type { TravelPairSelection } from './TravelModal';
 
 interface TimetableViewProps {
@@ -428,6 +433,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   hoverTargetId === stop.id && draggingStopId !== null && draggingStopId !== stop.id;
                 const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
                 const isTransit = stop.category === 'transit';
+                const travelInfo = isTransit ? parseTravelStopTitle(stop.placeName) : null;
+                const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
+                const travelDuration = isTransit
+                  ? formatTravelDuration(stop.startTime, stop.endTime)
+                  : '';
                 const highlight = !isTransit
                   ? detectStopHighlight(stop.placeName, stop.notes)
                   : null;
@@ -539,36 +549,65 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               </span>
                             </div>
                           )}
-                          <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] break-words">
-                            {stop.placeName}
-                          </div>
-                          <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                            {highlight && (
-                              <span
-                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border leading-none ${highlight.badgeClass}`}
-                              >
-                                {highlight.label}
-                              </span>
-                            )}
-                            <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
-                            {(stop.formattedAddress || stop.notes) && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="break-words sm:hidden">
-                                  {stop.formattedAddress || stop.notes}
-                                </span>
-                                <span className="hidden sm:inline break-words max-w-[240px]">
-                                  {stop.notes || stop.formattedAddress}
-                                </span>
-                              </>
-                            )}
-                          </div>
+                          {isTransit && travelInfo && TravelIcon ? (
+                            <>
+                              <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex items-center gap-1.5 min-w-0">
+                                <TravelIcon
+                                  className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-700 shrink-0"
+                                  aria-label={travelInfo.mode}
+                                />
+                                <span className="break-words min-w-0">{travelInfo.route}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                {travelDuration && (
+                                  <span className="font-mono font-semibold text-cyan-800">
+                                    {travelDuration}
+                                  </span>
+                                )}
+                                {stop.notes && (
+                                  <>
+                                    {travelDuration && <span aria-hidden="true">·</span>}
+                                    <span className="break-words max-w-[240px]">
+                                      {stop.notes}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] break-words">
+                                {stop.placeName}
+                              </div>
+                              <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                                {highlight && (
+                                  <span
+                                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border leading-none ${highlight.badgeClass}`}
+                                  >
+                                    {highlight.label}
+                                  </span>
+                                )}
+                                <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
+                                {(stop.formattedAddress || stop.notes) && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="break-words sm:hidden">
+                                      {stop.formattedAddress || stop.notes}
+                                    </span>
+                                    <span className="hidden sm:inline break-words max-w-[240px]">
+                                      {stop.notes || stop.formattedAddress}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </>
+                          )}
                         </div>
                       </td>
 
                       <td className="hidden sm:table-cell py-2 px-3 align-middle">
                         <div className="text-xs text-slate-700 leading-[1.6] break-words max-w-[320px]">
-                          {stop.formattedAddress || '—'}
+                          {isTransit ? travelDuration || '—' : stop.formattedAddress || '—'}
                         </div>
                       </td>
 

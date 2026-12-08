@@ -8,6 +8,7 @@ import {
   type StopHighlightType,
 } from '../lib/stopHighlight';
 import type { UpsertStopInput } from '../services/tripService';
+import { IosTimeWheelPicker } from './IosWheelPicker';
 import {
   CATEGORY_META,
   type MapStopItem,
@@ -25,9 +26,6 @@ interface StopModalProps {
   onClose: () => void;
   onSave: (input: UpsertStopInput) => Promise<void>;
 }
-
-const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
-const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
 function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
@@ -91,48 +89,6 @@ function getSuggestedSlotForDay(
   const endTime = fromMinutes(Math.min(23 * 60 + 59, nextStartMins + 60));
   return resolveNextAvailableSlot(dayStops, startTime, endTime);
 }
-
-interface Time24SelectProps {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-}
-
-const Time24Select: React.FC<Time24SelectProps> = ({ label, value, onChange }) => {
-  const [rawH = '09', rawM = '00'] = value.split(':');
-  const hour = HOURS_24.includes(rawH) ? rawH : '09';
-  const minute = MINUTES_60.includes(rawM) ? rawM : '00';
-
-  return (
-    <div className="flex items-center border border-slate-300 rounded-lg bg-white focus-within:ring-2 focus-within:ring-blue-600 px-2 py-1.5">
-      <select
-        aria-label={`${label} hour (24-hour)`}
-        value={hour}
-        onChange={(e) => onChange(`${e.target.value}:${minute}`)}
-        className="flex-1 min-w-0 bg-transparent text-base sm:text-sm font-mono tabular-nums text-slate-900 text-center focus:outline-none cursor-pointer"
-      >
-        {HOURS_24.map((h) => (
-          <option key={h} value={h}>
-            {h}
-          </option>
-        ))}
-      </select>
-      <span className="px-1 font-mono text-sm font-semibold text-slate-400 select-none">:</span>
-      <select
-        aria-label={`${label} minute`}
-        value={minute}
-        onChange={(e) => onChange(`${hour}:${e.target.value}`)}
-        className="flex-1 min-w-0 bg-transparent text-base sm:text-sm font-mono tabular-nums text-slate-900 text-center focus:outline-none cursor-pointer"
-      >
-        {MINUTES_60.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-};
 
 export const StopModal: React.FC<StopModalProps> = ({
   isOpen,
@@ -407,14 +363,14 @@ export const StopModal: React.FC<StopModalProps> = ({
               </div>
             </div>
 
-            {/* Start Time & End Time (24-Hour) */}
+            {/* Start Time & End Time (iOS 24-Hour Wheel Pickers) */}
             <div>
               <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                 <div className="min-w-0">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Start Time (24h)
                   </label>
-                  <Time24Select
+                  <IosTimeWheelPicker
                     label="Start Time"
                     value={startTime}
                     onChange={(val) => {
@@ -427,7 +383,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     End Time (24h)
                   </label>
-                  <Time24Select
+                  <IosTimeWheelPicker
                     label="End Time"
                     value={endTime}
                     onChange={(val) => {

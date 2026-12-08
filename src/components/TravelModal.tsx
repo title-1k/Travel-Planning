@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Clock, Navigation, X } from 'lucide-react';
+import {
+  parseTravelStopTitle,
+  TRAVEL_MODE_ICONS,
+  TRAVEL_MODES,
+  type TravelMode,
+} from '../lib/travelMeta';
 import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
 import type { MapStopItem } from '../types/trip';
+import { IosDurationWheelPicker } from './IosWheelPicker';
 
 export interface TravelPairSelection {
   dayNumber: number;
@@ -24,7 +31,6 @@ interface TravelModalProps {
   ) => Promise<void>;
 }
 
-const TRAVEL_MODES = ['Car', 'Train', 'Walk', 'Bus', 'Flight'] as const;
 const DURATION_PRESETS = [
   { label: '15m', mins: 15 },
   { label: '30m', mins: 30 },
@@ -56,15 +62,6 @@ function formatMins(diffMins: number): string {
   return `${mins}m`;
 }
 
-function detectModeFromTitle(title: string): (typeof TRAVEL_MODES)[number] {
-  for (const m of TRAVEL_MODES) {
-    if (title.startsWith(`${m}:`) || title.includes(`(${m})`)) {
-      return m;
-    }
-  }
-  return 'Car';
-}
-
 export const TravelModal: React.FC<TravelModalProps> = ({
   isOpen,
   dayCount,
@@ -77,7 +74,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const [dayNumber, setDayNumber] = useState(defaultDay);
   const [fromStopId, setFromStopId] = useState('');
   const [toStopId, setToStopId] = useState('');
-  const [mode, setMode] = useState<(typeof TRAVEL_MODES)[number]>('Car');
+  const [mode, setMode] = useState<TravelMode>('Car');
   const [durationMins, setDurationMins] = useState<number>(30);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -111,7 +108,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           5,
           toMinutes(existingTravel.endTime) - toMinutes(existingTravel.startTime)
         );
-        setMode(detectModeFromTitle(existingTravel.placeName));
+        setMode(parseTravelStopTitle(existingTravel.placeName).mode);
         setDurationMins(dur);
         setNotes(existingTravel.notes || '');
       } else {
@@ -151,7 +148,6 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const fromPlace = dayPlaces.find((s) => s.id === fromStopId);
   const toPlace = dayPlaces.find((s) => s.id === toStopId);
 
-  // Detect any existing transit stop strictly between fromPlace and toPlace on this day
   const resolvedExistingTravelId = useMemo(() => {
     if (initialPair?.existingTravelStopId) return initialPair.existingTravelStopId;
     if (!fromPlace || !toPlace) return null;
@@ -231,27 +227,6 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     return `Travel (${mode})`;
   }, [mode, fromPlace, toPlace]);
 
-  const selectedHours = Math.floor(durationMins / 60);
-  const selectedMins = durationMins % 60;
-  const minuteOptions = useMemo(() => {
-    const base = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
-    if (!base.includes(selectedMins)) {
-      base.push(selectedMins);
-      base.sort((a, b) => a - b);
-    }
-    return base;
-  }, [selectedMins]);
-
-  const handleHoursChange = (h: number) => {
-    const next = Math.max(5, h * 60 + selectedMins);
-    setDurationMins(next);
-  };
-
-  const handleMinutesChange = (m: number) => {
-    const next = Math.max(5, selectedHours * 60 + m);
-    setDurationMins(next);
-  };
-
   const handleSelectDay = (nextDay: number) => {
     setDayNumber(nextDay);
     const places = existingStops.filter(
@@ -309,7 +284,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           startTime: schedulePreview.travelStart,
           endTime: schedulePreview.travelEnd,
           placeName: computedTitle.slice(0, 160),
-          formattedAddress: `Travel duration: ${formatMins(schedulePreview.actualDuration)}`,
+          formattedAddress: `${formatMins(schedulePreview.actualDuration)}`,
           hasCoords: false,
           lat: 0,
           lng: 0,
@@ -332,6 +307,8 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   };
 
   if (!isOpen) return null;
+
+  const ActiveModeIcon = TRAVEL_MODE_ICONS[mode];
 
   return (
     <div
@@ -367,7 +344,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3.5 sm:space-y-4">
-            {/* Day + Route Selection (Compact summary if opened from + button) */}
+            {/* Day + Route Selection */}
             {initialPair && fromPlace && toPlace ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
@@ -446,30 +423,35 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               </div>
             ) : (
               <>
-                {/* Travel Mode */}
+                {/* Transport Icons Only (no words) */}
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Travel By
+                    Transportation
                   </label>
                   <div className="grid grid-cols-5 gap-1.5">
-                    {TRAVEL_MODES.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setMode(m)}
-                        className={`py-2 px-1 text-xs font-medium rounded-lg border transition-colors ${
-                          mode === m
-                            ? 'bg-cyan-700 text-white border-cyan-700'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        {m}
-                      </button>
-                    ))}
+                    {TRAVEL_MODES.map((m) => {
+                      const ModeIcon = TRAVEL_MODE_ICONS[m];
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setMode(m)}
+                          aria-label={m}
+                          title={m}
+                          className={`py-2.5 px-1 flex items-center justify-center rounded-lg border transition-colors ${
+                            mode === m
+                              ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <ModeIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {/* Travel Duration Adjuster */}
+                {/* Travel Duration (Presets + iOS Wheel Picker) */}
                 <div className="space-y-2">
                   <label className="block text-xs font-medium text-slate-700">
                     Travel Duration
@@ -491,38 +473,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
-                    <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-                      <span className="text-xs text-slate-500 shrink-0">Hours</span>
-                      <select
-                        aria-label="Travel hours"
-                        value={selectedHours}
-                        onChange={(e) => handleHoursChange(Number(e.target.value))}
-                        className="flex-1 min-w-0 bg-transparent text-base sm:text-sm font-mono font-semibold text-slate-900 focus:outline-none"
-                      >
-                        {Array.from({ length: 13 }, (_, h) => (
-                          <option key={h} value={h}>
-                            {h}h
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-                      <span className="text-xs text-slate-500 shrink-0">Minutes</span>
-                      <select
-                        aria-label="Travel minutes"
-                        value={selectedMins}
-                        onChange={(e) => handleMinutesChange(Number(e.target.value))}
-                        className="flex-1 min-w-0 bg-transparent text-base sm:text-sm font-mono font-semibold text-slate-900 focus:outline-none"
-                      >
-                        {minuteOptions.map((m) => (
-                          <option key={m} value={m}>
-                            {String(m).padStart(2, '0')}m
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                  <IosDurationWheelPicker
+                    durationMins={durationMins}
+                    onChange={setDurationMins}
+                  />
                 </div>
 
                 {/* Live Automatic Adjustment Preview */}
@@ -534,7 +488,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                         <span>Updated Schedule</span>
                       </div>
                       <span className="font-mono font-semibold text-cyan-800 bg-white border border-cyan-200 px-2 py-0.5 rounded-md">
-                        {formatMins(schedulePreview.actualDuration)} travel
+                        {formatMins(schedulePreview.actualDuration)}
                       </span>
                     </div>
 
@@ -546,7 +500,12 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 font-semibold text-cyan-900">
-                        <span className="truncate">{mode} Travel</span>
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <ActiveModeIcon className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                          <span className="truncate">
+                            {fromPlace.placeName} → {toPlace.placeName}
+                          </span>
+                        </span>
                         <span className="font-mono tabular-nums shrink-0">
                           {schedulePreview.travelStart}–{schedulePreview.travelEnd}
                         </span>
