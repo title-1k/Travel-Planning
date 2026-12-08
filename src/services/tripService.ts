@@ -134,7 +134,19 @@ export function subscribeTripStops(
       }));
       rows.sort((a, b) => {
         if (a.dayNumber !== b.dayNumber) return a.dayNumber - b.dayNumber;
-        return a.startTime.localeCompare(b.startTime);
+        const aHl = a.category !== 'transit' ? detectStopHighlight(a.placeName, a.notes)?.type : null;
+        const bHl = b.category !== 'transit' ? detectStopHighlight(b.placeName, b.notes)?.type : null;
+        if (aHl === 'start_trip' && bHl !== 'start_trip') return -1;
+        if (bHl === 'start_trip' && aHl !== 'start_trip') return 1;
+        if (aHl === 'arrive_home' && bHl !== 'arrive_home') return 1;
+        if (bHl === 'arrive_home' && aHl !== 'arrive_home') return -1;
+        const startCmp = a.startTime.localeCompare(b.startTime);
+        if (startCmp !== 0) return startCmp;
+        const endCmp = a.endTime.localeCompare(b.endTime);
+        if (endCmp !== 0) return endCmp;
+        if (a.category === 'transit' && b.category !== 'transit') return 1;
+        if (a.category !== 'transit' && b.category === 'transit') return -1;
+        return 0;
       });
       onData(rows);
     },
@@ -214,6 +226,49 @@ export async function createTrip(user: User, input: CreateTripInput): Promise<st
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    // Automatically add Start Trip at top (Day 1) and End Trip at bottom (last day)
+    const milestoneBatch = writeBatch(db);
+    const startTripId = generateSafeId('stp');
+    const endTripId = generateSafeId('stp');
+    milestoneBatch.set(doc(db, 'trips', tripId, 'stops', startTripId), {
+      tripId,
+      dayNumber: 1,
+      startTime: '08:00',
+      endTime: '09:00',
+      placeName: 'Start Trip',
+      formattedAddress: '',
+      hasCoords: false,
+      lat: 0,
+      lng: 0,
+      category: 'sightseeing',
+      customPhotoUrl: '',
+      hasUploadedPhoto: false,
+      notes: '',
+      createdByUid: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    milestoneBatch.set(doc(db, 'trips', tripId, 'stops', endTripId), {
+      tripId,
+      dayNumber: safeDayCount,
+      startTime: safeDayCount === 1 ? '09:00' : '17:00',
+      endTime: safeDayCount === 1 ? '10:00' : '18:00',
+      placeName: 'End Trip',
+      formattedAddress: '',
+      hasCoords: false,
+      lat: 0,
+      lng: 0,
+      category: 'sightseeing',
+      customPhotoUrl: '',
+      hasUploadedPhoto: false,
+      notes: '',
+      createdByUid: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await milestoneBatch.commit();
+
     return tripId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -222,7 +277,9 @@ export async function createTrip(user: User, input: CreateTripInput): Promise<st
 
 export async function updateTripDetails(
   tripId: string,
-  input: CreateTripInput
+  input: CreateTripInput,
+  existingStops: TripStop[] = [],
+  userUid = ''
 ): Promise<void> {
   const path = `trips/${tripId}`;
   const safeStartDate = DATE_PATTERN.test(input.startDate) ? input.startDate : '2026-12-10';
@@ -240,8 +297,243 @@ export async function updateTripDetails(
       notes: clampString(input.notes, 1000),
       updatedAt: serverTimestamp(),
     });
+
+    if (existingStops.length > 0 && userUid) {
+      const endTripStop = existingStops.find(
+        (s) =>
+          s.category !== 'transit' &&
+          detectStopHighlight(s.placeName, s.notes)?.type === 'arrive_home'
+      );
+      if (endTripStop && endTripStop.dayNumber !== safeDayCount) {
+        const oldDay = endTripStop.dayNumber;
+        const oldDayRemaining = existingStops.filter(
+          (s) => s.dayNumber === oldDay && s.id !== endTripStop.id
+        );
+        const targetDayExisting = existingStops.filter(
+          (s) => s.dayNumber === safeDayCount && s.id !== endTripStop.id
+        );
+        const dur = Math.max(
+          0,
+          parseTimeMinutes(endTripStop.endTime) - parseTimeMinutes(endTripStop.startTime)
+        );
+        const targetLast = targetDayExisting[targetDayExisting.length - 1] ?? null;
+        const newStartMins = targetLast ? parseTimeMinutes(targetLast.endTime) : 17 * 60;
+        const newEndMins = Math.min(23 * 60 + 59, newStartMins + (dur || 60));
+        const movedEndTrip: TripStop = {
+          ...endTripStop,
+          dayNumber: safeDayCount,
+          startTime: formatTimeMinutes(newStartMins),
+          endTime: formatTimeMinutes(newEndMins),
+        };
+
+        const oldPlan = buildReconciledDayPlan(oldDayRemaining, {
+          tripId,
+          dayNumber: oldDay,
+          userUid,
+          flowMode: 'full',
+          anchorStartMins:
+            oldDayRemaining.length > 0
+              ? parseTimeMinutes(oldDayRemaining[0].startTime)
+              : undefined,
+          existingIds: new Set(oldDayRemaining.map((s) => s.id)),
+        });
+
+        const newDayItems = sortDayStopsChronologically([...targetDayExisting, movedEndTrip]);
+        const newPlan = buildReconciledDayPlan(newDayItems, {
+          tripId,
+          dayNumber: safeDayCount,
+          userUid,
+          flowMode: 'preserve-edits',
+          existingIds: new Set(newDayItems.map((s) => s.id)),
+        });
+
+        const batch = writeBatch(db);
+        const handledUpdates = new Set<string>();
+        for (const plan of [oldPlan, newPlan]) {
+          for (const c of plan.creates) {
+            batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
+              tripId,
+              dayNumber: c.dayNumber,
+              startTime: c.startTime,
+              endTime: c.endTime,
+              placeName: clampString(c.placeName, 160) || 'Unnamed Place',
+              formattedAddress: clampString(c.formattedAddress, 300),
+              hasCoords: Boolean(c.hasCoords),
+              lat: c.hasCoords ? c.lat : 0,
+              lng: c.hasCoords ? c.lng : 0,
+              category: c.category,
+              customPhotoUrl: clampString(c.customPhotoUrl, 600),
+              hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
+              notes: clampString(c.notes, 600),
+              createdByUid: userUid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          for (const u of plan.updates) {
+            handledUpdates.add(u.id);
+            batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
+              dayNumber: u.dayNumber,
+              startTime: u.startTime,
+              endTime: u.endTime,
+              placeName: clampString(u.placeName, 160) || 'Unnamed Place',
+              formattedAddress: clampString(u.formattedAddress, 300),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          for (const delId of plan.deletes) {
+            batch.delete(doc(db, 'trips', tripId, 'stops', delId));
+          }
+        }
+        if (!handledUpdates.has(endTripStop.id)) {
+          batch.update(doc(db, 'trips', tripId, 'stops', endTripStop.id), {
+            dayNumber: movedEndTrip.dayNumber,
+            startTime: movedEndTrip.startTime,
+            endTime: movedEndTrip.endTime,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function ensureTripStartAndEndMilestones(
+  tripId: string,
+  dayCount: number,
+  existingStops: TripStop[],
+  userUid: string
+): Promise<void> {
+  if (!userUid) return;
+  const safeDayCount = Math.min(30, Math.max(1, Math.round(dayCount)));
+  const hasStartTrip = existingStops.some(
+    (s) =>
+      s.category !== 'transit' &&
+      detectStopHighlight(s.placeName, s.notes)?.type === 'start_trip'
+  );
+  const hasEndTrip = existingStops.some(
+    (s) =>
+      s.category !== 'transit' &&
+      detectStopHighlight(s.placeName, s.notes)?.type === 'arrive_home'
+  );
+
+  if (hasStartTrip && hasEndTrip) return;
+
+  const path = `trips/${tripId}/stops`;
+  try {
+    const batch = writeBatch(db);
+    let createdStartEndTime = '09:00';
+
+    if (!hasStartTrip) {
+      const day1Stops = sortDayStopsChronologically(
+        existingStops.filter((s) => s.dayNumber === 1)
+      );
+      const firstPlace = day1Stops.find((s) => s.category !== 'transit') ?? null;
+      let startStr = '08:00';
+      let endStr = '09:00';
+
+      if (firstPlace) {
+        const firstStartMins = parseTimeMinutes(firstPlace.startTime);
+        const startMins = Math.max(0, firstStartMins - 60);
+        startStr = formatTimeMinutes(startMins);
+        endStr = formatTimeMinutes(firstStartMins);
+        const firstIdx = day1Stops.findIndex((s) => s.id === firstPlace.id);
+        for (let i = 0; i < firstIdx; i += 1) {
+          if (day1Stops[i].category === 'transit') {
+            batch.delete(doc(db, 'trips', tripId, 'stops', day1Stops[i].id));
+          }
+        }
+      }
+
+      createdStartEndTime = endStr;
+      const startId = generateSafeId('stp');
+      batch.set(doc(db, 'trips', tripId, 'stops', startId), {
+        tripId,
+        dayNumber: 1,
+        startTime: startStr,
+        endTime: endStr,
+        placeName: 'Start Trip',
+        formattedAddress: '',
+        hasCoords: false,
+        lat: 0,
+        lng: 0,
+        category: 'sightseeing',
+        customPhotoUrl: '',
+        hasUploadedPhoto: false,
+        notes: '',
+        createdByUid: userUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (!hasEndTrip) {
+      const lastDayStops = sortDayStopsChronologically(
+        existingStops.filter((s) => s.dayNumber === safeDayCount)
+      );
+      let lastPlace: TripStop | null = null;
+      let lastPlaceIdx = -1;
+      for (let i = lastDayStops.length - 1; i >= 0; i -= 1) {
+        if (lastDayStops[i].category !== 'transit') {
+          lastPlace = lastDayStops[i];
+          lastPlaceIdx = i;
+          break;
+        }
+      }
+
+      let endStartStr = safeDayCount === 1 ? createdStartEndTime : '17:00';
+      let endEndStr = safeDayCount === 1 ? formatTimeMinutes(parseTimeMinutes(createdStartEndTime) + 60) : '18:00';
+
+      if (lastPlace) {
+        const lastEndMins = parseTimeMinutes(lastPlace.endTime);
+        endStartStr = formatTimeMinutes(lastEndMins);
+        endEndStr = formatTimeMinutes(Math.min(23 * 60 + 59, lastEndMins + 60));
+        for (let i = lastPlaceIdx + 1; i < lastDayStops.length; i += 1) {
+          if (lastDayStops[i].category === 'transit') {
+            batch.delete(doc(db, 'trips', tripId, 'stops', lastDayStops[i].id));
+          }
+        }
+      } else if (safeDayCount === 1 && hasStartTrip) {
+        const startStop = existingStops.find(
+          (s) =>
+            s.dayNumber === 1 &&
+            s.category !== 'transit' &&
+            detectStopHighlight(s.placeName, s.notes)?.type === 'start_trip'
+        );
+        if (startStop) {
+          const sEndMins = parseTimeMinutes(startStop.endTime);
+          endStartStr = formatTimeMinutes(sEndMins);
+          endEndStr = formatTimeMinutes(Math.min(23 * 60 + 59, sEndMins + 60));
+        }
+      }
+
+      const endId = generateSafeId('stp');
+      batch.set(doc(db, 'trips', tripId, 'stops', endId), {
+        tripId,
+        dayNumber: safeDayCount,
+        startTime: endStartStr,
+        endTime: endEndStr,
+        placeName: 'End Trip',
+        formattedAddress: '',
+        hasCoords: false,
+        lat: 0,
+        lng: 0,
+        category: 'sightseeing',
+        customPhotoUrl: '',
+        hasUploadedPhoto: false,
+        notes: '',
+        createdByUid: userUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
@@ -385,6 +677,12 @@ function isSkipTravelPair(prevPlace: TripStop, nextPlace: TripStop): boolean {
 
 function sortDayStopsChronologically(list: TripStop[]): TripStop[] {
   return [...list].sort((a, b) => {
+    const aHl = a.category !== 'transit' ? detectStopHighlight(a.placeName, a.notes)?.type : null;
+    const bHl = b.category !== 'transit' ? detectStopHighlight(b.placeName, b.notes)?.type : null;
+    if (aHl === 'start_trip' && bHl !== 'start_trip') return -1;
+    if (bHl === 'start_trip' && aHl !== 'start_trip') return 1;
+    if (aHl === 'arrive_home' && bHl !== 'arrive_home') return 1;
+    if (bHl === 'arrive_home' && aHl !== 'arrive_home') return -1;
     const startDiff = parseTimeMinutes(a.startTime) - parseTimeMinutes(b.startTime);
     if (startDiff !== 0) return startDiff;
     const endDiff = parseTimeMinutes(a.endTime) - parseTimeMinutes(b.endTime);
@@ -631,6 +929,10 @@ function buildReconciledDayPlan(
     for (let i = 0; i < planned.length; i += 1) {
       const entry = planned[i];
       const prevEntry = i > 0 ? planned[i - 1] : null;
+      const entryHl =
+        entry.stop.category !== 'transit'
+          ? detectStopHighlight(entry.stop.placeName, entry.stop.notes)
+          : null;
       let nextStart = entry.stop.startTime;
       let nextEnd = entry.stop.endTime;
 
@@ -647,6 +949,17 @@ function buildReconciledDayPlan(
         if (gap < 5) {
           pushedCursor = tEndMins;
         }
+      } else if (entryHl?.type === 'arrive_home' && prevEntry) {
+        const dur = Math.max(
+          0,
+          parseTimeMinutes(entry.stop.endTime) - parseTimeMinutes(entry.stop.startTime)
+        );
+        const prevEndMins = parseTimeMinutes(prevEntry.stop.endTime);
+        const sStart = Math.min(23 * 60 + 59, prevEndMins);
+        const sEnd = Math.min(23 * 60 + 59, sStart + dur);
+        nextStart = formatTimeMinutes(sStart);
+        nextEnd = formatTimeMinutes(sEnd);
+        pushedCursor = sEnd;
       } else if (entry.structuralBoundary && prevEntry) {
         const dur = Math.max(
           0,

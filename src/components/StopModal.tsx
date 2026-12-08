@@ -8,7 +8,7 @@ import {
   type StopHighlightType,
 } from '../lib/stopHighlight';
 import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
-import { IosTimeWheelPicker } from './IosWheelPicker';
+import { IosDurationWheelPicker, IosTimeWheelPicker } from './IosWheelPicker';
 import {
   CATEGORY_META,
   type MapStopItem,
@@ -62,11 +62,19 @@ function resolveNextAvailableSlot(
   const rawDuration = toMinutes(requestedEnd) - toMinutes(requestedStart);
   const duration = rawDuration > 0 ? rawDuration : 60;
 
+  const activeDayStops = !isArriveHome
+    ? dayStops.filter(
+        (s) =>
+          s.category === 'transit' ||
+          detectStopHighlight(s.placeName, s.notes)?.type !== 'arrive_home'
+      )
+    : dayStops;
+
   let candidateMins = toMinutes(requestedStart);
   let safety = 0;
   while (safety < 24) {
     const candidateStr = fromMinutes(candidateMins);
-    const sameTimeStop = dayStops.find((s) => s.startTime === candidateStr);
+    const sameTimeStop = activeDayStops.find((s) => s.startTime === candidateStr);
     if (!sameTimeStop) {
       break;
     }
@@ -75,7 +83,7 @@ function resolveNextAvailableSlot(
     if (!isArriveHome && sameTimeStop.category !== 'transit') {
       const hl = detectStopHighlight(sameTimeStop.placeName, sameTimeStop.notes);
       const bumpedStr = fromMinutes(bumped);
-      const hasFollowingTransit = dayStops.some(
+      const hasFollowingTransit = activeDayStops.some(
         (s) => s.category === 'transit' && s.startTime === bumpedStr
       );
       if (hl?.type !== 'start_trip' && !hasFollowingTransit) {
@@ -100,7 +108,14 @@ function getSuggestedSlotForDay(
   day: number,
   isArriveHome = false
 ): { startTime: string; endTime: string } {
-  const dayStops = allStops.filter((s) => s.dayNumber === day);
+  const dayStops = allStops.filter((s) => {
+    if (s.dayNumber !== day) return false;
+    if (!isArriveHome && s.category !== 'transit') {
+      const hl = detectStopHighlight(s.placeName, s.notes);
+      if (hl?.type === 'arrive_home') return false;
+    }
+    return true;
+  });
   if (dayStops.length === 0) {
     return { startTime: '09:30', endTime: '11:00' };
   }
@@ -117,6 +132,15 @@ function getSuggestedSlotForDay(
   return resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
 }
 
+const PLACE_DURATION_PRESETS = [
+  { label: '30m', mins: 30 },
+  { label: '45m', mins: 45 },
+  { label: '1h', mins: 60 },
+  { label: '1.5h', mins: 90 },
+  { label: '2h', mins: 120 },
+  { label: '3h', mins: 180 },
+] as const;
+
 export const StopModal: React.FC<StopModalProps> = ({
   isOpen,
   dayCount,
@@ -128,6 +152,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   onSave,
 }) => {
   const [dayNumber, setDayNumber] = useState(defaultDay);
+  const [timeMode, setTimeMode] = useState<'range' | 'duration'>('range');
   const [startTime, setStartTime] = useState('09:30');
   const [endTime, setEndTime] = useState('11:00');
   const [hasCustomTime, setHasCustomTime] = useState(false);
@@ -148,6 +173,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setFormError(null);
+    setTimeMode('range');
 
     if (initialStop) {
       setDayNumber(initialStop.dayNumber);
@@ -205,9 +231,16 @@ export const StopModal: React.FC<StopModalProps> = ({
 
   const collidingSlotPreview = useMemo(() => {
     if (initialStop) return null;
-    const collides = dayStops.some((s) => s.startTime === startTime);
+    const checkStops = isArriveHome
+      ? dayStops
+      : dayStops.filter(
+          (s) =>
+            s.category === 'transit' ||
+            detectStopHighlight(s.placeName, s.notes)?.type !== 'arrive_home'
+        );
+    const collides = checkStops.some((s) => s.startTime === startTime);
     if (!collides) return null;
-    return resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
+    return resolveNextAvailableSlot(checkStops, startTime, endTime, isArriveHome);
   }, [initialStop, dayStops, startTime, endTime, isArriveHome]);
 
   const autoTravelPreview = useMemo(() => {
@@ -217,7 +250,11 @@ export const StopModal: React.FC<StopModalProps> = ({
     const effectiveDur = Math.max(0, toMinutes(effective.endTime) - effectiveStartMins);
 
     const dayPlaces = dayStops
-      .filter((s) => s.category !== 'transit')
+      .filter(
+        (s) =>
+          s.category !== 'transit' &&
+          detectStopHighlight(s.placeName, s.notes)?.type !== 'arrive_home'
+      )
       .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
     if (dayPlaces.length === 0) return null;
 
@@ -575,36 +612,139 @@ export const StopModal: React.FC<StopModalProps> = ({
               )}
             </div>
 
-            {/* Start Time & End Time (iOS 24-Hour Wheel Pickers) */}
+            {/* Time Selection: Start & End Time OR Duration (iOS Wheel Pickers) */}
             <div>
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-                <div className="min-w-0">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Start Time (24h)
-                  </label>
-                  <IosTimeWheelPicker
-                    label="Start Time"
-                    value={startTime}
-                    onChange={(val) => {
-                      setHasCustomTime(true);
-                      setStartTime(val);
-                    }}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    End Time (24h)
-                  </label>
-                  <IosTimeWheelPicker
-                    label="End Time"
-                    value={endTime}
-                    onChange={(val) => {
-                      setHasCustomTime(true);
-                      setEndTime(val);
-                    }}
-                  />
-                </div>
-              </div>
+              {(() => {
+                const rawDur = toMinutes(endTime) - toMinutes(startTime);
+                const durationMins = rawDur >= 5 ? rawDur : 60;
+                const handleDurationPick = (nextDurMins: number) => {
+                  const safeDur = Math.max(5, nextDurMins);
+                  const nextEndMins = Math.min(23 * 60 + 59, toMinutes(startTime) + safeDur);
+                  setHasCustomTime(true);
+                  setEndTime(fromMinutes(nextEndMins));
+                };
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setTimeMode('range')}
+                          className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                            timeMode === 'range'
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Start &amp; End Time
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (rawDur < 5) {
+                              setEndTime(
+                                fromMinutes(Math.min(23 * 60 + 59, toMinutes(startTime) + 60))
+                              );
+                            }
+                            setTimeMode('duration');
+                          }}
+                          className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                            timeMode === 'duration'
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Duration
+                        </button>
+                      </div>
+
+                      <span className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
+                        {rawDur > 0 ? formatDurationLabel(rawDur) : '0m'} ({startTime}–{endTime})
+                      </span>
+                    </div>
+
+                    {timeMode === 'range' ? (
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                        <div className="min-w-0">
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Start Time (24h)
+                          </label>
+                          <IosTimeWheelPicker
+                            label="Start Time"
+                            value={startTime}
+                            onChange={(val) => {
+                              setHasCustomTime(true);
+                              setStartTime(val);
+                            }}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            End Time (24h)
+                          </label>
+                          <IosTimeWheelPicker
+                            label="End Time"
+                            value={endTime}
+                            onChange={(val) => {
+                              setHasCustomTime(true);
+                              setEndTime(val);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                          {PLACE_DURATION_PRESETS.map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => handleDurationPick(preset.mins)}
+                              className={`py-1.5 px-2 text-xs font-mono font-medium rounded-lg border transition-colors ${
+                                durationMins === preset.mins
+                                  ? 'bg-blue-700 text-white border-blue-700'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                          <div className="min-w-0">
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              Start Time (24h)
+                            </label>
+                            <IosTimeWheelPicker
+                              label="Start Time"
+                              value={startTime}
+                              onChange={(val) => {
+                                setHasCustomTime(true);
+                                setStartTime(val);
+                                const nextEndMins = Math.min(
+                                  23 * 60 + 59,
+                                  toMinutes(val) + durationMins
+                                );
+                                setEndTime(fromMinutes(nextEndMins));
+                              }}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              Duration
+                            </label>
+                            <IosDurationWheelPicker
+                              label="Place duration"
+                              durationMins={durationMins}
+                              onChange={handleDurationPick}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               {activeHighlight && (
                 <p className="mt-1.5 text-[11px] text-slate-500">
                   {activeHighlight.timeHint}

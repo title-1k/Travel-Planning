@@ -28,6 +28,7 @@ import {
   createTrip,
   deleteTrip,
   deleteTripStop,
+  ensureTripStartAndEndMilestones,
   fetchSharedTripSnapshot,
   publishOrSyncShareLink,
   reorderTimetableStops,
@@ -78,7 +79,9 @@ function WorkspaceApp() {
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 
   const [stops, setStops] = useState<TripStop[]>([]);
+  const [stopsLoadedTripId, setStopsLoadedTripId] = useState<string | null>(null);
   const [photosByStopId, setPhotosByStopId] = useState<Record<string, string>>({});
+  const ensuredMilestonesRef = useRef<Set<string>>(new Set());
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
 
@@ -136,7 +139,9 @@ function WorkspaceApp() {
         setOwnedTrips([]);
         setSharedTrips([]);
         setStops([]);
+        setStopsLoadedTripId(null);
         setPhotosByStopId({});
+        ensuredMilestonesRef.current.clear();
         setSelectedTripId(null);
         setSharedSnapshot(null);
         setTripsLoaded(false);
@@ -292,14 +297,20 @@ function WorkspaceApp() {
       suspendTripListeners
     ) {
       setStops([]);
+      setStopsLoadedTripId(null);
       setPhotosByStopId({});
       return;
     }
+    setStopsLoadedTripId(null);
     const unsubStops = subscribeTripStops(
       activeTripId,
-      (nextStops) => setStops(nextStops),
+      (nextStops) => {
+        setStops(nextStops);
+        setStopsLoadedTripId(activeTripId);
+      },
       () => {
         setStops([]);
+        setStopsLoadedTripId(null);
       }
     );
     const unsubPhotos = subscribeTripPhotos(
@@ -363,9 +374,10 @@ function WorkspaceApp() {
   const handleSaveTrip = async (input: CreateTripInput) => {
     if (!user) return;
     if (editingTrip) {
-      await updateTripDetails(editingTrip.id, input);
+      await updateTripDetails(editingTrip.id, input, stops, user.uid);
     } else {
       const newId = await createTrip(user, input);
+      ensuredMilestonesRef.current.add(newId);
       setActiveCollectionTab('mine');
       setSelectedTripId(newId);
     }
@@ -460,6 +472,36 @@ function WorkspaceApp() {
       userEmail &&
       (isOwner || activeTrip.editorEmails.includes(userEmail))
   );
+
+  // Ensure Start Trip and End Trip milestones exist at top and bottom for editable trips
+  useEffect(() => {
+    if (
+      !user ||
+      !activeTrip ||
+      !isEditor ||
+      incomingShareId ||
+      suspendTripListeners ||
+      stopsLoadedTripId !== activeTrip.id ||
+      ensuredMilestonesRef.current.has(activeTrip.id)
+    ) {
+      return;
+    }
+    ensuredMilestonesRef.current.add(activeTrip.id);
+    void ensureTripStartAndEndMilestones(
+      activeTrip.id,
+      activeTrip.dayCount,
+      stops,
+      user.uid
+    );
+  }, [
+    user,
+    activeTrip,
+    isEditor,
+    incomingShareId,
+    suspendTripListeners,
+    stopsLoadedTripId,
+    stops,
+  ]);
 
   const allSourceStops: MapStopItem[] = useMemo(() => {
     return incomingShareId && sharedSnapshot ? sharedSnapshot.stops : stops;

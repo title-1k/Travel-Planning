@@ -438,9 +438,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 const travelDuration = isTransit
                   ? formatTravelDuration(stop.startTime, stop.endTime)
                   : '';
+                const placeDuration = !isTransit
+                  ? formatTravelDuration(stop.startTime, stop.endTime)
+                  : '';
                 const highlight = !isTransit
                   ? detectStopHighlight(stop.placeName, stop.notes)
                   : null;
+                const isPinnedMilestone =
+                  highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
 
                 // Determine adjacent non-transit places on the same day for Travel Mode & delete visibility
                 const nextStop = visibleStops[idx + 1];
@@ -500,11 +505,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   travelMode && canEdit && isTransit && transitPrevPlace && transitNextPlace
                 );
 
+                const rowCanDrag = canDrag && !isPinnedMilestone;
+
                 return (
                   <React.Fragment key={stop.id}>
                     <tr
-                      data-stop-id={stop.id}
-                      onPointerDown={(e) => startHoldWatch(e, stop.id, false)}
+                      data-stop-id={isPinnedMilestone ? undefined : stop.id}
+                      onPointerDown={
+                        rowCanDrag ? (e) => startHoldWatch(e, stop.id, false) : undefined
+                      }
                       onClick={() => {
                         if (canAdjustExistingTransit && transitPrevPlace && transitNextPlace) {
                           setTravelMode(false);
@@ -518,7 +527,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         }
                         handleStopClick(stop.id);
                       }}
-                      style={canDrag ? { WebkitTouchCallout: 'none' } : undefined}
+                      style={rowCanDrag ? { WebkitTouchCallout: 'none' } : undefined}
                       className={`cursor-pointer transition-all ${
                         isDragged
                           ? 'opacity-45 bg-blue-50/60'
@@ -540,19 +549,23 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                       >
                         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                           {canDrag && (
-                            <div
-                              data-drag-handle="true"
-                              onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
-                              style={{ touchAction: 'none' }}
-                              className={`p-0.5 cursor-grab active:cursor-grabbing shrink-0 ${
-                                highlight
-                                  ? 'text-white/60 hover:text-white'
-                                  : 'text-slate-300 hover:text-slate-600'
-                              }`}
-                              aria-label="Hold and drag to swap time"
-                            >
-                              <GripVertical className="w-3.5 h-3.5" />
-                            </div>
+                            rowCanDrag ? (
+                              <div
+                                data-drag-handle="true"
+                                onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
+                                style={{ touchAction: 'none' }}
+                                className={`p-0.5 cursor-grab active:cursor-grabbing shrink-0 ${
+                                  highlight
+                                    ? 'text-white/60 hover:text-white'
+                                    : 'text-slate-300 hover:text-slate-600'
+                                }`}
+                                aria-label="Hold and drag to swap time"
+                              >
+                                <GripVertical className="w-3.5 h-3.5" />
+                              </div>
+                            ) : (
+                              <div className="w-4.5 shrink-0" aria-hidden="true" />
+                            )
                           )}
                           <div className="min-w-0">
                             {isTransit ? (
@@ -575,6 +588,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 >
                                   {stop.endTime}
                                 </div>
+                                {placeDuration && (
+                                  <div
+                                    className={`font-mono text-[9px] sm:text-[10px] tabular-nums leading-tight ${
+                                      highlight ? highlight.subTextClass : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {placeDuration}
+                                  </div>
+                                )}
                               </>
                             )}
                           </div>

@@ -52,9 +52,9 @@ export const STOP_HIGHLIGHTS: Record<StopHighlightType, StopHighlightMeta> = {
   },
   arrive_home: {
     type: 'arrive_home',
-    label: 'Arrive Home',
-    prefix: 'Arrive Home · ',
-    defaultTitle: 'Arrive Home',
+    label: 'End Trip',
+    prefix: 'End Trip · ',
+    defaultTitle: 'End Trip',
     timeHint: 'End time = arriving home',
     rowClass: 'bg-rose-800 hover:bg-rose-900 text-white',
     firstCellShadow: 'shadow-[inset_4px_0_0_#FB7185]',
@@ -103,16 +103,22 @@ export function applyHighlightToPlaceName(
   const meta = STOP_HIGHLIGHTS[targetType];
   const trimmed = currentName.trim();
 
-  // Strip any existing known prefix or exact default title
+  // Strip any existing known prefix or exact default title (including legacy Arrive Home)
   let base = trimmed;
-  for (const item of Object.values(STOP_HIGHLIGHTS)) {
-    if (base.startsWith(item.prefix)) {
-      base = base.slice(item.prefix.length).trim();
-      break;
-    }
-    if (base.toLowerCase() === item.defaultTitle.toLowerCase()) {
-      base = '';
-      break;
+  if (base.startsWith('Arrive Home · ')) {
+    base = base.slice('Arrive Home · '.length).trim();
+  } else if (base.toLowerCase() === 'arrive home') {
+    base = '';
+  } else {
+    for (const item of Object.values(STOP_HIGHLIGHTS)) {
+      if (base.startsWith(item.prefix)) {
+        base = base.slice(item.prefix.length).trim();
+        break;
+      }
+      if (base.toLowerCase() === item.defaultTitle.toLowerCase()) {
+        base = '';
+        break;
+      }
     }
   }
 

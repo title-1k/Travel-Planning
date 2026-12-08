@@ -186,6 +186,7 @@ export const IosTimeWheelPicker: React.FC<IosTimeWheelPickerProps> = ({
 interface IosDurationWheelPickerProps {
   durationMins: number;
   onChange: (nextMins: number) => void;
+  label?: string;
 }
 
 const DURATION_HOUR_OPTIONS = Array.from({ length: 13 }, (_, h) => ({
@@ -196,6 +197,7 @@ const DURATION_HOUR_OPTIONS = Array.from({ length: 13 }, (_, h) => ({
 export const IosDurationWheelPicker: React.FC<IosDurationWheelPickerProps> = ({
   durationMins,
   onChange,
+  label = 'Duration',
 }) => {
   const safeMins = Math.max(5, durationMins);
   const hours = Math.min(12, Math.floor(safeMins / 60));
@@ -227,7 +229,7 @@ export const IosDurationWheelPicker: React.FC<IosDurationWheelPickerProps> = ({
       />
 
       <WheelColumn
-        ariaLabel="Travel duration hours"
+        ariaLabel={`${label} hours`}
         options={DURATION_HOUR_OPTIONS}
         value={String(hours)}
         onChange={(nextH) => onChange(Math.max(5, Number(nextH) * 60 + mins))}
@@ -239,7 +241,7 @@ export const IosDurationWheelPicker: React.FC<IosDurationWheelPickerProps> = ({
         :
       </span>
       <WheelColumn
-        ariaLabel="Travel duration minutes"
+        ariaLabel={`${label} minutes`}
         options={minuteOptions}
         value={String(mins)}
         onChange={(nextM) => onChange(Math.max(5, hours * 60 + Number(nextM)))}
