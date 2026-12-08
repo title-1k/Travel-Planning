@@ -55,19 +55,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
   const [travelMode, setTravelMode] = useState(false);
 
-  const canDrag = Boolean(!travelMode && canEdit && onSwapStopTimes && visibleStops.length >= 2);
-
-  // Check if at least one same-day pair of non-transit places exists in visibleStops
-  const hasAnyPlacePairs = (() => {
-    const countsByDay = new Map<number, number>();
-    for (const s of visibleStops) {
-      if (s.category === 'transit') continue;
-      const next = (countsByDay.get(s.dayNumber) ?? 0) + 1;
-      if (next >= 2) return true;
-      countsByDay.set(s.dayNumber, next);
-    }
-    return false;
-  })();
+  const showDragColumn = Boolean(canEdit && onSwapStopTimes && visibleStops.length >= 2);
+  const canDrag = Boolean(!travelMode && showDragColumn);
 
   // Hold-and-drag state (supports both iPhone touch long-press & desktop mouse)
   const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
@@ -310,9 +299,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {canDrag && (
+          {showDragColumn && (
             <span className="text-[11px] text-slate-400 hidden lg:inline mr-1">
-              Hold &amp; drag to swap times
+              {travelMode ? 'Tap a travel leg to adjust' : 'Hold & drag to swap times'}
             </span>
           )}
           {canEdit && onOpenTravelPair && (
@@ -354,28 +343,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       </div>
 
-      {/* Travel Insert Mode Helper Strip */}
-      {travelMode && (
-        <div className="px-2.5 sm:px-4 py-1.5 bg-cyan-50 border-b border-cyan-200 text-[11px] sm:text-xs text-cyan-900 flex items-center justify-between gap-2">
+      {/* Mobile Hint Strip (keeps identical height across normal & Travel mode) */}
+      {showDragColumn && (
+        <div
+          className={`sm:hidden px-2.5 py-1 border-b text-[10px] flex items-center justify-between ${
+            travelMode
+              ? 'bg-cyan-50 border-cyan-200 text-cyan-900'
+              : 'bg-slate-50 border-slate-100 text-slate-500'
+          }`}
+        >
           <span>
-            {hasAnyPlacePairs
-              ? 'Tap + between two places to add or adjust travel time.'
-              : 'Add at least 2 places on the same day, then tap + between them.'}
+            {travelMode
+              ? 'Tap any travel leg to adjust duration & mode'
+              : 'Hold & drag a place onto another to swap times'}
           </span>
-          <button
-            type="button"
-            onClick={() => setTravelMode(false)}
-            className="text-[11px] font-semibold text-cyan-800 hover:text-cyan-950 shrink-0"
-          >
-            Done
-          </button>
-        </div>
-      )}
-
-      {/* Mobile Drag Hint Strip */}
-      {canDrag && (
-        <div className="sm:hidden px-2.5 py-1 bg-slate-50 border-b border-slate-100 text-[10px] text-slate-500 flex items-center justify-between">
-          <span>Hold &amp; drag a place onto another to swap times</span>
           {isSwapping && <span className="text-blue-700 font-medium">Swapping…</span>}
         </div>
       )}
@@ -408,19 +389,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       ) : (
         /* Timetable View Only */
         <div className={`w-full ${canDrag ? 'select-none' : ''}`}>
-          <table className="w-full text-left border-collapse table-fixed sm:table-auto">
+          <table className="w-full text-left border-collapse table-fixed">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
                 <th
                   className={`py-2 px-2 sm:px-3 whitespace-nowrap ${
-                    canDrag ? 'w-[74px] sm:w-[116px]' : 'w-[58px] sm:w-[92px]'
+                    showDragColumn ? 'w-[74px] sm:w-[116px]' : 'w-[58px] sm:w-[92px]'
                   }`}
                 >
                   Time
                 </th>
                 <th className="py-2 px-2 sm:px-3">Place</th>
-                <th className="hidden sm:table-cell py-2 px-3">Location</th>
-                <th className="py-2 px-2 sm:px-4 w-[58px] sm:w-auto text-right whitespace-nowrap">
+                <th className="hidden sm:table-cell py-2 px-3 sm:w-[180px] lg:w-[240px]">
+                  Location
+                </th>
+                <th className="py-2 px-2 sm:px-4 w-[62px] sm:w-[104px] text-right whitespace-nowrap">
                   <span className="sr-only sm:not-sr-only">Actions</span>
                 </th>
               </tr>
@@ -438,35 +421,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 const travelDuration = isTransit
                   ? formatTravelDuration(stop.startTime, stop.endTime)
                   : '';
-                const placeDuration = !isTransit
-                  ? formatTravelDuration(stop.startTime, stop.endTime)
-                  : '';
                 const highlight = !isTransit
                   ? detectStopHighlight(stop.placeName, stop.notes)
                   : null;
                 const isPinnedMilestone =
                   highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
-
-                // Determine adjacent non-transit places on the same day for Travel Mode & delete visibility
-                const nextStop = visibleStops[idx + 1];
-                const nextHighlight =
-                  nextStop && nextStop.category !== 'transit'
-                    ? detectStopHighlight(nextStop.placeName, nextStop.notes)
-                    : null;
-                const isExcludedEdge =
-                  highlight?.type === 'start_trip' ||
-                  nextHighlight?.type === 'arrive_home';
-
-                const showInsertConnectorAfter =
-                  travelMode &&
-                  canEdit &&
-                  !isTransit &&
-                  !isExcludedEdge &&
-                  Boolean(
-                    nextStop &&
-                      nextStop.dayNumber === stop.dayNumber &&
-                      nextStop.category !== 'transit'
-                  );
 
                 let transitPrevPlace: MapStopItem | null = null;
                 let transitNextPlace: MapStopItem | null = null;
@@ -504,6 +463,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 const canAdjustExistingTransit = Boolean(
                   travelMode && canEdit && isTransit && transitPrevPlace && transitNextPlace
                 );
+                const isCompactTransit = isTransit && !travelMode;
 
                 const rowCanDrag = canDrag && !isPinnedMilestone;
 
@@ -538,17 +498,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               : isSelected
                                 ? 'bg-blue-50/50'
                                 : isTransit
-                                  ? 'bg-cyan-50/45 hover:bg-cyan-50/80'
+                                  ? travelMode
+                                    ? 'bg-cyan-50/75 hover:bg-cyan-100/80'
+                                    : 'bg-cyan-50/35 hover:bg-cyan-50/70'
                                   : 'hover:bg-slate-50'
                       }`}
                     >
                       <td
-                        className={`py-2 px-1.5 sm:px-3 align-middle overflow-hidden ${
+                        className={`${
+                          isCompactTransit ? 'py-1 px-1.5 sm:px-3' : 'py-2 px-1.5 sm:px-3'
+                        } align-middle overflow-hidden ${
                           highlight ? highlight.firstCellShadow : ''
                         }`}
                       >
                         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-                          {canDrag && (
+                          {showDragColumn && (
                             rowCanDrag ? (
                               <div
                                 data-drag-handle="true"
@@ -569,7 +533,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           )}
                           <div className="min-w-0">
                             {isTransit ? (
-                              <div className="font-mono text-[11px] sm:text-xs font-semibold text-cyan-800 tabular-nums leading-tight">
+                              <div
+                                className={`font-mono tabular-nums leading-tight ${
+                                  travelMode
+                                    ? 'text-xs sm:text-sm font-bold text-cyan-900'
+                                    : 'text-[10px] sm:text-[11px] font-semibold text-cyan-800'
+                                }`}
+                              >
                                 {travelDuration || '—'}
                               </div>
                             ) : (
@@ -588,22 +558,17 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 >
                                   {stop.endTime}
                                 </div>
-                                {placeDuration && (
-                                  <div
-                                    className={`font-mono text-[9px] sm:text-[10px] tabular-nums leading-tight ${
-                                      highlight ? highlight.subTextClass : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {placeDuration}
-                                  </div>
-                                )}
                               </>
                             )}
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-2 px-2 sm:px-3 align-middle min-w-0">
+                      <td
+                        className={`${
+                          isCompactTransit ? 'py-1 px-2 sm:px-3' : 'py-2 px-2 sm:px-3'
+                        } align-middle min-w-0`}
+                      >
                         <div className="min-w-0">
                           {isDropTarget && draggedStop && (
                             <div className="mb-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-medium">
@@ -618,20 +583,29 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             </div>
                           )}
                           {isTransit && travelInfo && TravelIcon ? (
-                            <>
-                              <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex items-center gap-1.5 min-w-0">
+                            isCompactTransit ? (
+                              <div className="flex items-center gap-1.5 min-w-0 py-0.5">
                                 <TravelIcon
-                                  className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-700 shrink-0"
+                                  className="w-3.5 h-3.5 text-cyan-700 shrink-0"
                                   aria-label={travelInfo.mode}
                                 />
-                                <span className="break-words min-w-0">{travelInfo.route}</span>
                               </div>
-                              {stop.notes && (
-                                <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
-                                  {stop.notes}
+                            ) : (
+                              <>
+                                <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex items-center gap-1.5 min-w-0">
+                                  <TravelIcon
+                                    className="w-4 h-4 text-cyan-700 shrink-0"
+                                    aria-label={travelInfo.mode}
+                                  />
+                                  <span className="break-words min-w-0">{travelInfo.route}</span>
                                 </div>
-                              )}
-                            </>
+                                {stop.notes && (
+                                  <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
+                                    {stop.notes}
+                                  </div>
+                                )}
+                              </>
+                            )
                           ) : highlight ? (
                             <>
                               <div className="font-semibold text-white text-xs sm:text-sm leading-[1.65] break-words">
@@ -674,18 +648,32 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         </div>
                       </td>
 
-                      <td className="hidden sm:table-cell py-2 px-3 align-middle">
+                      <td
+                        className={`hidden sm:table-cell ${
+                          isCompactTransit ? 'py-1 px-3' : 'py-2 px-3'
+                        } align-middle`}
+                      >
                         <div
-                          className={`text-xs leading-[1.6] break-words max-w-[320px] ${
-                            highlight ? highlight.subTextClass : 'text-slate-700'
+                          className={`text-xs leading-[1.6] break-words max-w-[240px] ${
+                            highlight
+                              ? highlight.subTextClass
+                              : isTransit
+                                ? 'text-cyan-800'
+                                : 'text-slate-700'
                           }`}
                         >
-                          {isTransit ? '—' : stop.formattedAddress || '—'}
+                          {isTransit
+                            ? travelMode && travelInfo
+                              ? travelInfo.mode
+                              : ''
+                            : stop.formattedAddress || '—'}
                         </div>
                       </td>
 
                       <td
-                        className="py-2 px-1.5 sm:px-4 align-middle text-right whitespace-nowrap"
+                        className={`${
+                          isCompactTransit ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
+                        } align-middle text-right whitespace-nowrap`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         {canAdjustExistingTransit && transitPrevPlace && transitNextPlace ? (
@@ -700,10 +688,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 existingTravelStopId: stop.id,
                               });
                             }}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg transition-colors"
+                            className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg transition-colors"
                             aria-label={`Adjust travel ${stop.placeName}`}
                           >
-                            <Plus className="w-3 h-3" />
+                            <Edit3 className="w-3 h-3" />
                             <span className="hidden sm:inline">Adjust</span>
                           </button>
                         ) : (
@@ -712,7 +700,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onEditStop(stop)}
-                                className={`p-1 sm:p-1.5 rounded-md transition-colors ${
+                                className={`${
+                                  isCompactTransit ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
+                                } rounded-md transition-colors ${
                                   highlight
                                     ? 'text-white/80 hover:text-white hover:bg-white/15'
                                     : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
@@ -740,34 +730,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         )}
                       </td>
                     </tr>
-
-                    {showInsertConnectorAfter && nextStop && (
-                      <tr className="bg-cyan-50/40">
-                        <td colSpan={4} className="py-1.5 px-2 sm:px-3">
-                          <div className="flex items-center gap-2">
-                            <div className="flex-1 border-t border-dashed border-cyan-300" />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTravelMode(false);
-                                onOpenTravelPair?.({
-                                  dayNumber: stop.dayNumber,
-                                  fromStopId: stop.id,
-                                  toStopId: nextStop.id,
-                                  existingTravelStopId: null,
-                                });
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg shadow-xs transition-colors whitespace-nowrap"
-                              aria-label={`Add travel between ${stop.placeName} and ${nextStop.placeName}`}
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Add travel</span>
-                            </button>
-                            <div className="flex-1 border-t border-dashed border-cyan-300" />
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                   </React.Fragment>
                 );
               })}
