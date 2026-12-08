@@ -21,6 +21,7 @@ import type { TravelPairSelection } from './TravelModal';
 interface TimetableViewProps {
   stops: MapStopItem[];
   dayCount: number;
+  startDate?: string;
   selectedDay: number | 'all';
   onSelectDay: (day: number | 'all') => void;
   selectedStopId: string | null;
@@ -33,9 +34,23 @@ interface TimetableViewProps {
   onSwapStopTimes?: (stopA: MapStopItem, stopB: MapStopItem) => Promise<void>;
 }
 
+function formatDayHeadingDate(startDate: string | undefined, dayNumber: number): string {
+  if (!startDate) return '';
+  const base = new Date(`${startDate}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return '';
+  base.setDate(base.getDate() + (dayNumber - 1));
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(base);
+}
+
 export const TimetableView: React.FC<TimetableViewProps> = ({
   stops,
   dayCount,
+  startDate,
   selectedDay,
   onSelectDay,
   selectedStopId,
@@ -361,34 +376,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       )}
 
-      {/* Empty State */}
-      {visibleStops.length === 0 ? (
-        <div className="p-6 sm:p-10 text-center">
-          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
-            <Clock className="w-5 h-5" />
-          </div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            {selectedDay === 'all'
-              ? 'Nothing in your timetable yet'
-              : `Nothing planned for Day ${selectedDay}`}
-          </h3>
-          <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-            Drop in a place name, set a 24-hour time slot, and add notes or a photo.
-          </p>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => onAddStop(selectedDay === 'all' ? 1 : selectedDay)}
-              className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add First Place</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        /* Timetable View Only */
-        <div className={`w-full ${canDrag ? 'select-none' : ''}`}>
+      {/* Timetable Body */}
+      {(() => {
+        const renderDayTable = (dayStops: MapStopItem[]) => (
           <table className="w-full text-left border-collapse table-fixed">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
@@ -409,7 +399,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-              {visibleStops.map((stop, idx) => {
+              {dayStops.map((stop, idx) => {
                 const isSelected = selectedStopId === stop.id;
                 const isDragged = draggingStopId === stop.id;
                 const isDropTarget =
@@ -431,16 +421,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 let transitNextPlace: MapStopItem | null = null;
                 if (isTransit) {
                   for (let i = idx - 1; i >= 0; i -= 1) {
-                    const candidate = visibleStops[i];
-                    if (candidate.dayNumber !== stop.dayNumber) break;
+                    const candidate = dayStops[i];
                     if (candidate.category !== 'transit') {
                       transitPrevPlace = candidate;
                       break;
                     }
                   }
-                  for (let i = idx + 1; i < visibleStops.length; i += 1) {
-                    const candidate = visibleStops[i];
-                    if (candidate.dayNumber !== stop.dayNumber) break;
+                  for (let i = idx + 1; i < dayStops.length; i += 1) {
+                    const candidate = dayStops[i];
                     if (candidate.category !== 'transit') {
                       transitNextPlace = candidate;
                       break;
@@ -735,8 +723,137 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               })}
             </tbody>
           </table>
-        </div>
-      )}
+        );
+
+        const renderDayHeader = (dayNumber: number, showQuickAdd: boolean) => {
+          const formattedDate = formatDayHeadingDate(startDate, dayNumber);
+          return (
+            <div className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center px-2 py-0.5 text-[11px] sm:text-xs font-bold text-white bg-slate-900 rounded-md whitespace-nowrap shrink-0">
+                  Day {dayNumber}
+                </span>
+                {formattedDate && (
+                  <span className="text-xs sm:text-sm font-medium text-slate-700 truncate">
+                    {formattedDate}
+                  </span>
+                )}
+              </div>
+              {showQuickAdd && canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTravelMode(false);
+                    onAddStop(dayNumber);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:text-blue-800 hover:bg-blue-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              )}
+            </div>
+          );
+        };
+
+        if (selectedDay === 'all') {
+          if (visibleStops.length === 0) {
+            return (
+              <div className="p-6 sm:p-10 text-center">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
+                  <Clock className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Nothing in your timetable yet
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+                  Drop in a place name, set a 24-hour time slot, and add notes or a photo.
+                </p>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => onAddStop(1)}
+                    className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add First Place</span>
+                  </button>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <div
+              className={`p-2 sm:p-3.5 bg-slate-100/80 space-y-3 sm:space-y-4 ${
+                canDrag ? 'select-none' : ''
+              }`}
+            >
+              {days.map((dayNum) => {
+                const dayStops = stops.filter((s) => s.dayNumber === dayNum);
+                return (
+                  <section
+                    key={dayNum}
+                    className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs"
+                  >
+                    {renderDayHeader(dayNum, true)}
+                    {dayStops.length === 0 ? (
+                      <div className="px-3 sm:px-4 py-3 text-xs text-slate-400 flex items-center justify-between gap-2">
+                        <span>No places planned for Day {dayNum}.</span>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTravelMode(false);
+                              onAddStop(dayNum);
+                            }}
+                            className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
+                          >
+                            + Add Place
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      renderDayTable(dayStops)
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          );
+        }
+
+        return (
+          <div className={`w-full ${canDrag ? 'select-none' : ''}`}>
+            {renderDayHeader(selectedDay, false)}
+            {visibleStops.length === 0 ? (
+              <div className="p-6 sm:p-10 text-center">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
+                  <Clock className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Nothing planned for Day {selectedDay}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+                  Drop in a place name, set a 24-hour time slot, and add notes or a photo.
+                </p>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => onAddStop(selectedDay)}
+                    className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add First Place</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              renderDayTable(visibleStops)
+            )}
+          </div>
+        );
+      })()}
 
       {/* Floating Drag Preview Pill (clamped inside viewport so never cut off left/right/top) */}
       {draggedStop && dragPointer && (() => {

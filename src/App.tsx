@@ -1034,6 +1034,7 @@ function WorkspaceApp() {
                   <TimetableView
                     stops={allSourceStops}
                     dayCount={sharedSnapshot.trip.dayCount}
+                    startDate={sharedSnapshot.trip.startDate}
                     selectedDay={selectedDay}
                     onSelectDay={setSelectedDay}
                     selectedStopId={selectedStopId}
@@ -1202,6 +1203,7 @@ function WorkspaceApp() {
                 <TimetableView
                   stops={allSourceStops}
                   dayCount={activeTrip.dayCount}
+                  startDate={activeTrip.startDate}
                   selectedDay={selectedDay}
                   onSelectDay={setSelectedDay}
                   selectedStopId={selectedStopId}
