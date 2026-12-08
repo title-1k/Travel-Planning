@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CATEGORY_META, type MapStopItem } from '../types/trip';
+import { detectStopHighlight } from '../lib/stopHighlight';
 
 interface TimetableViewProps {
   stops: MapStopItem[];
@@ -377,6 +378,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   hoverTargetId === stop.id && draggingStopId !== null && draggingStopId !== stop.id;
                 const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
                 const isTransit = stop.category === 'transit';
+                const highlight = !isTransit
+                  ? detectStopHighlight(stop.placeName, stop.notes)
+                  : null;
 
                 return (
                   <tr
@@ -392,12 +396,18 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           ? 'bg-blue-50 ring-2 ring-inset ring-blue-600'
                           : isSelected
                             ? 'bg-blue-50/50'
-                            : isTransit
-                              ? 'bg-cyan-50/35 hover:bg-cyan-50/60'
-                              : 'hover:bg-slate-50'
+                            : highlight
+                              ? highlight.rowClass
+                              : isTransit
+                                ? 'bg-cyan-50/35 hover:bg-cyan-50/60'
+                                : 'hover:bg-slate-50'
                     }`}
                   >
-                    <td className="py-2 px-1.5 sm:px-3 align-middle overflow-hidden">
+                    <td
+                      className={`py-2 px-1.5 sm:px-3 align-middle overflow-hidden ${
+                        highlight ? highlight.firstCellShadow : ''
+                      }`}
+                    >
                       <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                         {canDrag && (
                           <div
@@ -434,7 +444,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] break-words">
                           {stop.placeName}
                         </div>
-                        <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1">
+                        <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                          {highlight && (
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border leading-none ${highlight.badgeClass}`}
+                            >
+                              {highlight.label}
+                            </span>
+                          )}
                           <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
                           {(stop.formattedAddress || stop.notes) && (
                             <>

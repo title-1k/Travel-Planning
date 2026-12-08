@@ -22,6 +22,7 @@ import { TravelModal } from './components/TravelModal';
 import { TripModal } from './components/TripModal';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
+  addTravelBetweenStops,
   addTripStop,
   cloneSharedTripToUser,
   createTrip,
@@ -1206,9 +1207,9 @@ function WorkspaceApp() {
             defaultDay={travelModalDefaultDay}
             existingStops={stops}
             onClose={() => setTravelModalOpen(false)}
-            onSave={async (input) => {
+            onSave={async (input, shifts) => {
               if (!user) return;
-              const stopId = await addTripStop(activeTrip.id, user.uid, input);
+              const stopId = await addTravelBetweenStops(activeTrip.id, user.uid, input, shifts);
               setSelectedDay(input.dayNumber);
               setSelectedStopId(stopId);
             }}

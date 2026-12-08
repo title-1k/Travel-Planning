@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, X } from 'lucide-react';
-import type { UpsertStopInput } from '../services/tripService';
+import { ArrowRight, Clock, X } from 'lucide-react';
+import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
 import type { MapStopItem } from '../types/trip';
 
 interface TravelModalProps {
@@ -9,11 +9,8 @@ interface TravelModalProps {
   defaultDay: number;
   existingStops: MapStopItem[];
   onClose: () => void;
-  onSave: (input: UpsertStopInput) => Promise<void>;
+  onSave: (input: UpsertStopInput, shifts: TravelStopShiftUpdate[]) => Promise<void>;
 }
-
-const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
-const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
 const TRAVEL_MODES = ['Car', 'Train', 'Walk', 'Bus', 'Flight'] as const;
 const DURATION_PRESETS = [
@@ -38,47 +35,13 @@ function fromMinutes(total: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-interface Time24SelectProps {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
+function formatMins(diffMins: number): string {
+  const hrs = Math.floor(diffMins / 60);
+  const mins = diffMins % 60;
+  if (hrs > 0 && mins > 0) return `${hrs}h ${mins}m`;
+  if (hrs > 0) return `${hrs}h`;
+  return `${mins}m`;
 }
-
-const Time24Select: React.FC<Time24SelectProps> = ({ label, value, onChange }) => {
-  const [rawH = '09', rawM = '00'] = value.split(':');
-  const hour = HOURS_24.includes(rawH) ? rawH : '09';
-  const minute = MINUTES_60.includes(rawM) ? rawM : '00';
-
-  return (
-    <div className="flex items-center border border-slate-300 rounded-lg bg-white focus-within:ring-2 focus-within:ring-blue-600 px-2 py-1.5">
-      <select
-        aria-label={`${label} hour (24-hour)`}
-        value={hour}
-        onChange={(e) => onChange(`${e.target.value}:${minute}`)}
-        className="flex-1 min-w-0 bg-transparent text-base sm:text-sm font-mono tabular-nums text-slate-900 text-center focus:outline-none cursor-pointer"
-      >
-        {HOURS_24.map((h) => (
-          <option key={h} value={h}>
-            {h}
-          </option>
-        ))}
-      </select>
-      <span className="px-1 font-mono text-sm font-semibold text-slate-400 select-none">:</span>
-      <select
-        aria-label={`${label} minute`}
-        value={minute}
-        onChange={(e) => onChange(`${hour}:${e.target.value}`)}
-        className="flex-1 min-w-0 bg-transparent text-base sm:text-sm font-mono tabular-nums text-slate-900 text-center focus:outline-none cursor-pointer"
-      >
-        {MINUTES_60.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-};
 
 export const TravelModal: React.FC<TravelModalProps> = ({
   isOpen,
@@ -92,9 +55,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const [fromStopId, setFromStopId] = useState('');
   const [toStopId, setToStopId] = useState('');
   const [mode, setMode] = useState<(typeof TRAVEL_MODES)[number]>('Car');
-  const [durationMins, setDurationMins] = useState<number>(30);
-  const [startTime, setStartTime] = useState('10:00');
-  const [endTime, setEndTime] = useState('10:30');
+  const [fallbackDurationMins, setFallbackDurationMins] = useState<number>(30);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,100 +68,82 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     [existingStops, dayNumber]
   );
 
+  const pickDefaultPair = (day: number) => {
+    const places = existingStops.filter(
+      (s) => s.dayNumber === day && s.category !== 'transit'
+    );
+    if (places.length >= 2) {
+      setFromStopId(places[places.length - 2].id);
+      setToStopId(places[places.length - 1].id);
+    } else if (places.length === 1) {
+      setFromStopId(places[0].id);
+      setToStopId('');
+    } else {
+      setFromStopId('');
+      setToStopId('');
+    }
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
     setDayNumber(defaultDay);
     setMode('Car');
-    setDurationMins(30);
+    setFallbackDurationMins(30);
     setNotes('');
-
-    const stopsForDay = existingStops.filter(
-      (s) => s.dayNumber === defaultDay && s.category !== 'transit'
-    );
-    if (stopsForDay.length >= 2) {
-      const first = stopsForDay[stopsForDay.length - 2];
-      const second = stopsForDay[stopsForDay.length - 1];
-      setFromStopId(first.id);
-      setToStopId(second.id);
-      setStartTime(first.endTime);
-      setEndTime(fromMinutes(toMinutes(first.endTime) + 30));
-    } else if (stopsForDay.length === 1) {
-      const first = stopsForDay[0];
-      setFromStopId(first.id);
-      setToStopId('');
-      setStartTime(first.endTime);
-      setEndTime(fromMinutes(toMinutes(first.endTime) + 30));
-    } else {
-      setFromStopId('');
-      setToStopId('');
-      setStartTime('09:00');
-      setEndTime('09:30');
-    }
+    pickDefaultPair(defaultDay);
   }, [isOpen, defaultDay, existingStops]);
 
   const handleSelectDay = (nextDay: number) => {
     setDayNumber(nextDay);
-    const stopsForDay = existingStops.filter(
-      (s) => s.dayNumber === nextDay && s.category !== 'transit'
-    );
-    if (stopsForDay.length >= 2) {
-      const first = stopsForDay[stopsForDay.length - 2];
-      const second = stopsForDay[stopsForDay.length - 1];
-      setFromStopId(first.id);
-      setToStopId(second.id);
-      setStartTime(first.endTime);
-      setEndTime(fromMinutes(toMinutes(first.endTime) + durationMins));
-    } else if (stopsForDay.length === 1) {
-      setFromStopId(stopsForDay[0].id);
-      setToStopId('');
-      setStartTime(stopsForDay[0].endTime);
-      setEndTime(fromMinutes(toMinutes(stopsForDay[0].endTime) + durationMins));
-    } else {
-      setFromStopId('');
-      setToStopId('');
-    }
+    pickDefaultPair(nextDay);
   };
 
   const handlePickFromStop = (id: string) => {
     setFromStopId(id);
-    const match = dayPlaces.find((s) => s.id === id);
-    if (match) {
-      setStartTime(match.endTime);
-      setEndTime(fromMinutes(toMinutes(match.endTime) + durationMins));
-    }
-  };
-
-  const handlePickDuration = (mins: number) => {
-    setDurationMins(mins);
-    setEndTime(fromMinutes(toMinutes(startTime) + mins));
-  };
-
-  const handleStartTimeChange = (nextStart: string) => {
-    setStartTime(nextStart);
-    setEndTime(fromMinutes(toMinutes(nextStart) + durationMins));
-  };
-
-  const handleEndTimeChange = (nextEnd: string) => {
-    setEndTime(nextEnd);
-    const diff = toMinutes(nextEnd) - toMinutes(startTime);
-    if (diff > 0) {
-      setDurationMins(diff);
+    const idx = dayPlaces.findIndex((s) => s.id === id);
+    if (idx >= 0 && idx + 1 < dayPlaces.length) {
+      setToStopId(dayPlaces[idx + 1].id);
     }
   };
 
   const fromPlace = dayPlaces.find((s) => s.id === fromStopId);
   const toPlace = dayPlaces.find((s) => s.id === toStopId);
 
+  const travelTiming = useMemo(() => {
+    if (!fromPlace || !toPlace || fromPlace.id === toPlace.id) {
+      return null;
+    }
+    const fromEndMins = toMinutes(fromPlace.endTime);
+    const toStartMins = toMinutes(toPlace.startTime);
+    const naturalGap = toStartMins - fromEndMins;
+
+    if (naturalGap > 0) {
+      return {
+        startTime: fromPlace.endTime,
+        endTime: toPlace.startTime,
+        durationMins: naturalGap,
+        needsShift: false,
+        shiftMins: 0,
+      };
+    }
+
+    // No gap yet (e.g., toPlace starts right when fromPlace ends): shift toPlace & following stops
+    const endMins = Math.min(23 * 60 + 59, fromEndMins + fallbackDurationMins);
+    const actualDuration = Math.max(5, endMins - fromEndMins);
+    const shiftMins = endMins - toStartMins;
+    return {
+      startTime: fromPlace.endTime,
+      endTime: fromMinutes(endMins),
+      durationMins: actualDuration,
+      needsShift: true,
+      shiftMins,
+    };
+  }, [fromPlace, toPlace, fallbackDurationMins]);
+
   const computedTitle = useMemo(() => {
     if (fromPlace && toPlace) {
       return `${mode}: ${fromPlace.placeName} → ${toPlace.placeName}`;
-    }
-    if (fromPlace) {
-      return `${mode} from ${fromPlace.placeName}`;
-    }
-    if (toPlace) {
-      return `${mode} to ${toPlace.placeName}`;
     }
     return `Travel (${mode})`;
   }, [mode, fromPlace, toPlace]);
@@ -209,35 +152,56 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (toMinutes(endTime) <= toMinutes(startTime)) {
-      setError('End time should be after start time.');
+    if (!fromPlace || !toPlace) {
+      setError('Select both a previous place and next place.');
       return;
+    }
+    if (fromPlace.id === toPlace.id) {
+      setError('Previous place and next place must be different.');
+      return;
+    }
+    if (!travelTiming) {
+      setError('Unable to calculate travel time between these places.');
+      return;
+    }
+
+    const shifts: TravelStopShiftUpdate[] = [];
+    if (travelTiming.needsShift && travelTiming.shiftMins > 0) {
+      const toStartMins = toMinutes(toPlace.startTime);
+      const stopsToShift = existingStops.filter(
+        (s) =>
+          s.dayNumber === dayNumber &&
+          s.id !== fromPlace.id &&
+          toMinutes(s.startTime) >= toStartMins
+      );
+      for (const s of stopsToShift) {
+        const nextS = fromMinutes(toMinutes(s.startTime) + travelTiming.shiftMins);
+        const nextE = fromMinutes(toMinutes(s.endTime) + travelTiming.shiftMins);
+        shifts.push({ id: s.id, startTime: nextS, endTime: nextE });
+      }
     }
 
     setIsSubmitting(true);
     try {
-      const diffMins = toMinutes(endTime) - toMinutes(startTime);
-      const hrs = Math.floor(diffMins / 60);
-      const mins = diffMins % 60;
-      const durText =
-        hrs > 0 && mins > 0 ? `${hrs}h ${mins}m` : hrs > 0 ? `${hrs}h` : `${mins}m`;
-
-      await onSave({
-        dayNumber,
-        startTime,
-        endTime,
-        placeName: computedTitle.slice(0, 160),
-        formattedAddress: `Travel duration: ${durText}`,
-        hasCoords: false,
-        lat: 0,
-        lng: 0,
-        category: 'transit',
-        customPhotoUrl: '',
-        hasUploadedPhoto: false,
-        uploadedPhotoDataUrl: null,
-        removeUploadedPhoto: false,
-        notes: notes.trim(),
-      });
+      await onSave(
+        {
+          dayNumber,
+          startTime: travelTiming.startTime,
+          endTime: travelTiming.endTime,
+          placeName: computedTitle.slice(0, 160),
+          formattedAddress: `Travel duration: ${formatMins(travelTiming.durationMins)}`,
+          hasCoords: false,
+          lat: 0,
+          lng: 0,
+          category: 'transit',
+          customPhotoUrl: '',
+          hasUploadedPhoto: false,
+          uploadedPhotoDataUrl: null,
+          removeUploadedPhoto: false,
+          notes: notes.trim(),
+        },
+        shifts
+      );
       onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to add travel time.');
@@ -262,7 +226,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               Add Travel Time
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 hidden sm:block">
-              Add travel duration between places in your timetable.
+              Automatically uses the previous place&apos;s end time and next place&apos;s start time.
             </p>
           </div>
           <button
@@ -277,7 +241,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3.5 sm:space-y-4">
-            {/* Day + Travel Mode */}
+            {/* Day */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Day
@@ -295,136 +259,134 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               </select>
             </div>
 
-            {/* From -> To Place */}
-            {dayPlaces.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
-                <div className="min-w-0">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    From Place (Optional)
-                  </label>
-                  <select
-                    value={fromStopId}
-                    onChange={(e) => handlePickFromStop(e.target.value)}
-                    className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  >
-                    <option value="">Select starting place</option>
-                    {dayPlaces.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.startTime}–{p.endTime} · {p.placeName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="min-w-0">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    To Place (Optional)
-                  </label>
-                  <select
-                    value={toStopId}
-                    onChange={(e) => setToStopId(e.target.value)}
-                    className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  >
-                    <option value="">Select destination</option>
-                    {dayPlaces.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.startTime}–{p.endTime} · {p.placeName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            {dayPlaces.length < 2 ? (
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+                Add at least 2 places on Day {dayNumber} first. Travel time automatically connects the previous place&apos;s end time to the next place&apos;s start time.
               </div>
+            ) : (
+              <>
+                {/* Previous Place & Next Place */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Previous Place (End Time)
+                    </label>
+                    <select
+                      value={fromStopId}
+                      onChange={(e) => handlePickFromStop(e.target.value)}
+                      className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    >
+                      {dayPlaces.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.startTime}–{p.endTime} · {p.placeName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Next Place (Start Time)
+                    </label>
+                    <select
+                      value={toStopId}
+                      onChange={(e) => setToStopId(e.target.value)}
+                      className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    >
+                      {dayPlaces.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.startTime}–{p.endTime} · {p.placeName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Mode Buttons */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Travel By
+                  </label>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {TRAVEL_MODES.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMode(m)}
+                        className={`py-2 px-1 text-xs font-medium rounded-lg border transition-colors ${
+                          mode === m
+                            ? 'bg-cyan-700 text-white border-cyan-700'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Auto-Calculated Time Window */}
+                {travelTiming && (
+                  <div className="rounded-xl border border-cyan-200 bg-cyan-50/70 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-950">
+                        <Clock className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                        <span className="font-mono tabular-nums">
+                          {travelTiming.startTime} → {travelTiming.endTime}
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono font-semibold text-cyan-800 bg-white border border-cyan-200 px-2 py-0.5 rounded-md">
+                        {formatMins(travelTiming.durationMins)}
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-cyan-900 flex items-center gap-1.5">
+                      <ArrowRight className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                      <span className="leading-[1.6] break-words">{computedTitle}</span>
+                    </div>
+
+                    {travelTiming.needsShift && (
+                      <div className="pt-2 border-t border-cyan-200/80 space-y-1.5">
+                        <p className="text-[11px] text-cyan-900 leading-snug">
+                          No time gap between these two places yet. Pick travel duration to shift{' '}
+                          <span className="font-semibold">{toPlace?.placeName}</span> forward:
+                        </p>
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                          {DURATION_PRESETS.map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => setFallbackDurationMins(preset.mins)}
+                              className={`py-1.5 px-2 text-xs font-mono font-medium rounded-lg border transition-colors ${
+                                fallbackDurationMins === preset.mins
+                                  ? 'bg-cyan-700 text-white border-cyan-700'
+                                  : 'bg-white text-slate-700 border-cyan-200 hover:bg-cyan-100/60'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Notes */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    maxLength={300}
+                    placeholder="e.g., Bus #100, Platform 4, or highway toll"
+                    className="w-full px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+              </>
             )}
-
-            {/* Mode Buttons */}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Travel By
-              </label>
-              <div className="grid grid-cols-5 gap-1.5">
-                {TRAVEL_MODES.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMode(m)}
-                    className={`py-2 px-1 text-xs font-medium rounded-lg border transition-colors ${
-                      mode === m
-                        ? 'bg-cyan-700 text-white border-cyan-700'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Quick Duration Presets */}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Travel Duration
-              </label>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                {DURATION_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => handlePickDuration(preset.mins)}
-                    className={`py-1.5 px-2 text-xs font-mono font-medium rounded-lg border transition-colors ${
-                      durationMins === preset.mins
-                        ? 'bg-blue-700 text-white border-blue-700'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Start & End 24h */}
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Start Time (24h)
-                </label>
-                <Time24Select
-                  label="Travel Start"
-                  value={startTime}
-                  onChange={handleStartTimeChange}
-                />
-              </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  End Time (24h)
-                </label>
-                <Time24Select
-                  label="Travel End"
-                  value={endTime}
-                  onChange={handleEndTimeChange}
-                />
-              </div>
-            </div>
-
-            {/* Preview Label */}
-            <div className="px-3 py-2 bg-cyan-50/70 border border-cyan-200 rounded-lg text-xs text-cyan-900 flex items-center gap-1.5">
-              <ArrowRight className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
-              <span className="font-medium leading-[1.6] break-words">{computedTitle}</span>
-            </div>
-
-            {/* Notes */}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Notes (Optional)
-              </label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                maxLength={300}
-                placeholder="e.g., Bus #100, Platform 4, or highway toll"
-                className="w-full px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
 
             {error && (
               <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
@@ -443,8 +405,8 @@ export const TravelModal: React.FC<TravelModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="px-5 py-2 text-sm font-medium text-white bg-cyan-700 hover:bg-cyan-800 disabled:opacity-60 rounded-lg transition-colors"
+              disabled={isSubmitting || dayPlaces.length < 2 || !travelTiming}
+              className="px-5 py-2 text-sm font-medium text-white bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 rounded-lg transition-colors"
             >
               {isSubmitting ? 'Saving…' : 'Add Travel'}
             </button>

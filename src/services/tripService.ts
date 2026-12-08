@@ -496,6 +496,52 @@ export async function swapTripStopTimes(
   }
 }
 
+export interface TravelStopShiftUpdate {
+  id: string;
+  startTime: string;
+  endTime: string;
+}
+
+export async function addTravelBetweenStops(
+  tripId: string,
+  userUid: string,
+  travelInput: UpsertStopInput,
+  shifts: TravelStopShiftUpdate[]
+): Promise<string> {
+  const stopId = generateSafeId('stp');
+  const path = `trips/${tripId}/stops/${stopId}`;
+  const clean = sanitizeStopFields({
+    ...travelInput,
+    hasUploadedPhoto: false,
+  });
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'trips', tripId, 'stops', stopId), {
+      tripId,
+      ...clean,
+      createdByUid: userUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    for (const shift of shifts) {
+      const safeStart = TIME_PATTERN.test(shift.startTime) ? shift.startTime : '09:00';
+      const safeEnd = TIME_PATTERN.test(shift.endTime) ? shift.endTime : '10:00';
+      batch.update(doc(db, 'trips', tripId, 'stops', shift.id), {
+        startTime: safeStart,
+        endTime: safeEnd,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return stopId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
 export async function publishOrSyncShareLink(
   trip: Trip,
   stops: TripStop[],

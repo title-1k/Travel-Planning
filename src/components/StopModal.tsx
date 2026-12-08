@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Trash2, Upload, X } from 'lucide-react';
 import { compressImageFile } from '../lib/imageUtils';
+import {
+  applyHighlightToPlaceName,
+  detectStopHighlight,
+  STOP_HIGHLIGHTS,
+  type StopHighlightType,
+} from '../lib/stopHighlight';
 import type { UpsertStopInput } from '../services/tripService';
 import {
   CATEGORY_META,
@@ -37,8 +43,8 @@ function fromMinutes(total: number): string {
 }
 
 /**
- * Computes the next available start/end time after existing stops on a day,
- * advancing at least 1 hour past any colliding previous place.
+ * Resolves collisions when adding a new stop with the same start time as an existing place,
+ * advancing to the colliding place's end time (or +60m if end <= start).
  */
 function resolveNextAvailableSlot(
   dayStops: MapStopItem[],
@@ -56,14 +62,9 @@ function resolveNextAvailableSlot(
     if (!sameTimeStop) {
       break;
     }
-    const nextAfterStart = toMinutes(sameTimeStop.startTime) + 60;
-    const nextAfterEnd = toMinutes(sameTimeStop.endTime);
-    const bumped = Math.max(nextAfterStart, nextAfterEnd);
-    if (bumped <= candidateMins) {
-      candidateMins += 60;
-    } else {
-      candidateMins = bumped;
-    }
+    const endMins = toMinutes(sameTimeStop.endTime);
+    const bumped = endMins > candidateMins ? endMins : candidateMins + 60;
+    candidateMins = bumped;
     if (candidateMins >= 23 * 60 + 59) {
       candidateMins = 23 * 60;
       break;
@@ -85,10 +86,7 @@ function getSuggestedSlotForDay(
     return { startTime: '09:30', endTime: '11:00' };
   }
   const last = dayStops[dayStops.length - 1];
-  const nextStartMins = Math.min(
-    23 * 60,
-    Math.max(toMinutes(last.startTime) + 60, toMinutes(last.endTime))
-  );
+  const nextStartMins = Math.min(23 * 60 + 45, toMinutes(last.endTime));
   const startTime = fromMinutes(nextStartMins);
   const endTime = fromMinutes(Math.min(23 * 60 + 59, nextStartMins + 60));
   return resolveNextAvailableSlot(dayStops, startTime, endTime);
@@ -222,6 +220,19 @@ export const StopModal: React.FC<StopModalProps> = ({
     return resolveNextAvailableSlot(dayStops, startTime, endTime);
   }, [initialStop, dayStops, startTime, endTime]);
 
+  const activeHighlight = useMemo(
+    () => detectStopHighlight(placeName, notes),
+    [placeName, notes]
+  );
+
+  const handleSelectHighlight = (type: StopHighlightType) => {
+    const nextName = applyHighlightToPlaceName(placeName, type);
+    setPlaceName(nextName);
+    if (type === 'checkin' || type === 'checkout') {
+      setCategory('lodging');
+    }
+  };
+
   const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -328,9 +339,36 @@ export const StopModal: React.FC<StopModalProps> = ({
                 onChange={(e) => setPlaceName(e.target.value)}
                 maxLength={160}
                 required
-                placeholder="e.g., น้ำตกพลิ้ว or Morning ramen spot"
+                placeholder="e.g., น้ำตกพลิ้ว or Check-in Hotel"
                 className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
+
+              {/* Milestone Highlight Quick Select */}
+              <div className="mt-2">
+                <div className="text-[11px] text-slate-500 mb-1">
+                  Highlight milestone (optional):
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(Object.keys(STOP_HIGHLIGHTS) as StopHighlightType[]).map((key) => {
+                    const meta = STOP_HIGHLIGHTS[key];
+                    const active = activeHighlight?.type === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleSelectHighlight(key)}
+                        className={`px-2 py-1.5 text-[11px] font-medium rounded-lg border transition-colors text-center ${
+                          active
+                            ? meta.buttonActiveClass
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Day & Tag */}
@@ -401,7 +439,7 @@ export const StopModal: React.FC<StopModalProps> = ({
               </div>
               {collidingSlotPreview && (
                 <p className="mt-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
-                  Same time as a previous place — saving will automatically move this to{' '}
+                  Same time as a previous place — saving will set this to{' '}
                   <span className="font-mono font-semibold">
                     {collidingSlotPreview.startTime}–{collidingSlotPreview.endTime}
                   </span>
