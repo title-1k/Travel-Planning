@@ -4,6 +4,7 @@ import {
   Clock,
   Edit3,
   GripVertical,
+  Navigation,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ interface TimetableViewProps {
   onSelectStop: (id: string) => void;
   canEdit: boolean;
   onAddStop: (day: number) => void;
+  onAddTravel?: (day: number) => void;
   onEditStop?: (stop: MapStopItem) => void;
   onDeleteStop?: (stop: MapStopItem) => void;
   onSwapStopTimes?: (stopA: MapStopItem, stopB: MapStopItem) => Promise<void>;
@@ -32,6 +34,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onSelectStop,
   canEdit,
   onAddStop,
+  onAddTravel,
   onEditStop,
   onDeleteStop,
   onSwapStopTimes,
@@ -284,11 +287,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           })}
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {canDrag && (
-            <span className="text-[11px] text-slate-400 hidden sm:inline">
+            <span className="text-[11px] text-slate-400 hidden lg:inline mr-1">
               Hold &amp; drag to swap times
             </span>
+          )}
+          {canEdit && onAddTravel && (
+            <button
+              type="button"
+              onClick={() => onAddTravel(selectedDay === 'all' ? 1 : selectedDay)}
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-cyan-800 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Navigation className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>Travel</span>
+            </button>
           )}
           {canEdit && (
             <button
@@ -363,6 +376,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 const isDropTarget =
                   hoverTargetId === stop.id && draggingStopId !== null && draggingStopId !== stop.id;
                 const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
+                const isTransit = stop.category === 'transit';
 
                 return (
                   <tr
@@ -378,7 +392,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           ? 'bg-blue-50 ring-2 ring-inset ring-blue-600'
                           : isSelected
                             ? 'bg-blue-50/50'
-                            : 'hover:bg-slate-50'
+                            : isTransit
+                              ? 'bg-cyan-50/35 hover:bg-cyan-50/60'
+                              : 'hover:bg-slate-50'
                     }`}
                   >
                     <td className="py-2 px-1.5 sm:px-3 align-middle overflow-hidden">
@@ -476,35 +492,40 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       )}
 
-      {/* Floating Drag Preview Pill */}
-      {draggedStop && dragPointer && (
-        <div
-          style={{
-            left: `${dragPointer.x}px`,
-            top: `${dragPointer.y}px`,
-            transform: 'translate(-50%, -140%)',
-          }}
-          className="fixed z-50 pointer-events-none max-w-[260px] bg-slate-900 text-white rounded-xl px-3 py-2 shadow-xl border border-slate-700"
-        >
-          <div className="text-xs font-semibold leading-[1.5] truncate">
-            {draggedStop.placeName}
-          </div>
-          <div className="text-[10px] font-mono text-blue-300 tabular-nums flex items-center gap-1 mt-0.5">
-            {targetStop ? (
-              <>
-                <ArrowLeftRight className="w-3 h-3 shrink-0" />
-                <span className="truncate font-sans">
-                  Swap {targetStop.startTime}–{targetStop.endTime}
+      {/* Floating Drag Preview Pill (clamped inside viewport so never cut off left/right/top) */}
+      {draggedStop && dragPointer && (() => {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 375;
+        const clampedX = Math.max(132, Math.min(vw - 132, dragPointer.x));
+        const showBelow = dragPointer.y < 105;
+        return (
+          <div
+            style={{
+              left: `${clampedX}px`,
+              top: `${dragPointer.y}px`,
+              transform: showBelow ? 'translate(-50%, 24px)' : 'translate(-50%, -135%)',
+            }}
+            className="fixed z-50 pointer-events-none w-max max-w-[240px] bg-slate-900 text-white rounded-xl px-3 py-2 shadow-xl border border-slate-700"
+          >
+            <div className="text-xs font-semibold leading-[1.5] truncate">
+              {draggedStop.placeName}
+            </div>
+            <div className="text-[10px] font-mono text-blue-300 tabular-nums flex items-center gap-1 mt-0.5">
+              {targetStop ? (
+                <>
+                  <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                  <span className="truncate font-sans">
+                    Swap {targetStop.startTime}–{targetStop.endTime}
+                  </span>
+                </>
+              ) : (
+                <span>
+                  {draggedStop.startTime}–{draggedStop.endTime}
                 </span>
-              </>
-            ) : (
-              <span>
-                {draggedStop.startTime}–{draggedStop.endTime}
-              </span>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

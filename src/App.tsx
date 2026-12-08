@@ -18,6 +18,7 @@ import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { ShareTripModal } from './components/ShareTripModal';
 import { StopModal } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
+import { TravelModal } from './components/TravelModal';
 import { TripModal } from './components/TripModal';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
@@ -98,6 +99,8 @@ function WorkspaceApp() {
   const [stopModalOpen, setStopModalOpen] = useState(false);
   const [stopModalDefaultDay, setStopModalDefaultDay] = useState(1);
   const [editingStop, setEditingStop] = useState<TripStop | null>(null);
+  const [travelModalOpen, setTravelModalOpen] = useState(false);
+  const [travelModalDefaultDay, setTravelModalDefaultDay] = useState(1);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -136,6 +139,7 @@ function WorkspaceApp() {
         setTripsLoaded(false);
         setTripModalOpen(false);
         setStopModalOpen(false);
+        setTravelModalOpen(false);
         setShareModalOpen(false);
         setEditingTrip(null);
         setEditingStop(null);
@@ -920,24 +924,28 @@ function WorkspaceApp() {
                     <img
                       src={COVER_IMAGES[sharedSnapshot.trip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
                       alt={sharedSnapshot.trip.destination}
-                      className="w-full h-24 sm:h-48 object-cover opacity-65"
+                      className="w-full h-28 sm:h-48 object-cover opacity-65"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-3 sm:p-6 flex flex-col justify-end">
                       <div className="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
                         <div className="min-w-0">
-                          <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 leading-[1.6] py-0.5 truncate">
+                          <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 leading-[1.5] truncate">
                             <span>Shared by {sharedSnapshot.trip.ownerDisplayName}</span>
                             <span aria-hidden="true">·</span>
                             <span>{sharedSnapshot.trip.destination}</span>
-                            <span aria-hidden="true" className="hidden sm:inline">·</span>
-                            <span className="font-mono tabular-nums hidden sm:inline">
+                          </div>
+                          <div className="text-[10px] sm:text-xs text-slate-200/90 font-mono tabular-nums flex items-center gap-1 mt-0.5">
+                            <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span>
                               {formatDateRange(
                                 sharedSnapshot.trip.startDate,
                                 sharedSnapshot.trip.endDate
                               )}
                             </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{sharedSnapshot.trip.dayCount}d</span>
                           </div>
-                          <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight leading-[1.45] pt-0.5 line-clamp-1">
+                          <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight leading-[1.4] pt-0.5 line-clamp-1">
                             {sharedSnapshot.trip.title}
                           </h1>
                         </div>
@@ -1026,37 +1034,34 @@ function WorkspaceApp() {
                   <img
                     src={COVER_IMAGES[activeTrip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
                     alt={activeTrip.destination}
-                    className="w-full h-24 sm:h-48 object-cover opacity-65"
+                    className="w-full h-28 sm:h-48 object-cover opacity-65"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-3 sm:p-6 flex flex-col justify-end">
                     <div className="flex items-end justify-between gap-2 sm:gap-4">
                       <div className="min-w-0">
-                        <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 sm:gap-2 leading-[1.6] py-0.5 truncate">
-                          <span className="inline-flex items-center gap-1 truncate py-0.5">
+                        <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 sm:gap-2 leading-[1.5] truncate">
+                          <span className="inline-flex items-center gap-1 truncate">
                             <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                            <span className="truncate py-0.5">{activeTrip.destination}</span>
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="hidden sm:inline-flex items-center gap-1 font-mono tabular-nums">
-                            <Calendar className="w-3.5 h-3.5" />
-                            <span>
-                              {formatDateRange(activeTrip.startDate, activeTrip.endDate)}
-                            </span>
-                          </span>
-                          <span aria-hidden="true" className="hidden sm:inline">·</span>
-                          <span className="font-mono tabular-nums shrink-0">
-                            {activeTrip.dayCount}d
+                            <span className="truncate">{activeTrip.destination}</span>
                           </span>
                           {!isOwner && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="truncate py-0.5">
+                              <span className="truncate">
                                 {activeTrip.ownerName}
                               </span>
                             </>
                           )}
                         </div>
-                        <h1 className="mt-0.5 sm:mt-1.5 text-lg sm:text-3xl font-bold tracking-tight leading-[1.45] pt-0.5 line-clamp-1">
+                        <div className="text-[10px] sm:text-xs text-slate-200/90 font-mono tabular-nums flex items-center gap-1 mt-0.5">
+                          <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span>
+                            {formatDateRange(activeTrip.startDate, activeTrip.endDate)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{activeTrip.dayCount}d</span>
+                        </div>
+                        <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight leading-[1.4] pt-0.5 line-clamp-1">
                           {activeTrip.title}
                         </h1>
                         {activeTrip.notes && (
@@ -1149,6 +1154,10 @@ function WorkspaceApp() {
                     setStopModalDefaultDay(day);
                     setStopModalOpen(true);
                   }}
+                  onAddTravel={(day) => {
+                    setTravelModalDefaultDay(day);
+                    setTravelModalOpen(true);
+                  }}
                   onEditStop={(stop) => {
                     const found = stops.find((s) => s.id === stop.id) ?? null;
                     setEditingStop(found);
@@ -1181,6 +1190,7 @@ function WorkspaceApp() {
             isOpen={stopModalOpen}
             dayCount={activeTrip.dayCount}
             defaultDay={stopModalDefaultDay}
+            existingStops={stops}
             initialStop={editingStop}
             initialUploadedPhoto={editingStop ? photosByStopId[editingStop.id] : ''}
             onClose={() => {
@@ -1188,6 +1198,20 @@ function WorkspaceApp() {
               setEditingStop(null);
             }}
             onSave={handleSaveStop}
+          />
+
+          <TravelModal
+            isOpen={travelModalOpen}
+            dayCount={activeTrip.dayCount}
+            defaultDay={travelModalDefaultDay}
+            existingStops={stops}
+            onClose={() => setTravelModalOpen(false)}
+            onSave={async (input) => {
+              if (!user) return;
+              const stopId = await addTripStop(activeTrip.id, user.uid, input);
+              setSelectedDay(input.dayNumber);
+              setSelectedStopId(stopId);
+            }}
           />
 
           <ShareTripModal

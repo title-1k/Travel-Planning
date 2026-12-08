@@ -1,13 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Trash2, Upload, X } from 'lucide-react';
 import { compressImageFile } from '../lib/imageUtils';
 import type { UpsertStopInput } from '../services/tripService';
-import { CATEGORY_META, type PlaceCategory, type TripStop } from '../types/trip';
+import {
+  CATEGORY_META,
+  type MapStopItem,
+  type PlaceCategory,
+  type TripStop,
+} from '../types/trip';
 
 interface StopModalProps {
   isOpen: boolean;
   dayCount: number;
   defaultDay: number;
+  existingStops: MapStopItem[];
   initialStop: TripStop | null;
   initialUploadedPhoto?: string;
   onClose: () => void;
@@ -16,6 +22,77 @@ interface StopModalProps {
 
 const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+function toMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 9 * 60 + 30;
+  return h * 60 + m;
+}
+
+function fromMinutes(total: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, total));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * Computes the next available start/end time after existing stops on a day,
+ * advancing at least 1 hour past any colliding previous place.
+ */
+function resolveNextAvailableSlot(
+  dayStops: MapStopItem[],
+  requestedStart: string,
+  requestedEnd: string
+): { startTime: string; endTime: string } {
+  const rawDuration = toMinutes(requestedEnd) - toMinutes(requestedStart);
+  const duration = rawDuration > 0 ? rawDuration : 60;
+
+  let candidateMins = toMinutes(requestedStart);
+  let safety = 0;
+  while (safety < 24) {
+    const candidateStr = fromMinutes(candidateMins);
+    const sameTimeStop = dayStops.find((s) => s.startTime === candidateStr);
+    if (!sameTimeStop) {
+      break;
+    }
+    const nextAfterStart = toMinutes(sameTimeStop.startTime) + 60;
+    const nextAfterEnd = toMinutes(sameTimeStop.endTime);
+    const bumped = Math.max(nextAfterStart, nextAfterEnd);
+    if (bumped <= candidateMins) {
+      candidateMins += 60;
+    } else {
+      candidateMins = bumped;
+    }
+    if (candidateMins >= 23 * 60 + 59) {
+      candidateMins = 23 * 60;
+      break;
+    }
+    safety += 1;
+  }
+
+  const finalStart = fromMinutes(Math.min(23 * 60 + 45, candidateMins));
+  const finalEnd = fromMinutes(Math.min(23 * 60 + 59, candidateMins + duration));
+  return { startTime: finalStart, endTime: finalEnd };
+}
+
+function getSuggestedSlotForDay(
+  allStops: MapStopItem[],
+  day: number
+): { startTime: string; endTime: string } {
+  const dayStops = allStops.filter((s) => s.dayNumber === day);
+  if (dayStops.length === 0) {
+    return { startTime: '09:30', endTime: '11:00' };
+  }
+  const last = dayStops[dayStops.length - 1];
+  const nextStartMins = Math.min(
+    23 * 60,
+    Math.max(toMinutes(last.startTime) + 60, toMinutes(last.endTime))
+  );
+  const startTime = fromMinutes(nextStartMins);
+  const endTime = fromMinutes(Math.min(23 * 60 + 59, nextStartMins + 60));
+  return resolveNextAvailableSlot(dayStops, startTime, endTime);
+}
 
 interface Time24SelectProps {
   label: string;
@@ -63,6 +140,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   isOpen,
   dayCount,
   defaultDay,
+  existingStops,
   initialStop,
   initialUploadedPhoto = '',
   onClose,
@@ -71,6 +149,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [dayNumber, setDayNumber] = useState(defaultDay);
   const [startTime, setStartTime] = useState('09:30');
   const [endTime, setEndTime] = useState('11:00');
+  const [hasCustomTime, setHasCustomTime] = useState(false);
   const [placeName, setPlaceName] = useState('');
   const [formattedAddress, setFormattedAddress] = useState('');
   const [category, setCategory] = useState<PlaceCategory>('sightseeing');
@@ -93,6 +172,7 @@ export const StopModal: React.FC<StopModalProps> = ({
       setDayNumber(initialStop.dayNumber);
       setStartTime(initialStop.startTime);
       setEndTime(initialStop.endTime);
+      setHasCustomTime(true);
       setPlaceName(initialStop.placeName);
       setFormattedAddress(initialStop.formattedAddress);
       setCategory(initialStop.category);
@@ -103,9 +183,11 @@ export const StopModal: React.FC<StopModalProps> = ({
       setRemoveUploadedPhoto(false);
       setNotes(initialStop.notes);
     } else {
+      const suggested = getSuggestedSlotForDay(existingStops, defaultDay);
       setDayNumber(defaultDay);
-      setStartTime('09:30');
-      setEndTime('11:00');
+      setStartTime(suggested.startTime);
+      setEndTime(suggested.endTime);
+      setHasCustomTime(false);
       setPlaceName('');
       setFormattedAddress('');
       setCategory('sightseeing');
@@ -114,7 +196,31 @@ export const StopModal: React.FC<StopModalProps> = ({
       setRemoveUploadedPhoto(false);
       setNotes('');
     }
-  }, [isOpen, initialStop, initialUploadedPhoto, defaultDay]);
+  }, [isOpen, initialStop, initialUploadedPhoto, defaultDay, existingStops]);
+
+  const handleDayChange = (nextDay: number) => {
+    setDayNumber(nextDay);
+    if (!initialStop && !hasCustomTime) {
+      const suggested = getSuggestedSlotForDay(existingStops, nextDay);
+      setStartTime(suggested.startTime);
+      setEndTime(suggested.endTime);
+    }
+  };
+
+  const dayStops = useMemo(
+    () =>
+      existingStops.filter(
+        (s) => s.dayNumber === dayNumber && s.id !== initialStop?.id
+      ),
+    [existingStops, dayNumber, initialStop?.id]
+  );
+
+  const collidingSlotPreview = useMemo(() => {
+    if (initialStop) return null;
+    const collides = dayStops.some((s) => s.startTime === startTime);
+    if (!collides) return null;
+    return resolveNextAvailableSlot(dayStops, startTime, endTime);
+  }, [initialStop, dayStops, startTime, endTime]);
 
   const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -144,13 +250,17 @@ export const StopModal: React.FC<StopModalProps> = ({
       return;
     }
 
+    const resolvedTimes = initialStop
+      ? { startTime, endTime }
+      : resolveNextAvailableSlot(dayStops, startTime, endTime);
+
     setIsSubmitting(true);
     try {
       const hasExistingUpload = Boolean(initialStop?.hasUploadedPhoto && !removeUploadedPhoto);
       await onSave({
         dayNumber,
-        startTime,
-        endTime,
+        startTime: resolvedTimes.startTime,
+        endTime: resolvedTimes.endTime,
         placeName: placeName.trim(),
         formattedAddress: formattedAddress.trim(),
         hasCoords: Boolean(initialStop?.hasCoords),
@@ -231,7 +341,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                 </label>
                 <select
                   value={dayNumber}
-                  onChange={(e) => setDayNumber(Number(e.target.value))}
+                  onChange={(e) => handleDayChange(Number(e.target.value))}
                   className="w-full min-w-0 px-2.5 sm:px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   {Array.from({ length: dayCount }, (_, i) => i + 1).map((d) => (
@@ -260,27 +370,44 @@ export const StopModal: React.FC<StopModalProps> = ({
             </div>
 
             {/* Start Time & End Time (24-Hour) */}
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Start Time (24h)
-                </label>
-                <Time24Select
-                  label="Start Time"
-                  value={startTime}
-                  onChange={setStartTime}
-                />
+            <div>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Start Time (24h)
+                  </label>
+                  <Time24Select
+                    label="Start Time"
+                    value={startTime}
+                    onChange={(val) => {
+                      setHasCustomTime(true);
+                      setStartTime(val);
+                    }}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    End Time (24h)
+                  </label>
+                  <Time24Select
+                    label="End Time"
+                    value={endTime}
+                    onChange={(val) => {
+                      setHasCustomTime(true);
+                      setEndTime(val);
+                    }}
+                  />
+                </div>
               </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  End Time (24h)
-                </label>
-                <Time24Select
-                  label="End Time"
-                  value={endTime}
-                  onChange={setEndTime}
-                />
-              </div>
+              {collidingSlotPreview && (
+                <p className="mt-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                  Same time as a previous place — saving will automatically move this to{' '}
+                  <span className="font-mono font-semibold">
+                    {collidingSlotPreview.startTime}–{collidingSlotPreview.endTime}
+                  </span>
+                  .
+                </p>
+              )}
             </div>
 
             {/* Area / Address */}
