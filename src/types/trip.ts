@@ -61,6 +61,22 @@ export interface StopPhoto {
   updatedAt?: Timestamp | null;
 }
 
+export interface MapStopItem {
+  id: string;
+  dayNumber: number;
+  startTime: string;
+  endTime: string;
+  placeName: string;
+  formattedAddress: string;
+  hasCoords: boolean;
+  lat: number;
+  lng: number;
+  category: PlaceCategory;
+  customPhotoUrl: string;
+  hasUploadedPhoto: boolean;
+  notes: string;
+}
+
 export interface SharedTrip {
   id: string;
   sourceTripId: string;

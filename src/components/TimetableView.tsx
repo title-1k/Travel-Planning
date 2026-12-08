@@ -1,65 +1,40 @@
-import React from 'react';
-import { Clock, Edit3, ExternalLink, MapPin, Plus, Trash2 } from 'lucide-react';
-import { CATEGORY_META } from '../types/trip';
-import type { MapStopItem } from './PersonalMapPanel';
-import { PlacePhoto } from './PlacePhoto';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  Clock,
+  Edit3,
+  GripVertical,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { CATEGORY_META, type MapStopItem } from '../types/trip';
 
 interface TimetableViewProps {
   stops: MapStopItem[];
-  photosByStopId: Record<string, string>;
   dayCount: number;
-  startDate: string;
   selectedDay: number | 'all';
   onSelectDay: (day: number | 'all') => void;
   selectedStopId: string | null;
   onSelectStop: (id: string) => void;
-  viewMode: 'cards' | 'matrix';
-  onChangeViewMode: (mode: 'cards' | 'matrix') => void;
   canEdit: boolean;
   onAddStop: (day: number) => void;
   onEditStop?: (stop: MapStopItem) => void;
   onDeleteStop?: (stop: MapStopItem) => void;
-}
-
-function formatDayDate(startDate: string, dayNumber: number): string {
-  const base = new Date(`${startDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return '';
-  base.setDate(base.getDate() + (dayNumber - 1));
-  return base.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-function formatDuration(startTime: string, endTime: string): string {
-  const [sh, sm] = startTime.split(':').map(Number);
-  const [eh, em] = endTime.split(':').map(Number);
-  if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) return '';
-  const diff = eh * 60 + em - (sh * 60 + sm);
-  if (diff <= 0) return '';
-  const hours = Math.floor(diff / 60);
-  const mins = diff % 60;
-  if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
-  if (hours > 0) return `${hours}h`;
-  return `${mins}m`;
+  onSwapStopTimes?: (stopA: MapStopItem, stopB: MapStopItem) => Promise<void>;
 }
 
 export const TimetableView: React.FC<TimetableViewProps> = ({
   stops,
-  photosByStopId,
   dayCount,
-  startDate,
   selectedDay,
   onSelectDay,
   selectedStopId,
   onSelectStop,
-  viewMode,
-  onChangeViewMode,
   canEdit,
   onAddStop,
   onEditStop,
   onDeleteStop,
+  onSwapStopTimes,
 }) => {
   const days = Array.from({ length: dayCount }, (_, i) => i + 1);
   const visibleStops =
@@ -67,11 +42,216 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       ? stops
       : stops.filter((s) => s.dayNumber === selectedDay);
 
+  const canDrag = Boolean(canEdit && onSwapStopTimes && visibleStops.length >= 2);
+
+  // Hold-and-drag state (supports both iPhone touch long-press & desktop mouse)
+  const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
+  const [hoverTargetId, setHoverTargetId] = useState<string | null>(null);
+  const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
+  const [isSwapping, setIsSwapping] = useState(false);
+
+  const holdTimerRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const holdPendingRef = useRef<{
+    pointerId: number;
+    stopId: string;
+    startX: number;
+    startY: number;
+    latestX: number;
+    latestY: number;
+    isHandle: boolean;
+  } | null>(null);
+
+  const draggingStopIdRef = useRef<string | null>(null);
+  const hoverTargetIdRef = useRef<string | null>(null);
+  const visibleStopsRef = useRef<MapStopItem[]>(visibleStops);
+
+  draggingStopIdRef.current = draggingStopId;
+  hoverTargetIdRef.current = hoverTargetId;
+  visibleStopsRef.current = visibleStops;
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearHoldTimer();
+    };
+  }, []);
+
+  // Global pointer tracking while holding/dragging
+  useEffect(() => {
+    const findStopIdAtPoint = (x: number, y: number): string | null => {
+      const els = document.elementsFromPoint(x, y);
+      for (const el of els) {
+        if (!(el instanceof HTMLElement)) continue;
+        const row = el.closest<HTMLElement>('[data-stop-id]');
+        const id = row?.dataset.stopId;
+        if (id) return id;
+      }
+      return null;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const pending = holdPendingRef.current;
+      if (pending && e.pointerId === pending.pointerId && !draggingStopIdRef.current) {
+        pending.latestX = e.clientX;
+        pending.latestY = e.clientY;
+        const dx = e.clientX - pending.startX;
+        const dy = e.clientY - pending.startY;
+        const dist = Math.hypot(dx, dy);
+
+        // Cancel hold if user scrolls normally on iPhone
+        if (!pending.isHandle && dist > 8) {
+          clearHoldTimer();
+          holdPendingRef.current = null;
+          return;
+        }
+        // Start drag immediately when moving grip handle
+        if (pending.isHandle && dist > 4) {
+          clearHoldTimer();
+          suppressClickRef.current = true;
+          draggingStopIdRef.current = pending.stopId;
+          setDraggingStopId(pending.stopId);
+          setDragPointer({ x: e.clientX, y: e.clientY });
+          setHoverTargetId(findStopIdAtPoint(e.clientX, e.clientY) ?? pending.stopId);
+        }
+        return;
+      }
+
+      if (!draggingStopIdRef.current) return;
+      if (pending && e.pointerId !== pending.pointerId) return;
+
+      setDragPointer({ x: e.clientX, y: e.clientY });
+      const targetId = findStopIdAtPoint(e.clientX, e.clientY);
+      setHoverTargetId(targetId);
+    };
+
+    const finishPointer = (shouldCommitSwap: boolean, e: PointerEvent) => {
+      const pending = holdPendingRef.current;
+      if (pending && e.pointerId !== pending.pointerId && !draggingStopIdRef.current) return;
+
+      clearHoldTimer();
+      holdPendingRef.current = null;
+
+      const activeId = draggingStopIdRef.current;
+      const targetId = hoverTargetIdRef.current;
+
+      if (!activeId) return;
+
+      setDraggingStopId(null);
+      setHoverTargetId(null);
+      setDragPointer(null);
+      draggingStopIdRef.current = null;
+      hoverTargetIdRef.current = null;
+
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 100);
+
+      if (shouldCommitSwap && targetId && targetId !== activeId && onSwapStopTimes) {
+        const list = visibleStopsRef.current;
+        const stopA = list.find((s) => s.id === activeId);
+        const stopB = list.find((s) => s.id === targetId);
+        if (stopA && stopB) {
+          setIsSwapping(true);
+          void onSwapStopTimes(stopA, stopB).finally(() => {
+            setIsSwapping(false);
+          });
+        }
+      }
+    };
+
+    const handleUp = (e: PointerEvent) => finishPointer(true, e);
+    const handleCancel = (e: PointerEvent) => finishPointer(false, e);
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (draggingStopIdRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
+    document.addEventListener('touchmove', handleTouchMove, { passive: false });
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+      document.removeEventListener('touchmove', handleTouchMove);
+    };
+  }, [onSwapStopTimes]);
+
+  const startHoldWatch = (
+    e: React.PointerEvent,
+    stopId: string,
+    isHandle: boolean
+  ) => {
+    if (!canDrag || isSwapping) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const target = e.target as HTMLElement | null;
+    if (!isHandle && target?.closest('button, a, input, select, textarea')) {
+      return;
+    }
+
+    if (isHandle) {
+      e.stopPropagation();
+    }
+
+    clearHoldTimer();
+    holdPendingRef.current = {
+      pointerId: e.pointerId,
+      stopId,
+      startX: e.clientX,
+      startY: e.clientY,
+      latestX: e.clientX,
+      latestY: e.clientY,
+      isHandle,
+    };
+
+    const delayMs = isHandle ? 110 : 260;
+    holdTimerRef.current = window.setTimeout(() => {
+      const pending = holdPendingRef.current;
+      if (!pending || pending.stopId !== stopId) return;
+
+      suppressClickRef.current = true;
+      try {
+        navigator.vibrate?.(12);
+      } catch {
+        // Vibration not supported
+      }
+      draggingStopIdRef.current = stopId;
+      setDraggingStopId(stopId);
+      setHoverTargetId(stopId);
+      setDragPointer({ x: pending.latestX, y: pending.latestY });
+    }, delayMs);
+  };
+
+  const handleStopClick = (stopId: string) => {
+    if (suppressClickRef.current || draggingStopIdRef.current) return;
+    onSelectStop(stopId);
+  };
+
+  const draggedStop = draggingStopId
+    ? visibleStops.find((s) => s.id === draggingStopId) ?? null
+    : null;
+  const targetStop =
+    hoverTargetId && hoverTargetId !== draggingStopId
+      ? visibleStops.find((s) => s.id === hoverTargetId) ?? null
+      : null;
+
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-      {/* Toolbar: Day Tabs + View Switcher (compact on iPhone) */}
-      <div className="px-2.5 sm:px-4 py-2 sm:py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white">
-        <div className="flex items-center gap-1 overflow-x-auto max-w-full">
+      {/* Toolbar: Day Tabs + Add Place */}
+      <div className="px-2.5 sm:px-4 py-2 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-white">
+        <div className="flex items-center gap-1 overflow-x-auto min-w-0">
           <button
             type="button"
             onClick={() => onSelectDay('all')}
@@ -104,32 +284,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           })}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-          <div className="flex items-center p-0.5 bg-slate-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => onChangeViewMode('cards')}
-              className={`px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                viewMode === 'cards'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Cards
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeViewMode('matrix')}
-              className={`px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                viewMode === 'matrix'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Timetable
-            </button>
-          </div>
-
+        <div className="flex items-center gap-2.5 shrink-0">
+          {canDrag && (
+            <span className="text-[11px] text-slate-400 hidden sm:inline">
+              Hold &amp; drag to swap times
+            </span>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -143,6 +303,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       </div>
 
+      {/* Mobile Drag Hint Strip */}
+      {canDrag && (
+        <div className="sm:hidden px-2.5 py-1 bg-slate-50 border-b border-slate-100 text-[10px] text-slate-500 flex items-center justify-between">
+          <span>Hold &amp; drag a place onto another to swap times</span>
+          {isSwapping && <span className="text-blue-700 font-medium">Swapping…</span>}
+        </div>
+      )}
+
       {/* Empty State */}
       {visibleStops.length === 0 ? (
         <div className="p-6 sm:p-10 text-center">
@@ -155,7 +323,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               : `Nothing planned for Day ${selectedDay}`}
           </h3>
           <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-            Drop in a place name, upload or link a photo, set a time slot, and optionally pin it on the map.
+            Drop in a place name, set a 24-hour time slot, and add notes or a photo.
           </p>
           {canEdit && (
             <button
@@ -168,13 +336,19 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             </button>
           )}
         </div>
-      ) : viewMode === 'matrix' ? (
-        /* Compact Timetable Grid (fits 100% iPhone width with zero horizontal overflow) */
-        <div className="w-full">
+      ) : (
+        /* Timetable View Only */
+        <div className={`w-full ${canDrag ? 'select-none' : ''}`}>
           <table className="w-full text-left border-collapse table-fixed sm:table-auto">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
-                <th className="py-2 px-2 sm:px-3 w-[68px] sm:w-auto whitespace-nowrap">Time</th>
+                <th
+                  className={`py-2 px-2 sm:px-3 whitespace-nowrap ${
+                    canDrag ? 'w-[74px] sm:w-[116px]' : 'w-[58px] sm:w-[92px]'
+                  }`}
+                >
+                  Time
+                </th>
                 <th className="py-2 px-2 sm:px-3">Place</th>
                 <th className="hidden sm:table-cell py-2 px-3">Location</th>
                 <th className="py-2 px-2 sm:px-4 w-[58px] sm:w-auto text-right whitespace-nowrap">
@@ -185,68 +359,88 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
               {visibleStops.map((stop) => {
                 const isSelected = selectedStopId === stop.id;
+                const isDragged = draggingStopId === stop.id;
+                const isDropTarget =
+                  hoverTargetId === stop.id && draggingStopId !== null && draggingStopId !== stop.id;
                 const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
-                const duration = formatDuration(stop.startTime, stop.endTime);
+
                 return (
                   <tr
                     key={stop.id}
-                    onClick={() => onSelectStop(stop.id)}
-                    className={`cursor-pointer transition-colors ${
-                      isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50'
+                    data-stop-id={stop.id}
+                    onPointerDown={(e) => startHoldWatch(e, stop.id, false)}
+                    onClick={() => handleStopClick(stop.id)}
+                    style={canDrag ? { WebkitTouchCallout: 'none' } : undefined}
+                    className={`cursor-pointer transition-all ${
+                      isDragged
+                        ? 'opacity-45 bg-blue-50/60'
+                        : isDropTarget
+                          ? 'bg-blue-50 ring-2 ring-inset ring-blue-600'
+                          : isSelected
+                            ? 'bg-blue-50/50'
+                            : 'hover:bg-slate-50'
                     }`}
                   >
-                    <td className="py-2 px-2 sm:px-3 align-middle whitespace-nowrap">
-                      <div className="font-mono text-[10px] font-semibold text-blue-700 tabular-nums">
-                        D{stop.dayNumber}
-                      </div>
-                      <div className="font-mono text-[11px] sm:text-xs font-medium text-slate-900 tabular-nums leading-tight">
-                        {stop.startTime}
-                      </div>
-                      <div className="font-mono text-[10px] text-slate-500 tabular-nums leading-tight">
-                        {stop.endTime}
-                        {duration ? ` · ${duration}` : ''}
+                    <td className="py-2 px-1.5 sm:px-3 align-middle overflow-hidden">
+                      <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+                        {canDrag && (
+                          <div
+                            data-drag-handle="true"
+                            onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
+                            style={{ touchAction: 'none' }}
+                            className="p-0.5 text-slate-300 hover:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
+                            aria-label="Hold and drag to swap time"
+                          >
+                            <GripVertical className="w-3.5 h-3.5" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-mono text-[11px] sm:text-xs font-semibold text-slate-900 tabular-nums leading-tight">
+                            {stop.startTime}
+                          </div>
+                          <div className="font-mono text-[10px] sm:text-[11px] text-slate-500 tabular-nums leading-tight">
+                            {stop.endTime}
+                          </div>
+                        </div>
                       </div>
                     </td>
+
                     <td className="py-2 px-2 sm:px-3 align-middle min-w-0">
-                      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                        <PlacePhoto
-                          placeName={stop.placeName}
-                          category={stop.category}
-                          customPhotoUrl={stop.customPhotoUrl}
-                          uploadedPhotoDataUrl={photosByStopId[stop.id]}
-                          className="w-10 h-9 sm:w-14 sm:h-11 rounded-md shrink-0 border border-slate-200"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium text-slate-900 truncate text-xs sm:text-sm">
-                            {stop.placeName}
+                      <div className="min-w-0">
+                        {isDropTarget && draggedStop && (
+                          <div className="mb-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-medium">
+                            <ArrowLeftRight className="w-2.5 h-2.5" />
+                            <span>
+                              Swap to {draggedStop.startTime}–{draggedStop.endTime}
+                            </span>
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate flex items-center gap-1">
-                            <span className={catMeta.color}>{catMeta.label}</span>
-                            {(stop.formattedAddress || stop.notes) && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="truncate sm:hidden">
-                                  {stop.formattedAddress || stop.notes}
-                                </span>
-                                <span className="hidden sm:inline truncate max-w-[160px]">
-                                  {stop.notes || stop.formattedAddress}
-                                </span>
-                              </>
-                            )}
-                          </div>
+                        )}
+                        <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] break-words">
+                          {stop.placeName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1">
+                          <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
+                          {(stop.formattedAddress || stop.notes) && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="break-words sm:hidden">
+                                {stop.formattedAddress || stop.notes}
+                              </span>
+                              <span className="hidden sm:inline break-words max-w-[240px]">
+                                {stop.notes || stop.formattedAddress}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </td>
+
                     <td className="hidden sm:table-cell py-2 px-3 align-middle">
-                      <div className="text-xs text-slate-700 line-clamp-1 max-w-[200px]">
-                        {stop.formattedAddress || (stop.hasCoords ? 'Pinned on map' : '—')}
+                      <div className="text-xs text-slate-700 leading-[1.6] break-words max-w-[320px]">
+                        {stop.formattedAddress || '—'}
                       </div>
-                      {stop.hasCoords && (
-                        <div className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5">
-                          {stop.lat.toFixed(4)}, {stop.lng.toFixed(4)}
-                        </div>
-                      )}
                     </td>
+
                     <td
                       className="py-2 px-1.5 sm:px-4 align-middle text-right whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
@@ -280,162 +474,35 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             </tbody>
           </table>
         </div>
-      ) : (
-        /* Visual Place Cards + Chronological Timetable (ultra-compact horizontal rows on iPhone) */
-        <div className="divide-y divide-slate-100">
-          {days
-            .filter((d) => selectedDay === 'all' || selectedDay === d)
-            .map((dayNum) => {
-              const dayStops = visibleStops.filter((s) => s.dayNumber === dayNum);
-              if (dayStops.length === 0 && selectedDay === 'all') return null;
+      )}
 
-              const dateLabel = formatDayDate(startDate, dayNum);
-              return (
-                <div key={dayNum} className="p-2.5 sm:p-4">
-                  <div className="flex items-center justify-between mb-2 sm:mb-3">
-                    <div className="flex items-baseline gap-2">
-                      <h4 className="text-xs sm:text-sm font-semibold text-slate-900">
-                        Day {dayNum}
-                      </h4>
-                      {dateLabel && (
-                        <span className="text-[11px] sm:text-xs text-slate-500">{dateLabel}</span>
-                      )}
-                    </div>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => onAddStop(dayNum)}
-                        className="text-[11px] sm:text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
-                      >
-                        + Add Day {dayNum}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5 sm:space-y-2.5">
-                    {dayStops.map((stop, idx) => {
-                      const isSelected = selectedStopId === stop.id;
-                      const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
-                      const duration = formatDuration(stop.startTime, stop.endTime);
-                      const osmUrl = stop.hasCoords
-                        ? `https://www.openstreetmap.org/?mlat=${stop.lat}&mlon=${stop.lng}#map=16/${stop.lat}/${stop.lng}`
-                        : null;
-
-                      return (
-                        <div
-                          key={stop.id}
-                          onClick={() => onSelectStop(stop.id)}
-                          className={`group rounded-lg sm:rounded-xl border transition-colors cursor-pointer p-2 sm:p-3 flex flex-row items-center sm:items-start gap-2.5 sm:gap-3.5 ${
-                            isSelected
-                              ? 'border-blue-700 bg-blue-50/35'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
-                          }`}
-                        >
-                          {/* Compact Time Column */}
-                          <div className="w-12 sm:w-20 shrink-0 flex flex-col">
-                            <div className="font-mono text-[11px] sm:text-xs font-semibold text-slate-900 tabular-nums leading-tight">
-                              {stop.startTime}
-                            </div>
-                            <div className="font-mono text-[10px] sm:text-[11px] text-slate-500 tabular-nums leading-tight">
-                              {stop.endTime}
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-400 tabular-nums mt-0.5 hidden sm:block">
-                              #{idx + 1}
-                              {duration ? ` · ${duration}` : ''}
-                            </div>
-                          </div>
-
-                          {/* Place Picture (compact square on iPhone, wider card on desktop) */}
-                          <PlacePhoto
-                            placeName={stop.placeName}
-                            category={stop.category}
-                            customPhotoUrl={stop.customPhotoUrl}
-                            uploadedPhotoDataUrl={photosByStopId[stop.id]}
-                            className="w-12 h-11 sm:w-32 sm:h-24 rounded-md sm:rounded-lg shrink-0 border border-slate-200"
-                          />
-
-                          {/* Place Info & Actions */}
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-start justify-between gap-1.5">
-                              <div className="min-w-0">
-                                <div className="text-[10px] sm:text-xs text-slate-500 flex items-center gap-1 truncate">
-                                  <span className={`font-medium ${catMeta.color}`}>
-                                    {catMeta.label}
-                                  </span>
-                                  {duration && (
-                                    <span className="sm:hidden font-mono tabular-nums text-slate-400">
-                                      · {duration}
-                                    </span>
-                                  )}
-                                  {stop.hasCoords && (
-                                    <span className="hidden sm:inline font-mono text-[11px] tabular-nums">
-                                      · {stop.lat.toFixed(4)}, {stop.lng.toFixed(4)}
-                                    </span>
-                                  )}
-                                </div>
-                                <h5 className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
-                                  {stop.placeName}
-                                </h5>
-                              </div>
-
-                              <div
-                                className="flex items-center gap-0.5 sm:gap-1 shrink-0"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {osmUrl && (
-                                  <a
-                                    href={osmUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="p-1 text-slate-400 hover:text-blue-700 rounded-md hover:bg-blue-50 transition-colors"
-                                    aria-label={`Open ${stop.placeName} on OpenStreetMap`}
-                                  >
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                  </a>
-                                )}
-                                {canEdit && onEditStop && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onEditStop(stop)}
-                                    className="p-1 text-slate-400 hover:text-blue-700 rounded-md hover:bg-blue-50 transition-colors"
-                                    aria-label={`Edit ${stop.placeName}`}
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {canEdit && onDeleteStop && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onDeleteStop(stop)}
-                                    className="p-1 text-slate-400 hover:text-red-700 rounded-md hover:bg-red-50 transition-colors"
-                                    aria-label={`Delete ${stop.placeName}`}
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            {stop.formattedAddress && (
-                              <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 flex items-center gap-1 truncate">
-                                <MapPin className="w-3 h-3 text-slate-400 shrink-0 hidden sm:inline" />
-                                <span className="truncate">{stop.formattedAddress}</span>
-                              </p>
-                            )}
-
-                            {stop.notes && (
-                              <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-slate-600 line-clamp-1 sm:line-clamp-2">
-                                {stop.notes}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+      {/* Floating Drag Preview Pill */}
+      {draggedStop && dragPointer && (
+        <div
+          style={{
+            left: `${dragPointer.x}px`,
+            top: `${dragPointer.y}px`,
+            transform: 'translate(-50%, -140%)',
+          }}
+          className="fixed z-50 pointer-events-none max-w-[260px] bg-slate-900 text-white rounded-xl px-3 py-2 shadow-xl border border-slate-700"
+        >
+          <div className="text-xs font-semibold leading-[1.5] truncate">
+            {draggedStop.placeName}
+          </div>
+          <div className="text-[10px] font-mono text-blue-300 tabular-nums flex items-center gap-1 mt-0.5">
+            {targetStop ? (
+              <>
+                <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                <span className="truncate font-sans">
+                  Swap {targetStop.startTime}–{targetStop.endTime}
+                </span>
+              </>
+            ) : (
+              <span>
+                {draggedStop.startTime}–{draggedStop.endTime}
+              </span>
+            )}
+          </div>
         </div>
       )}
     </div>

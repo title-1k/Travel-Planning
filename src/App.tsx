@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
-import { PersonalMapPanel, type MapStopItem } from './components/PersonalMapPanel';
 import { ShareTripModal } from './components/ShareTripModal';
 import { StopModal } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
@@ -33,6 +32,7 @@ import {
   subscribeSharedTrips,
   subscribeTripPhotos,
   subscribeTripStops,
+  swapTripStopTimes,
   syncUserProfile,
   updateTripCollaborators,
   updateTripDetails,
@@ -42,6 +42,7 @@ import {
 } from './services/tripService';
 import {
   COVER_IMAGES,
+  type MapStopItem,
   type SharedTrip,
   type SharedTripStop,
   type Trip,
@@ -77,8 +78,6 @@ function WorkspaceApp() {
   const [photosByStopId, setPhotosByStopId] = useState<Record<string, string>>({});
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
-  const [timetableViewMode, setTimetableViewMode] = useState<'cards' | 'matrix'>('cards');
-  const [mobileFocusPane, setMobileFocusPane] = useState<'timetable' | 'map'>('timetable');
 
   // Shared link view (?share=...)
   const [incomingShareId, setIncomingShareId] = useState<string | null>(() => {
@@ -401,6 +400,12 @@ function WorkspaceApp() {
     }
   };
 
+  const handleSwapStopTimes = async (stopA: MapStopItem, stopB: MapStopItem) => {
+    if (!activeTrip) return;
+    await swapTripStopTimes(activeTrip.id, stopA, stopB);
+    setSelectedStopId(stopA.id);
+  };
+
   const handleCloneSharedTrip = async () => {
     if (!user || !sharedSnapshot) return;
     setIsCloningShare(true);
@@ -436,13 +441,6 @@ function WorkspaceApp() {
       (isOwner || activeTrip.editorEmails.includes(userEmail))
   );
 
-  // Map stops & photos source
-  const displayedStops: MapStopItem[] = useMemo(() => {
-    const source = incomingShareId && sharedSnapshot ? sharedSnapshot.stops : stops;
-    if (selectedDay === 'all') return source;
-    return source.filter((s) => s.dayNumber === selectedDay);
-  }, [incomingShareId, sharedSnapshot, stops, selectedDay]);
-
   const allSourceStops: MapStopItem[] = useMemo(() => {
     return incomingShareId && sharedSnapshot ? sharedSnapshot.stops : stops;
   }, [incomingShareId, sharedSnapshot, stops]);
@@ -450,9 +448,6 @@ function WorkspaceApp() {
   const activePhotosMap: Record<string, string> = useMemo(() => {
     return incomingShareId && sharedSnapshot ? sharedSnapshot.photos : photosByStopId;
   }, [incomingShareId, sharedSnapshot, photosByStopId]);
-
-  const activeDayLabel =
-    selectedDay === 'all' ? 'All Days' : `Day ${selectedDay}`;
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-slate-900 flex flex-col">
@@ -501,20 +496,6 @@ function WorkspaceApp() {
                 }`}
               >
                 Shared With Me ({visibleSharedTrips.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileFocusPane('timetable')}
-                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent"
-              >
-                Timetable
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileFocusPane('map')}
-                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent"
-              >
-                Trip Map
               </button>
             </nav>
           ) : (
@@ -651,7 +632,7 @@ function WorkspaceApp() {
                   Keep your places, photos, and trip timetable in one relaxed spot.
                 </h1>
                 <p className="mt-5 text-base text-slate-600 leading-relaxed max-w-xl">
-                  Save spots with your own photos, optional map pins, and a simple day-by-day schedule. Everything stays synced to your Google account so you can open it anywhere or share it with friends.
+                  Save spots with your own photos, notes, and a simple day-by-day 24-hour timetable. Everything stays synced to your Google account so you can open it anywhere or share it with friends.
                 </p>
 
                 {incomingShareId && (
@@ -725,18 +706,18 @@ function WorkspaceApp() {
                   Day-by-day plans without clutter
                 </h2>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Jot down times, spots, and little reminders for each day, and flip between visual cards or a compact timetable view.
+                  Jot down 24-hour times, spots, and reminders for each day, and hold and drag places to swap their times.
                 </p>
               </div>
               <div>
                 <div className="font-mono text-xs font-semibold text-blue-700 mb-2">
-                  02. Your Photos &amp; Optional Pins
+                  02. Place Details &amp; Photos
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Upload a snap &amp; pin on OpenStreetMap
+                  Keep addresses, notes &amp; pictures
                 </h2>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Add your own pictures or image links to any place. Drop a pin on the map only when you want one—no mandatory coordinates.
+                  Attach your own pictures or image links and save helpful notes for any stop in your trip.
                 </p>
               </div>
               <div id="sharing-feature">
@@ -879,14 +860,14 @@ function WorkspaceApp() {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span
-                            className={`text-sm font-semibold truncate ${
+                            className={`text-sm font-semibold leading-[1.6] py-0.5 truncate ${
                               isSelected ? 'text-blue-900' : 'text-slate-900'
                             }`}
                           >
                             {trip.title}
                           </span>
                         </div>
-                        <div className="mt-1 text-xs text-slate-500 truncate">
+                        <div className="mt-0.5 text-xs text-slate-500 leading-[1.6] py-0.5 truncate">
                           {trip.destination}
                         </div>
                         <div className="mt-1 text-[11px] text-slate-400 font-mono tabular-nums flex items-center gap-1.5">
@@ -944,7 +925,7 @@ function WorkspaceApp() {
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-3 sm:p-6 flex flex-col justify-end">
                       <div className="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
                         <div className="min-w-0">
-                          <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 truncate">
+                          <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 leading-[1.6] py-0.5 truncate">
                             <span>Shared by {sharedSnapshot.trip.ownerDisplayName}</span>
                             <span aria-hidden="true">·</span>
                             <span>{sharedSnapshot.trip.destination}</span>
@@ -956,7 +937,7 @@ function WorkspaceApp() {
                               )}
                             </span>
                           </div>
-                          <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight truncate">
+                          <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight leading-[1.45] pt-0.5 line-clamp-1">
                             {sharedSnapshot.trip.title}
                           </h1>
                         </div>
@@ -984,69 +965,16 @@ function WorkspaceApp() {
                     </div>
                   </div>
 
-                  {/* Mobile Pane Switcher */}
-                  <div className="flex xl:hidden items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
-                    <button
-                      type="button"
-                      onClick={() => setMobileFocusPane('timetable')}
-                      className={`flex-1 py-1.5 text-xs font-medium rounded-md ${
-                        mobileFocusPane === 'timetable'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      Timetable ({allSourceStops.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMobileFocusPane('map')}
-                      className={`flex-1 py-1.5 text-xs font-medium rounded-md ${
-                        mobileFocusPane === 'map'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      Trip Map
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-                    <div
-                      className={`xl:col-span-7 ${
-                        mobileFocusPane === 'timetable' ? 'block' : 'hidden xl:block'
-                      }`}
-                    >
-                      <TimetableView
-                        stops={allSourceStops}
-                        photosByStopId={activePhotosMap}
-                        dayCount={sharedSnapshot.trip.dayCount}
-                        startDate={sharedSnapshot.trip.startDate}
-                        selectedDay={selectedDay}
-                        onSelectDay={setSelectedDay}
-                        selectedStopId={selectedStopId}
-                        onSelectStop={setSelectedStopId}
-                        viewMode={timetableViewMode}
-                        onChangeViewMode={setTimetableViewMode}
-                        canEdit={false}
-                        onAddStop={() => {}}
-                      />
-                    </div>
-                    <div
-                      className={`xl:col-span-5 ${
-                        mobileFocusPane === 'map' ? 'block' : 'hidden xl:block'
-                      }`}
-                    >
-                      <div className="xl:sticky xl:top-22 xl:h-[calc(100vh-7rem)]">
-                        <PersonalMapPanel
-                          stops={displayedStops}
-                          photosByStopId={activePhotosMap}
-                          selectedStopId={selectedStopId}
-                          onSelectStop={setSelectedStopId}
-                          activeDayLabel={activeDayLabel}
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  <TimetableView
+                    stops={allSourceStops}
+                    dayCount={sharedSnapshot.trip.dayCount}
+                    selectedDay={selectedDay}
+                    onSelectDay={setSelectedDay}
+                    selectedStopId={selectedStopId}
+                    onSelectStop={setSelectedStopId}
+                    canEdit={false}
+                    onAddStop={() => {}}
+                  />
                 </>
               )
             ) : !activeTrip ? (
@@ -1103,10 +1031,10 @@ function WorkspaceApp() {
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-3 sm:p-6 flex flex-col justify-end">
                     <div className="flex items-end justify-between gap-2 sm:gap-4">
                       <div className="min-w-0">
-                        <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 sm:gap-2 truncate">
-                          <span className="inline-flex items-center gap-1 truncate">
+                        <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 sm:gap-2 leading-[1.6] py-0.5 truncate">
+                          <span className="inline-flex items-center gap-1 truncate py-0.5">
                             <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                            <span className="truncate">{activeTrip.destination}</span>
+                            <span className="truncate py-0.5">{activeTrip.destination}</span>
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="hidden sm:inline-flex items-center gap-1 font-mono tabular-nums">
@@ -1122,13 +1050,13 @@ function WorkspaceApp() {
                           {!isOwner && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="truncate">
+                              <span className="truncate py-0.5">
                                 {activeTrip.ownerName}
                               </span>
                             </>
                           )}
                         </div>
-                        <h1 className="mt-0.5 sm:mt-1.5 text-lg sm:text-3xl font-bold tracking-tight truncate">
+                        <h1 className="mt-0.5 sm:mt-1.5 text-lg sm:text-3xl font-bold tracking-tight leading-[1.45] pt-0.5 line-clamp-1">
                           {activeTrip.title}
                         </h1>
                         {activeTrip.notes && (
@@ -1207,82 +1135,29 @@ function WorkspaceApp() {
                   </div>
                 </div>
 
-                {/* Mobile Split Switcher */}
-                <div className="flex xl:hidden items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setMobileFocusPane('timetable')}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                      mobileFocusPane === 'timetable'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Timetable ({allSourceStops.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMobileFocusPane('map')}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                      mobileFocusPane === 'map'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Trip Map
-                  </button>
-                </div>
-
-                {/* Split Workspace: Timetable + Trip Map */}
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-                  <div
-                    className={`xl:col-span-7 ${
-                      mobileFocusPane === 'timetable' ? 'block' : 'hidden xl:block'
-                    }`}
-                  >
-                    <TimetableView
-                      stops={allSourceStops}
-                      photosByStopId={activePhotosMap}
-                      dayCount={activeTrip.dayCount}
-                      startDate={activeTrip.startDate}
-                      selectedDay={selectedDay}
-                      onSelectDay={setSelectedDay}
-                      selectedStopId={selectedStopId}
-                      onSelectStop={setSelectedStopId}
-                      viewMode={timetableViewMode}
-                      onChangeViewMode={setTimetableViewMode}
-                      canEdit={isEditor}
-                      onAddStop={(day) => {
-                        setEditingStop(null);
-                        setStopModalDefaultDay(day);
-                        setStopModalOpen(true);
-                      }}
-                      onEditStop={(stop) => {
-                        const found = stops.find((s) => s.id === stop.id) ?? null;
-                        setEditingStop(found);
-                        setStopModalDefaultDay(stop.dayNumber);
-                        setStopModalOpen(true);
-                      }}
-                      onDeleteStop={(stop) => void handleDeleteStop(stop)}
-                    />
-                  </div>
-
-                  <div
-                    className={`xl:col-span-5 ${
-                      mobileFocusPane === 'map' ? 'block' : 'hidden xl:block'
-                    }`}
-                  >
-                    <div className="xl:sticky xl:top-22 xl:h-[calc(100vh-7rem)]">
-                      <PersonalMapPanel
-                        stops={displayedStops}
-                        photosByStopId={activePhotosMap}
-                        selectedStopId={selectedStopId}
-                        onSelectStop={setSelectedStopId}
-                        activeDayLabel={activeDayLabel}
-                      />
-                    </div>
-                  </div>
-                </div>
+                {/* Full-Width Timetable Workspace */}
+                <TimetableView
+                  stops={allSourceStops}
+                  dayCount={activeTrip.dayCount}
+                  selectedDay={selectedDay}
+                  onSelectDay={setSelectedDay}
+                  selectedStopId={selectedStopId}
+                  onSelectStop={setSelectedStopId}
+                  canEdit={isEditor}
+                  onAddStop={(day) => {
+                    setEditingStop(null);
+                    setStopModalDefaultDay(day);
+                    setStopModalOpen(true);
+                  }}
+                  onEditStop={(stop) => {
+                    const found = stops.find((s) => s.id === stop.id) ?? null;
+                    setEditingStop(found);
+                    setStopModalDefaultDay(stop.dayNumber);
+                    setStopModalOpen(true);
+                  }}
+                  onDeleteStop={(stop) => void handleDeleteStop(stop)}
+                  onSwapStopTimes={handleSwapStopTimes}
+                />
               </>
             )}
           </main>

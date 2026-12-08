@@ -462,6 +462,40 @@ export async function deleteTripStop(tripId: string, stopId: string): Promise<vo
   }
 }
 
+export async function swapTripStopTimes(
+  tripId: string,
+  stopA: Pick<TripStop, 'id' | 'dayNumber' | 'startTime' | 'endTime'>,
+  stopB: Pick<TripStop, 'id' | 'dayNumber' | 'startTime' | 'endTime'>
+): Promise<void> {
+  if (stopA.id === stopB.id) return;
+  const path = `trips/${tripId}/stops/${stopA.id}`;
+  const safeADay = Math.min(30, Math.max(1, Math.round(stopA.dayNumber)));
+  const safeBDay = Math.min(30, Math.max(1, Math.round(stopB.dayNumber)));
+  const safeAStart = TIME_PATTERN.test(stopA.startTime) ? stopA.startTime : '09:00';
+  const safeAEnd = TIME_PATTERN.test(stopA.endTime) ? stopA.endTime : '10:30';
+  const safeBStart = TIME_PATTERN.test(stopB.startTime) ? stopB.startTime : '09:00';
+  const safeBEnd = TIME_PATTERN.test(stopB.endTime) ? stopB.endTime : '10:30';
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'trips', tripId, 'stops', stopA.id), {
+      dayNumber: safeBDay,
+      startTime: safeBStart,
+      endTime: safeBEnd,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'trips', tripId, 'stops', stopB.id), {
+      dayNumber: safeADay,
+      startTime: safeAStart,
+      endTime: safeAEnd,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function publishOrSyncShareLink(
   trip: Trip,
   stops: TripStop[],

@@ -141,32 +141,32 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg shadow-xl">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <div>
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div className="min-w-0">
             <h2 id="share-modal-title" className="text-base font-semibold text-slate-900">
               Share Trip
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5 truncate max-w-sm">
+            <p className="text-xs text-slate-500 mt-0.5 leading-[1.6] truncate max-w-sm">
               {trip.title}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+            className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 rounded-lg transition-colors shrink-0"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 sm:space-y-6">
           {/* Invite by Google Email */}
           <div>
             <h3 className="text-xs font-semibold text-slate-800 mb-2">
@@ -182,12 +182,12 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                 onChange={(e) => setEmailInput(e.target.value)}
                 placeholder="friend@gmail.com"
                 required
-                className="flex-1 px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="flex-1 px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
               <select
                 value={roleInput}
                 onChange={(e) => setRoleInput(e.target.value as 'editor' | 'viewer')}
-                className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <option value="editor">Can edit</option>
                 <option value="viewer">Can view</option>
