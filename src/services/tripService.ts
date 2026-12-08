@@ -27,7 +27,8 @@ import {
   TIME_PATTERN,
 } from '../lib/firebase';
 import { isValidPhotoDataUrl } from '../lib/imageUtils';
-import { parseTravelStopTitle } from '../lib/travelMeta';
+import { detectStopHighlight } from '../lib/stopHighlight';
+import { formatTravelDuration, parseTravelStopTitle } from '../lib/travelMeta';
 import type {
   CoverPreset,
   PlaceCategory,
@@ -360,10 +361,353 @@ function sanitizeStopFields(input: UpsertStopInput) {
   };
 }
 
+function makeLocalStopFromInput(
+  id: string,
+  tripId: string,
+  userUid: string,
+  clean: ReturnType<typeof sanitizeStopFields>
+): TripStop {
+  return {
+    id,
+    tripId,
+    ...clean,
+    createdByUid: userUid,
+    createdAt: null,
+    updatedAt: null,
+  };
+}
+
+function isSkipTravelPair(prevPlace: TripStop, nextPlace: TripStop): boolean {
+  const prevHl = detectStopHighlight(prevPlace.placeName, prevPlace.notes);
+  const nextHl = detectStopHighlight(nextPlace.placeName, nextPlace.notes);
+  return prevHl?.type === 'start_trip' || nextHl?.type === 'arrive_home';
+}
+
+function sortDayStopsChronologically(list: TripStop[]): TripStop[] {
+  return [...list].sort((a, b) => {
+    const startDiff = parseTimeMinutes(a.startTime) - parseTimeMinutes(b.startTime);
+    if (startDiff !== 0) return startDiff;
+    const endDiff = parseTimeMinutes(a.endTime) - parseTimeMinutes(b.endTime);
+    if (endDiff !== 0) return endDiff;
+    if (a.category === 'transit' && b.category !== 'transit') return 1;
+    if (a.category !== 'transit' && b.category === 'transit') return -1;
+    return 0;
+  });
+}
+
+interface DayPlanResult {
+  creates: TripStop[];
+  updates: TripStop[];
+  deletes: string[];
+}
+
+function buildReconciledDayPlan(
+  orderedItems: TripStop[],
+  options: {
+    tripId: string;
+    dayNumber: number;
+    userUid: string;
+    flowMode: 'full' | 'preserve-edits';
+    anchorStartMins?: number;
+    preferredTransitIds?: Set<string>;
+    existingIds: Set<string>;
+  }
+): DayPlanResult {
+  const {
+    tripId,
+    dayNumber,
+    userUid,
+    flowMode,
+    anchorStartMins,
+    preferredTransitIds,
+    existingIds,
+  } = options;
+
+  const creates: TripStop[] = [];
+  const updates: TripStop[] = [];
+  const deletes: string[] = [];
+
+  if (orderedItems.length === 0) {
+    return { creates, updates, deletes };
+  }
+
+  const placeIndices: number[] = [];
+  orderedItems.forEach((item, idx) => {
+    if (item.category !== 'transit') {
+      placeIndices.push(idx);
+    }
+  });
+
+  if (placeIndices.length === 0) {
+    for (const item of orderedItems) {
+      if (existingIds.has(item.id)) {
+        deletes.push(item.id);
+      }
+    }
+    return { creates, updates, deletes };
+  }
+
+  // Delete leading transit stops before the first place
+  for (let i = 0; i < placeIndices[0]; i += 1) {
+    const leading = orderedItems[i];
+    if (leading.category === 'transit' && existingIds.has(leading.id)) {
+      deletes.push(leading.id);
+    }
+  }
+
+  // Delete trailing transit stops after the last place
+  for (let i = placeIndices[placeIndices.length - 1] + 1; i < orderedItems.length; i += 1) {
+    const trailing = orderedItems[i];
+    if (trailing.category === 'transit' && existingIds.has(trailing.id)) {
+      deletes.push(trailing.id);
+    }
+  }
+
+  // Build desired sequence [place0, (transit?), place1, (transit?), ...]
+  interface PlannedEntry {
+    stop: TripStop;
+    isNew: boolean;
+    structuralBoundary: boolean;
+  }
+
+  const planned: PlannedEntry[] = [];
+
+  for (let p = 0; p < placeIndices.length; p += 1) {
+    const idxA = placeIndices[p];
+    const placeA = orderedItems[idxA];
+    planned.push({
+      stop: placeA,
+      isNew: !existingIds.has(placeA.id),
+      structuralBoundary: false,
+    });
+
+    if (p === placeIndices.length - 1) break;
+
+    const idxB = placeIndices[p + 1];
+    const placeB = orderedItems[idxB];
+    const betweenTransits = orderedItems
+      .slice(idxA + 1, idxB)
+      .filter((s) => s.category === 'transit');
+
+    if (isSkipTravelPair(placeA, placeB)) {
+      for (const t of betweenTransits) {
+        if (existingIds.has(t.id)) {
+          deletes.push(t.id);
+        }
+      }
+      // Mark boundary on next place so preserve-edits closes any removed-travel gap
+      if (betweenTransits.length > 0) {
+        // Handled via structuralBoundary on the following place below
+      }
+      continue;
+    }
+
+    if (betweenTransits.length > 0) {
+      let chosen = betweenTransits[0];
+      if (preferredTransitIds && preferredTransitIds.size > 0) {
+        const preferred = betweenTransits.find((t) => preferredTransitIds.has(t.id));
+        if (preferred) chosen = preferred;
+      }
+
+      for (const t of betweenTransits) {
+        if (t.id !== chosen.id && existingIds.has(t.id)) {
+          deletes.push(t.id);
+        }
+      }
+
+      const mode = parseTravelStopTitle(chosen.placeName).mode;
+      const routeTitle = clampString(
+        `${mode}: ${placeA.placeName} → ${placeB.placeName}`,
+        160
+      );
+      planned.push({
+        stop: {
+          ...chosen,
+          placeName: routeTitle,
+        },
+        isNew: !existingIds.has(chosen.id),
+        structuralBoundary: false,
+      });
+    } else {
+      const gap = parseTimeMinutes(placeB.startTime) - parseTimeMinutes(placeA.endTime);
+      const durMins = gap >= 5 ? gap : 30;
+      const startMins = parseTimeMinutes(placeA.endTime);
+      const endMins = Math.min(23 * 60 + 59, startMins + durMins);
+      const startStr = formatTimeMinutes(startMins);
+      const endStr = formatTimeMinutes(endMins);
+      const newTransit: TripStop = {
+        id: generateSafeId('stp'),
+        tripId,
+        dayNumber,
+        startTime: startStr,
+        endTime: endStr,
+        placeName: clampString(`Car: ${placeA.placeName} → ${placeB.placeName}`, 160),
+        formattedAddress: formatTravelDuration(startStr, endStr) || '30m',
+        hasCoords: false,
+        lat: 0,
+        lng: 0,
+        category: 'transit',
+        customPhotoUrl: '',
+        hasUploadedPhoto: false,
+        notes: '',
+        createdByUid: userUid,
+        createdAt: null,
+        updatedAt: null,
+      };
+      planned.push({
+        stop: newTransit,
+        isNew: true,
+        structuralBoundary: true,
+      });
+    }
+  }
+
+  // Also mark next place after a deleted forbidden transit as structuralBoundary
+  for (let p = 0; p < placeIndices.length - 1; p += 1) {
+    const idxA = placeIndices[p];
+    const idxB = placeIndices[p + 1];
+    const placeA = orderedItems[idxA];
+    const placeB = orderedItems[idxB];
+    const hadBetween = orderedItems
+      .slice(idxA + 1, idxB)
+      .some((s) => s.category === 'transit');
+    if (hadBetween && isSkipTravelPair(placeA, placeB)) {
+      const targetEntry = planned.find((e) => e.stop.id === placeB.id);
+      if (targetEntry) {
+        targetEntry.structuralBoundary = true;
+      }
+    }
+  }
+
+  const originalById = new Map<string, TripStop>();
+  for (const item of orderedItems) {
+    if (existingIds.has(item.id)) {
+      originalById.set(item.id, item);
+    }
+  }
+
+  if (flowMode === 'full') {
+    let cursor = anchorStartMins ?? parseTimeMinutes(planned[0].stop.startTime);
+    for (const entry of planned) {
+      const dur = Math.max(
+        entry.stop.category === 'transit' ? 5 : 0,
+        parseTimeMinutes(entry.stop.endTime) - parseTimeMinutes(entry.stop.startTime)
+      );
+      const nextStartMins = Math.min(23 * 60 + 59, cursor);
+      const nextEndMins = Math.min(23 * 60 + 59, nextStartMins + dur);
+      const nextStart = formatTimeMinutes(nextStartMins);
+      const nextEnd = formatTimeMinutes(nextEndMins);
+      cursor = nextEndMins;
+
+      const updatedStop: TripStop = {
+        ...entry.stop,
+        dayNumber,
+        startTime: nextStart,
+        endTime: nextEnd,
+        formattedAddress:
+          entry.stop.category === 'transit'
+            ? formatTravelDuration(nextStart, nextEnd) || entry.stop.formattedAddress
+            : entry.stop.formattedAddress,
+      };
+
+      if (entry.isNew) {
+        creates.push(updatedStop);
+      } else {
+        const orig = originalById.get(updatedStop.id);
+        if (
+          !orig ||
+          orig.dayNumber !== updatedStop.dayNumber ||
+          orig.startTime !== updatedStop.startTime ||
+          orig.endTime !== updatedStop.endTime ||
+          orig.placeName !== updatedStop.placeName ||
+          orig.formattedAddress !== updatedStop.formattedAddress
+        ) {
+          updates.push(updatedStop);
+        }
+      }
+    }
+  } else {
+    let pushedCursor: number | null = null;
+    for (let i = 0; i < planned.length; i += 1) {
+      const entry = planned[i];
+      const prevEntry = i > 0 ? planned[i - 1] : null;
+      let nextStart = entry.stop.startTime;
+      let nextEnd = entry.stop.endTime;
+
+      if (entry.stop.category === 'transit' && entry.isNew && prevEntry) {
+        const prevEndMins = parseTimeMinutes(prevEntry.stop.endTime);
+        const nextEntry = i + 1 < planned.length ? planned[i + 1] : null;
+        const nextStartMins = nextEntry ? parseTimeMinutes(nextEntry.stop.startTime) : prevEndMins;
+        const gap = nextStartMins - prevEndMins;
+        const durMins = gap >= 5 ? gap : 30;
+        const tStartMins = Math.min(23 * 60 + 59, prevEndMins);
+        const tEndMins = Math.min(23 * 60 + 59, tStartMins + durMins);
+        nextStart = formatTimeMinutes(tStartMins);
+        nextEnd = formatTimeMinutes(tEndMins);
+        if (gap < 5) {
+          pushedCursor = tEndMins;
+        }
+      } else if (entry.structuralBoundary && prevEntry) {
+        const dur = Math.max(
+          0,
+          parseTimeMinutes(entry.stop.endTime) - parseTimeMinutes(entry.stop.startTime)
+        );
+        const prevEndMins = parseTimeMinutes(prevEntry.stop.endTime);
+        const sStart = Math.min(23 * 60 + 59, prevEndMins);
+        const sEnd = Math.min(23 * 60 + 59, sStart + dur);
+        nextStart = formatTimeMinutes(sStart);
+        nextEnd = formatTimeMinutes(sEnd);
+        pushedCursor = sEnd;
+      } else if (pushedCursor !== null) {
+        const dur = Math.max(
+          entry.stop.category === 'transit' ? 5 : 0,
+          parseTimeMinutes(entry.stop.endTime) - parseTimeMinutes(entry.stop.startTime)
+        );
+        const sStart = Math.min(23 * 60 + 59, pushedCursor);
+        const sEnd = Math.min(23 * 60 + 59, sStart + dur);
+        nextStart = formatTimeMinutes(sStart);
+        nextEnd = formatTimeMinutes(sEnd);
+        pushedCursor = sEnd;
+      }
+
+      const updatedStop: TripStop = {
+        ...entry.stop,
+        dayNumber,
+        startTime: nextStart,
+        endTime: nextEnd,
+        formattedAddress:
+          entry.stop.category === 'transit'
+            ? formatTravelDuration(nextStart, nextEnd) || entry.stop.formattedAddress
+            : entry.stop.formattedAddress,
+      };
+      entry.stop = updatedStop;
+
+      if (entry.isNew) {
+        creates.push(updatedStop);
+      } else {
+        const orig = originalById.get(updatedStop.id);
+        if (
+          !orig ||
+          orig.dayNumber !== updatedStop.dayNumber ||
+          orig.startTime !== updatedStop.startTime ||
+          orig.endTime !== updatedStop.endTime ||
+          orig.placeName !== updatedStop.placeName ||
+          orig.formattedAddress !== updatedStop.formattedAddress
+        ) {
+          updates.push(updatedStop);
+        }
+      }
+    }
+  }
+
+  return { creates, updates, deletes };
+}
+
 export async function addTripStop(
   tripId: string,
   userUid: string,
-  input: UpsertStopInput
+  input: UpsertStopInput,
+  existingStops: TripStop[] = []
 ): Promise<string> {
   const stopId = generateSafeId('stp');
   const path = `trips/${tripId}/stops/${stopId}`;
@@ -378,13 +722,73 @@ export async function addTripStop(
   });
 
   try {
-    await setDoc(doc(db, 'trips', tripId, 'stops', stopId), {
+    const newStop = makeLocalStopFromInput(stopId, tripId, userUid, clean);
+    const sameDayExisting = existingStops.filter((s) => s.dayNumber === clean.dayNumber);
+    const existingIds = new Set(sameDayExisting.map((s) => s.id));
+
+    const combinedDay = sortDayStopsChronologically([...sameDayExisting, newStop]);
+    const plan = buildReconciledDayPlan(combinedDay, {
       tripId,
-      ...clean,
-      createdByUid: userUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      dayNumber: clean.dayNumber,
+      userUid,
+      flowMode: 'preserve-edits',
+      existingIds,
     });
+
+    const createdNew = plan.creates.find((s) => s.id === stopId) ?? newStop;
+    const otherCreates = plan.creates.filter((s) => s.id !== stopId);
+
+    if (
+      otherCreates.length === 0 &&
+      plan.updates.length === 0 &&
+      plan.deletes.length === 0
+    ) {
+      await setDoc(doc(db, 'trips', tripId, 'stops', stopId), {
+        tripId,
+        ...clean,
+        startTime: createdNew.startTime,
+        endTime: createdNew.endTime,
+        createdByUid: userUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const batch = writeBatch(db);
+      for (const c of plan.creates) {
+        batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
+          tripId,
+          dayNumber: c.dayNumber,
+          startTime: c.startTime,
+          endTime: c.endTime,
+          placeName: clampString(c.placeName, 160) || 'Unnamed Place',
+          formattedAddress: clampString(c.formattedAddress, 300),
+          hasCoords: Boolean(c.hasCoords),
+          lat: c.hasCoords ? c.lat : 0,
+          lng: c.hasCoords ? c.lng : 0,
+          category: c.category,
+          customPhotoUrl: clampString(c.customPhotoUrl, 600),
+          hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
+          notes: clampString(c.notes, 600),
+          createdByUid: userUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const u of plan.updates) {
+        batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
+          dayNumber: u.dayNumber,
+          startTime: u.startTime,
+          endTime: u.endTime,
+          placeName: clampString(u.placeName, 160) || 'Unnamed Place',
+          formattedAddress: clampString(u.formattedAddress, 300),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const delId of plan.deletes) {
+        batch.delete(doc(db, 'trips', tripId, 'stops', delId));
+      }
+      await batch.commit();
+    }
 
     if (validUpload) {
       await setDoc(doc(db, 'trips', tripId, 'photos', stopId), {
@@ -405,7 +809,9 @@ export async function updateTripStop(
   tripId: string,
   stopId: string,
   input: UpsertStopInput,
-  shifts: TravelStopShiftUpdate[] = []
+  shifts: TravelStopShiftUpdate[] = [],
+  existingStops: TripStop[] = [],
+  userUid = ''
 ): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
   const validUpload =
@@ -425,7 +831,126 @@ export async function updateTripStop(
   });
 
   try {
-    if (shifts.length > 0) {
+    const orig = existingStops.find((s) => s.id === stopId) ?? null;
+
+    if (existingStops.length > 0 && orig && userUid) {
+      const shiftMap = new Map(shifts.map((s) => [s.id, s]));
+      const updatedInMemory: TripStop[] = existingStops.map((s) => {
+        if (s.id === stopId) {
+          return {
+            ...s,
+            ...clean,
+          };
+        }
+        const sh = shiftMap.get(s.id);
+        if (sh) {
+          return {
+            ...s,
+            startTime: TIME_PATTERN.test(sh.startTime) ? sh.startTime : s.startTime,
+            endTime: TIME_PATTERN.test(sh.endTime) ? sh.endTime : s.endTime,
+          };
+        }
+        return s;
+      });
+
+      const affectedDays = Array.from(
+        new Set([orig.dayNumber, clean.dayNumber])
+      );
+
+      const batch = writeBatch(db);
+      let editedStopHandledInPlan = false;
+      const alreadyWrittenIds = new Set<string>();
+      const deletedIds = new Set<string>();
+
+      for (const d of affectedDays) {
+        const dayBefore = existingStops.filter((s) => s.dayNumber === d);
+        const dayItems = sortDayStopsChronologically(
+          updatedInMemory.filter((s) => s.dayNumber === d)
+        );
+        const existingIds = new Set(dayItems.map((s) => s.id));
+        const movedOutOfThisDay = d !== clean.dayNumber;
+        const plan = buildReconciledDayPlan(dayItems, {
+          tripId,
+          dayNumber: d,
+          userUid,
+          flowMode: movedOutOfThisDay ? 'full' : 'preserve-edits',
+          anchorStartMins:
+            movedOutOfThisDay && dayBefore.length > 0
+              ? parseTimeMinutes(dayBefore[0].startTime)
+              : undefined,
+          existingIds,
+        });
+
+        for (const c of plan.creates) {
+          batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
+            tripId,
+            dayNumber: c.dayNumber,
+            startTime: c.startTime,
+            endTime: c.endTime,
+            placeName: clampString(c.placeName, 160) || 'Unnamed Place',
+            formattedAddress: clampString(c.formattedAddress, 300),
+            hasCoords: Boolean(c.hasCoords),
+            lat: c.hasCoords ? c.lat : 0,
+            lng: c.hasCoords ? c.lng : 0,
+            category: c.category,
+            customPhotoUrl: clampString(c.customPhotoUrl, 600),
+            hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
+            notes: clampString(c.notes, 600),
+            createdByUid: userUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        for (const u of plan.updates) {
+          alreadyWrittenIds.add(u.id);
+          if (u.id === stopId) {
+            editedStopHandledInPlan = true;
+            batch.update(doc(db, 'trips', tripId, 'stops', stopId), {
+              ...clean,
+              dayNumber: u.dayNumber,
+              startTime: u.startTime,
+              endTime: u.endTime,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
+              dayNumber: u.dayNumber,
+              startTime: u.startTime,
+              endTime: u.endTime,
+              placeName: clampString(u.placeName, 160) || 'Unnamed Place',
+              formattedAddress: clampString(u.formattedAddress, 300),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        for (const delId of plan.deletes) {
+          deletedIds.add(delId);
+          batch.delete(doc(db, 'trips', tripId, 'stops', delId));
+        }
+      }
+
+      if (!editedStopHandledInPlan && !deletedIds.has(stopId)) {
+        batch.update(doc(db, 'trips', tripId, 'stops', stopId), {
+          ...clean,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const shift of shifts) {
+        if (alreadyWrittenIds.has(shift.id) || deletedIds.has(shift.id)) continue;
+        const safeStart = TIME_PATTERN.test(shift.startTime) ? shift.startTime : '09:00';
+        const safeEnd = TIME_PATTERN.test(shift.endTime) ? shift.endTime : '10:00';
+        batch.update(doc(db, 'trips', tripId, 'stops', shift.id), {
+          startTime: safeStart,
+          endTime: safeEnd,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+    } else if (shifts.length > 0) {
       const batch = writeBatch(db);
       batch.update(doc(db, 'trips', tripId, 'stops', stopId), {
         ...clean,
@@ -472,9 +997,75 @@ export async function updateTripStop(
   }
 }
 
-export async function deleteTripStop(tripId: string, stopId: string): Promise<void> {
+export async function deleteTripStop(
+  tripId: string,
+  stopId: string,
+  existingStops: TripStop[] = [],
+  userUid = ''
+): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
   try {
+    const target = existingStops.find((s) => s.id === stopId) ?? null;
+
+    if (target && target.category !== 'transit' && userUid) {
+      const remainingDay = existingStops.filter(
+        (s) => s.dayNumber === target.dayNumber && s.id !== stopId
+      );
+      const remainingPlaces = remainingDay.filter((s) => s.category !== 'transit');
+      const existingIds = new Set(remainingDay.map((s) => s.id));
+      const plan = buildReconciledDayPlan(remainingDay, {
+        tripId,
+        dayNumber: target.dayNumber,
+        userUid,
+        flowMode: 'full',
+        anchorStartMins:
+          remainingPlaces.length > 0
+            ? parseTimeMinutes(remainingPlaces[0].startTime)
+            : undefined,
+        existingIds,
+      });
+
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'trips', tripId, 'stops', stopId));
+      batch.delete(doc(db, 'trips', tripId, 'photos', stopId));
+
+      for (const c of plan.creates) {
+        batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
+          tripId,
+          dayNumber: c.dayNumber,
+          startTime: c.startTime,
+          endTime: c.endTime,
+          placeName: clampString(c.placeName, 160) || 'Unnamed Place',
+          formattedAddress: clampString(c.formattedAddress, 300),
+          hasCoords: Boolean(c.hasCoords),
+          lat: c.hasCoords ? c.lat : 0,
+          lng: c.hasCoords ? c.lng : 0,
+          category: c.category,
+          customPhotoUrl: clampString(c.customPhotoUrl, 600),
+          hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
+          notes: clampString(c.notes, 600),
+          createdByUid: userUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const u of plan.updates) {
+        batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
+          dayNumber: u.dayNumber,
+          startTime: u.startTime,
+          endTime: u.endTime,
+          placeName: clampString(u.placeName, 160) || 'Unnamed Place',
+          formattedAddress: clampString(u.formattedAddress, 300),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const delId of plan.deletes) {
+        batch.delete(doc(db, 'trips', tripId, 'stops', delId));
+      }
+      await batch.commit();
+      return;
+    }
+
     await deleteDoc(doc(db, 'trips', tripId, 'stops', stopId));
     await deleteDoc(doc(db, 'trips', tripId, 'photos', stopId));
   } catch (error) {
@@ -567,102 +1158,21 @@ export async function reorderTimetableStops(
   tripId: string,
   allStops: TripStop[],
   stopA: TripStop,
-  stopB: TripStop
+  stopB: TripStop,
+  userUid = ''
 ): Promise<void> {
   if (stopA.id === stopB.id) return;
 
   const dayA = Math.min(30, Math.max(1, Math.round(stopA.dayNumber)));
   const dayB = Math.min(30, Math.max(1, Math.round(stopB.dayNumber)));
-
-  const involvesTransit =
-    stopA.category === 'transit' ||
-    stopB.category === 'transit' ||
-    allStops.some(
-      (s) =>
-        (s.dayNumber === dayA || s.dayNumber === dayB) &&
-        s.category === 'transit'
-    );
-
-  if (!involvesTransit) {
-    await swapTripStopTimes(tripId, stopA, stopB);
-    return;
-  }
-
   const path = `trips/${tripId}/stops/${stopA.id}`;
 
-  const computeDayReflow = (
-    orderedList: TripStop[],
-    targetDay: number,
-    anchorStartMins: number
-  ) => {
-    const updates: {
-      id: string;
-      dayNumber: number;
-      startTime: string;
-      endTime: string;
-      placeName: string;
-    }[] = [];
-
-    let cursor = anchorStartMins;
-
-    for (let i = 0; i < orderedList.length; i += 1) {
-      const item = orderedList[i];
-      const dur = Math.max(
-        5,
-        parseTimeMinutes(item.endTime) - parseTimeMinutes(item.startTime)
-      );
-      const nextStartMins = Math.min(23 * 60 + 59, cursor);
-      const nextEndMins = Math.min(23 * 60 + 59, nextStartMins + dur);
-      const nextStart = formatTimeMinutes(nextStartMins);
-      const nextEnd = formatTimeMinutes(nextEndMins);
-      cursor = nextEndMins;
-
-      let nextPlaceName = item.placeName;
-      if (item.category === 'transit') {
-        let prevPlace: TripStop | null = null;
-        let nextPlace: TripStop | null = null;
-        for (let p = i - 1; p >= 0; p -= 1) {
-          if (orderedList[p].category !== 'transit') {
-            prevPlace = orderedList[p];
-            break;
-          }
-        }
-        for (let n = i + 1; n < orderedList.length; n += 1) {
-          if (orderedList[n].category !== 'transit') {
-            nextPlace = orderedList[n];
-            break;
-          }
-        }
-        if (prevPlace && nextPlace) {
-          const mode = parseTravelStopTitle(item.placeName).mode;
-          nextPlaceName = clampString(
-            `${mode}: ${prevPlace.placeName} → ${nextPlace.placeName}`,
-            160
-          );
-        }
-      }
-
-      if (
-        item.dayNumber !== targetDay ||
-        item.startTime !== nextStart ||
-        item.endTime !== nextEnd ||
-        item.placeName !== nextPlaceName
-      ) {
-        updates.push({
-          id: item.id,
-          dayNumber: targetDay,
-          startTime: nextStart,
-          endTime: nextEnd,
-          placeName: nextPlaceName,
-        });
-      }
-    }
-
-    return updates;
-  };
+  const preferredTransitIds = new Set<string>();
+  if (stopA.category === 'transit') preferredTransitIds.add(stopA.id);
+  if (stopB.category === 'transit') preferredTransitIds.add(stopB.id);
 
   try {
-    const allUpdates: ReturnType<typeof computeDayReflow> = [];
+    const plans: DayPlanResult[] = [];
 
     if (dayA === dayB) {
       const dayList = allStops.filter((s) => s.dayNumber === dayA);
@@ -683,7 +1193,17 @@ export async function reorderTimetableStops(
         nextOrder[idxB] = temp;
       }
 
-      allUpdates.push(...computeDayReflow(nextOrder, dayA, anchorStartMins));
+      plans.push(
+        buildReconciledDayPlan(nextOrder, {
+          tripId,
+          dayNumber: dayA,
+          userUid: userUid || stopA.createdByUid,
+          flowMode: 'full',
+          anchorStartMins,
+          preferredTransitIds,
+          existingIds: new Set(dayList.map((s) => s.id)),
+        })
+      );
     } else {
       const listA = allStops.filter((s) => s.dayNumber === dayA);
       const listB = allStops.filter((s) => s.dayNumber === dayB);
@@ -701,21 +1221,69 @@ export async function reorderTimetableStops(
       nextA = clampTransitInsidePlaces(nextA);
       nextB = clampTransitInsidePlaces(nextB);
 
-      allUpdates.push(...computeDayReflow(nextA, dayA, anchorA));
-      allUpdates.push(...computeDayReflow(nextB, dayB, anchorB));
+      plans.push(
+        buildReconciledDayPlan(nextA, {
+          tripId,
+          dayNumber: dayA,
+          userUid: userUid || stopA.createdByUid,
+          flowMode: 'full',
+          anchorStartMins: anchorA,
+          preferredTransitIds,
+          existingIds: new Set(nextA.map((s) => s.id)),
+        }),
+        buildReconciledDayPlan(nextB, {
+          tripId,
+          dayNumber: dayB,
+          userUid: userUid || stopB.createdByUid,
+          flowMode: 'full',
+          anchorStartMins: anchorB,
+          preferredTransitIds,
+          existingIds: new Set(nextB.map((s) => s.id)),
+        })
+      );
     }
 
-    if (allUpdates.length === 0) return;
+    const totalOps = plans.reduce(
+      (acc, p) => acc + p.creates.length + p.updates.length + p.deletes.length,
+      0
+    );
+    if (totalOps === 0) return;
 
     const batch = writeBatch(db);
-    for (const u of allUpdates) {
-      batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
-        dayNumber: u.dayNumber,
-        startTime: u.startTime,
-        endTime: u.endTime,
-        placeName: u.placeName,
-        updatedAt: serverTimestamp(),
-      });
+    for (const plan of plans) {
+      for (const c of plan.creates) {
+        batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
+          tripId,
+          dayNumber: c.dayNumber,
+          startTime: c.startTime,
+          endTime: c.endTime,
+          placeName: clampString(c.placeName, 160) || 'Unnamed Place',
+          formattedAddress: clampString(c.formattedAddress, 300),
+          hasCoords: Boolean(c.hasCoords),
+          lat: c.hasCoords ? c.lat : 0,
+          lng: c.hasCoords ? c.lng : 0,
+          category: c.category,
+          customPhotoUrl: clampString(c.customPhotoUrl, 600),
+          hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
+          notes: clampString(c.notes, 600),
+          createdByUid: c.createdByUid || userUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const u of plan.updates) {
+        batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
+          dayNumber: u.dayNumber,
+          startTime: u.startTime,
+          endTime: u.endTime,
+          placeName: clampString(u.placeName, 160) || 'Unnamed Place',
+          formattedAddress: clampString(u.formattedAddress, 300),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const delId of plan.deletes) {
+        batch.delete(doc(db, 'trips', tripId, 'stops', delId));
+      }
     }
     await batch.commit();
   } catch (error) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Clock, Navigation, X } from 'lucide-react';
+import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   parseTravelStopTitle,
   TRAVEL_MODE_ICONS,
@@ -148,6 +149,13 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const fromPlace = dayPlaces.find((s) => s.id === fromStopId);
   const toPlace = dayPlaces.find((s) => s.id === toStopId);
 
+  const isForbiddenEdge = Boolean(
+    (fromPlace &&
+      detectStopHighlight(fromPlace.placeName, fromPlace.notes)?.type === 'start_trip') ||
+      (toPlace &&
+        detectStopHighlight(toPlace.placeName, toPlace.notes)?.type === 'arrive_home')
+  );
+
   const resolvedExistingTravelId = useMemo(() => {
     if (initialPair?.existingTravelStopId) return initialPair.existingTravelStopId;
     if (!fromPlace || !toPlace) return null;
@@ -186,6 +194,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
     const shifts: TravelStopShiftUpdate[] = [];
     if (shiftDelta !== 0 && toIdx >= 0) {
+      let forwardCursor = travelEndMins;
       for (let i = 0; i < dayStops.length; i += 1) {
         const s = dayStops[i];
         if (s.id === fromPlace.id || s.id === resolvedExistingTravelId) continue;
@@ -198,13 +207,18 @@ export const TravelModal: React.FC<TravelModalProps> = ({
         if (!isAtOrAfterTo) continue;
 
         const dur = Math.max(0, sEnd - sStart);
-        const nextS = Math.max(0, Math.min(23 * 60 + 59, sStart + shiftDelta));
-        const nextE = Math.max(nextS, Math.min(23 * 60 + 59, nextS + dur));
-        shifts.push({
-          id: s.id,
-          startTime: fromMinutes(nextS),
-          endTime: fromMinutes(nextE),
-        });
+        const nextS = Math.max(0, Math.min(23 * 60 + 59, forwardCursor));
+        const nextE = Math.min(23 * 60 + 59, nextS + dur);
+        forwardCursor = nextE;
+        const nextStartStr = fromMinutes(nextS);
+        const nextEndStr = fromMinutes(nextE);
+        if (nextStartStr !== s.startTime || nextEndStr !== s.endTime) {
+          shifts.push({
+            id: s.id,
+            startTime: nextStartStr,
+            endTime: nextEndStr,
+          });
+        }
       }
     }
 
@@ -269,6 +283,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     }
     if (fromPlace.id === toPlace.id) {
       setError('Start and destination places must be different.');
+      return;
+    }
+    if (isForbiddenEdge) {
+      setError('No separate travel leg is needed right after Start Trip or right before End Trip.');
       return;
     }
     if (!schedulePreview) {
@@ -579,7 +597,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || dayPlaces.length < 2 || !schedulePreview}
+              disabled={isSubmitting || dayPlaces.length < 2 || !schedulePreview || isForbiddenEdge}
               className="px-5 py-2 text-sm font-medium text-white bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 rounded-lg transition-colors"
             >
               {isSubmitting

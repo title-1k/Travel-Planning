@@ -394,9 +394,16 @@ function WorkspaceApp() {
   ) => {
     if (!user || !activeTrip) return;
     if (editingStop) {
-      await updateTripStop(activeTrip.id, editingStop.id, input, shifts);
+      await updateTripStop(
+        activeTrip.id,
+        editingStop.id,
+        input,
+        shifts,
+        stops,
+        user.uid
+      );
     } else {
-      const stopId = await addTripStop(activeTrip.id, user.uid, input);
+      const stopId = await addTripStop(activeTrip.id, user.uid, input, stops);
       setSelectedDay(input.dayNumber);
       setSelectedStopId(stopId);
     }
@@ -404,7 +411,7 @@ function WorkspaceApp() {
 
   const handleDeleteStop = async (stop: MapStopItem) => {
     if (!activeTrip) return;
-    await deleteTripStop(activeTrip.id, stop.id);
+    await deleteTripStop(activeTrip.id, stop.id, stops, user?.uid ?? '');
     if (selectedStopId === stop.id) {
       setSelectedStopId(null);
     }
@@ -415,7 +422,7 @@ function WorkspaceApp() {
     const fullA = stops.find((s) => s.id === stopA.id);
     const fullB = stops.find((s) => s.id === stopB.id);
     if (!fullA || !fullB) return;
-    await reorderTimetableStops(activeTrip.id, stops, fullA, fullB);
+    await reorderTimetableStops(activeTrip.id, stops, fullA, fullB, user?.uid ?? '');
     setSelectedStopId(stopA.id);
   };
 

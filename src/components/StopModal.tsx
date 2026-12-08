@@ -40,14 +40,24 @@ function fromMinutes(total: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+function formatDurationLabel(mins: number): string {
+  const abs = Math.max(1, Math.round(mins));
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
 /**
  * Resolves collisions when adding a new stop with the same start time as an existing place,
- * advancing to the colliding place's end time (or +60m if end <= start).
+ * advancing to the colliding place's end time (plus 30m for automatic travel when applicable).
  */
 function resolveNextAvailableSlot(
   dayStops: MapStopItem[],
   requestedStart: string,
-  requestedEnd: string
+  requestedEnd: string,
+  isArriveHome = false
 ): { startTime: string; endTime: string } {
   const rawDuration = toMinutes(requestedEnd) - toMinutes(requestedStart);
   const duration = rawDuration > 0 ? rawDuration : 60;
@@ -61,7 +71,17 @@ function resolveNextAvailableSlot(
       break;
     }
     const endMins = toMinutes(sameTimeStop.endTime);
-    const bumped = endMins > candidateMins ? endMins : candidateMins + 60;
+    let bumped = endMins > candidateMins ? endMins : candidateMins + 60;
+    if (!isArriveHome && sameTimeStop.category !== 'transit') {
+      const hl = detectStopHighlight(sameTimeStop.placeName, sameTimeStop.notes);
+      const bumpedStr = fromMinutes(bumped);
+      const hasFollowingTransit = dayStops.some(
+        (s) => s.category === 'transit' && s.startTime === bumpedStr
+      );
+      if (hl?.type !== 'start_trip' && !hasFollowingTransit) {
+        bumped += 30;
+      }
+    }
     candidateMins = bumped;
     if (candidateMins >= 23 * 60 + 59) {
       candidateMins = 23 * 60;
@@ -77,17 +97,24 @@ function resolveNextAvailableSlot(
 
 function getSuggestedSlotForDay(
   allStops: MapStopItem[],
-  day: number
+  day: number,
+  isArriveHome = false
 ): { startTime: string; endTime: string } {
   const dayStops = allStops.filter((s) => s.dayNumber === day);
   if (dayStops.length === 0) {
     return { startTime: '09:30', endTime: '11:00' };
   }
   const last = dayStops[dayStops.length - 1];
-  const nextStartMins = Math.min(23 * 60 + 45, toMinutes(last.endTime));
+  const lastHighlight =
+    last.category !== 'transit'
+      ? detectStopHighlight(last.placeName, last.notes)
+      : null;
+  const needsAutoTravel = !isArriveHome && lastHighlight?.type !== 'start_trip';
+  const offsetMins = needsAutoTravel ? 30 : 0;
+  const nextStartMins = Math.min(23 * 60 + 45, toMinutes(last.endTime) + offsetMins);
   const startTime = fromMinutes(nextStartMins);
   const endTime = fromMinutes(Math.min(23 * 60 + 59, nextStartMins + 60));
-  return resolveNextAvailableSlot(dayStops, startTime, endTime);
+  return resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
 }
 
 export const StopModal: React.FC<StopModalProps> = ({
@@ -152,10 +179,17 @@ export const StopModal: React.FC<StopModalProps> = ({
     }
   }, [isOpen, initialStop, initialUploadedPhoto, defaultDay, existingStops]);
 
+  const activeHighlight = useMemo(
+    () => detectStopHighlight(placeName, notes),
+    [placeName, notes]
+  );
+
+  const isArriveHome = activeHighlight?.type === 'arrive_home';
+
   const handleDayChange = (nextDay: number) => {
     setDayNumber(nextDay);
     if (!initialStop && !hasCustomTime) {
-      const suggested = getSuggestedSlotForDay(existingStops, nextDay);
+      const suggested = getSuggestedSlotForDay(existingStops, nextDay, isArriveHome);
       setStartTime(suggested.startTime);
       setEndTime(suggested.endTime);
     }
@@ -173,8 +207,67 @@ export const StopModal: React.FC<StopModalProps> = ({
     if (initialStop) return null;
     const collides = dayStops.some((s) => s.startTime === startTime);
     if (!collides) return null;
-    return resolveNextAvailableSlot(dayStops, startTime, endTime);
-  }, [initialStop, dayStops, startTime, endTime]);
+    return resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
+  }, [initialStop, dayStops, startTime, endTime, isArriveHome]);
+
+  const autoTravelPreview = useMemo(() => {
+    if (initialStop || isArriveHome) return null;
+    const effective = collidingSlotPreview ?? { startTime, endTime };
+    const effectiveStartMins = toMinutes(effective.startTime);
+    const effectiveDur = Math.max(0, toMinutes(effective.endTime) - effectiveStartMins);
+
+    const dayPlaces = dayStops
+      .filter((s) => s.category !== 'transit')
+      .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
+    if (dayPlaces.length === 0) return null;
+
+    let prevPlace: MapStopItem | null = null;
+    let nextPlace: MapStopItem | null = null;
+    for (const p of dayPlaces) {
+      if (toMinutes(p.startTime) <= effectiveStartMins) {
+        prevPlace = p;
+      } else {
+        nextPlace = p;
+        break;
+      }
+    }
+
+    if (prevPlace) {
+      const prevHl = detectStopHighlight(prevPlace.placeName, prevPlace.notes);
+      if (prevHl?.type !== 'start_trip') {
+        const hasTransitAlready =
+          nextPlace !== null &&
+          dayStops.some(
+            (s) =>
+              s.category === 'transit' &&
+              toMinutes(s.startTime) >= toMinutes(prevPlace!.endTime) &&
+              toMinutes(s.endTime) <= toMinutes(nextPlace!.startTime)
+          );
+        if (!hasTransitAlready) {
+          const prevEndMins = toMinutes(prevPlace.endTime);
+          const gap = effectiveStartMins - prevEndMins;
+          const dur = gap >= 5 ? gap : 30;
+          const travelEndStr = fromMinutes(prevEndMins + dur);
+          const placeStartStr = gap >= 5 ? effective.startTime : travelEndStr;
+          const placeEndStr =
+            gap >= 5
+              ? effective.endTime
+              : fromMinutes(prevEndMins + dur + effectiveDur);
+          return {
+            anchorName: prevPlace.placeName,
+            travelStart: prevPlace.endTime,
+            travelEnd: travelEndStr,
+            durationLabel: formatDurationLabel(dur),
+            placeStart: placeStartStr,
+            placeEnd: placeEndStr,
+            adjustedPlaceTime: gap < 5,
+          };
+        }
+      }
+    }
+
+    return null;
+  }, [initialStop, isArriveHome, collidingSlotPreview, startTime, endTime, dayStops]);
 
   const editShiftsInfo = useMemo(() => {
     if (!initialStop || dayNumber !== initialStop.dayNumber) {
@@ -222,7 +315,9 @@ export const StopModal: React.FC<StopModalProps> = ({
     let nextShiftsCount = 0;
 
     if (startDeltaMins !== 0) {
-      for (let i = 0; i < editedIdx; i += 1) {
+      let backCursor = newStartMins;
+      const collectedPrev: TravelStopShiftUpdate[] = [];
+      for (let i = editedIdx - 1; i >= 0; i -= 1) {
         const s = allDayStops[i];
         const hl = detectStopHighlight(s.placeName, s.notes);
         if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') {
@@ -231,24 +326,25 @@ export const StopModal: React.FC<StopModalProps> = ({
         const sStart = toMinutes(s.startTime);
         const sEnd = toMinutes(s.endTime);
         const dur = Math.max(0, sEnd - sStart);
-        const nextStartMins = Math.max(
-          0,
-          Math.min(23 * 60 + 59, sStart + startDeltaMins)
-        );
-        const nextEndMins = Math.max(
-          nextStartMins,
-          Math.min(23 * 60 + 59, nextStartMins + dur)
-        );
-        shifts.push({
-          id: s.id,
-          startTime: fromMinutes(nextStartMins),
-          endTime: fromMinutes(nextEndMins),
-        });
-        prevShiftsCount += 1;
+        const nextEndMins = Math.max(0, Math.min(23 * 60 + 59, backCursor));
+        const nextStartMins = Math.max(0, nextEndMins - dur);
+        backCursor = nextStartMins;
+        const nextStartStr = fromMinutes(nextStartMins);
+        const nextEndStr = fromMinutes(nextEndMins);
+        if (nextStartStr !== s.startTime || nextEndStr !== s.endTime) {
+          collectedPrev.push({
+            id: s.id,
+            startTime: nextStartStr,
+            endTime: nextEndStr,
+          });
+        }
       }
+      shifts.push(...collectedPrev.reverse());
+      prevShiftsCount = collectedPrev.length;
     }
 
     if (endDeltaMins !== 0) {
+      let forwardCursor = newEndMins;
       for (let i = editedIdx + 1; i < allDayStops.length; i += 1) {
         const s = allDayStops[i];
         const sStart = toMinutes(s.startTime);
@@ -256,18 +352,20 @@ export const StopModal: React.FC<StopModalProps> = ({
         const dur = Math.max(0, sEnd - sStart);
         const nextStartMins = Math.max(
           0,
-          Math.min(23 * 60 + 59, sStart + endDeltaMins)
+          Math.min(23 * 60 + 59, forwardCursor)
         );
-        const nextEndMins = Math.max(
-          nextStartMins,
-          Math.min(23 * 60 + 59, nextStartMins + dur)
-        );
-        shifts.push({
-          id: s.id,
-          startTime: fromMinutes(nextStartMins),
-          endTime: fromMinutes(nextEndMins),
-        });
-        nextShiftsCount += 1;
+        const nextEndMins = Math.min(23 * 60 + 59, nextStartMins + dur);
+        forwardCursor = nextEndMins;
+        const nextStartStr = fromMinutes(nextStartMins);
+        const nextEndStr = fromMinutes(nextEndMins);
+        if (nextStartStr !== s.startTime || nextEndStr !== s.endTime) {
+          shifts.push({
+            id: s.id,
+            startTime: nextStartStr,
+            endTime: nextEndStr,
+          });
+          nextShiftsCount += 1;
+        }
       }
     }
 
@@ -280,16 +378,21 @@ export const StopModal: React.FC<StopModalProps> = ({
     };
   }, [initialStop, dayNumber, startTime, endTime, existingStops]);
 
-  const activeHighlight = useMemo(
-    () => detectStopHighlight(placeName, notes),
-    [placeName, notes]
-  );
-
   const handleSelectHighlight = (type: StopHighlightType) => {
     const nextName = applyHighlightToPlaceName(placeName, type);
     setPlaceName(nextName);
     if (type === 'checkin' || type === 'checkout') {
       setCategory('lodging');
+    }
+    const nextHighlight = detectStopHighlight(nextName, notes);
+    if (!initialStop && !hasCustomTime) {
+      const suggested = getSuggestedSlotForDay(
+        existingStops,
+        dayNumber,
+        nextHighlight?.type === 'arrive_home'
+      );
+      setStartTime(suggested.startTime);
+      setEndTime(suggested.endTime);
     }
   };
 
@@ -323,7 +426,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
     const resolvedTimes = initialStop
       ? { startTime, endTime }
-      : resolveNextAvailableSlot(dayStops, startTime, endTime);
+      : resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
 
     setIsSubmitting(true);
     try {
@@ -548,6 +651,26 @@ export const StopModal: React.FC<StopModalProps> = ({
                   <span className="font-mono font-semibold">
                     {collidingSlotPreview.startTime}–{collidingSlotPreview.endTime}
                   </span>
+                  .
+                </p>
+              )}
+              {autoTravelPreview && (
+                <p className="mt-1.5 text-[11px] text-cyan-800 bg-cyan-50 border border-cyan-200 rounded-lg px-2.5 py-1.5">
+                  Auto travel:{' '}
+                  <span className="font-mono font-semibold">
+                    {autoTravelPreview.durationLabel}
+                  </span>{' '}
+                  ({autoTravelPreview.travelStart}–{autoTravelPreview.travelEnd}) after{' '}
+                  <span className="font-medium">{autoTravelPreview.anchorName}</span>
+                  {autoTravelPreview.adjustedPlaceTime && (
+                    <>
+                      {' '}
+                      — this stop starts at{' '}
+                      <span className="font-mono font-semibold">
+                        {autoTravelPreview.placeStart}–{autoTravelPreview.placeEnd}
+                      </span>
+                    </>
+                  )}
                   .
                 </p>
               )}

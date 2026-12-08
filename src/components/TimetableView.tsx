@@ -442,12 +442,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   ? detectStopHighlight(stop.placeName, stop.notes)
                   : null;
 
-                // Determine adjacent non-transit places on the same day for Travel Mode
+                // Determine adjacent non-transit places on the same day for Travel Mode & delete visibility
                 const nextStop = visibleStops[idx + 1];
+                const nextHighlight =
+                  nextStop && nextStop.category !== 'transit'
+                    ? detectStopHighlight(nextStop.placeName, nextStop.notes)
+                    : null;
+                const isExcludedEdge =
+                  highlight?.type === 'start_trip' ||
+                  nextHighlight?.type === 'arrive_home';
+
                 const showInsertConnectorAfter =
                   travelMode &&
                   canEdit &&
                   !isTransit &&
+                  !isExcludedEdge &&
                   Boolean(
                     nextStop &&
                       nextStop.dayNumber === stop.dayNumber &&
@@ -456,7 +465,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
                 let transitPrevPlace: MapStopItem | null = null;
                 let transitNextPlace: MapStopItem | null = null;
-                if (travelMode && isTransit) {
+                if (isTransit) {
                   for (let i = idx - 1; i >= 0; i -= 1) {
                     const candidate = visibleStops[i];
                     if (candidate.dayNumber !== stop.dayNumber) break;
@@ -474,6 +483,19 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     }
                   }
                 }
+                const isRequiredTransit = Boolean(
+                  isTransit &&
+                    transitPrevPlace &&
+                    transitNextPlace &&
+                    detectStopHighlight(
+                      transitPrevPlace.placeName,
+                      transitPrevPlace.notes
+                    )?.type !== 'start_trip' &&
+                    detectStopHighlight(
+                      transitNextPlace.placeName,
+                      transitNextPlace.notes
+                    )?.type !== 'arrive_home'
+                );
                 const canAdjustExistingTransit = Boolean(
                   travelMode && canEdit && isTransit && transitPrevPlace && transitNextPlace
                 );
@@ -678,7 +700,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            {canEdit && onDeleteStop && (
+                            {canEdit && onDeleteStop && (!isTransit || !isRequiredTransit) && (
                               <button
                                 type="button"
                                 onClick={() => onDeleteStop(stop)}
