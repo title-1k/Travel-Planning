@@ -18,7 +18,7 @@ import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { ShareTripModal } from './components/ShareTripModal';
 import { StopModal } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
-import { TravelModal } from './components/TravelModal';
+import { TravelModal, type TravelPairSelection } from './components/TravelModal';
 import { TripModal } from './components/TripModal';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
@@ -102,6 +102,7 @@ function WorkspaceApp() {
   const [editingStop, setEditingStop] = useState<TripStop | null>(null);
   const [travelModalOpen, setTravelModalOpen] = useState(false);
   const [travelModalDefaultDay, setTravelModalDefaultDay] = useState(1);
+  const [travelPairSelection, setTravelPairSelection] = useState<TravelPairSelection | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -1155,8 +1156,9 @@ function WorkspaceApp() {
                     setStopModalDefaultDay(day);
                     setStopModalOpen(true);
                   }}
-                  onAddTravel={(day) => {
-                    setTravelModalDefaultDay(day);
+                  onOpenTravelPair={(pair) => {
+                    setTravelPairSelection(pair);
+                    setTravelModalDefaultDay(pair.dayNumber);
                     setTravelModalOpen(true);
                   }}
                   onEditStop={(stop) => {
@@ -1206,10 +1208,20 @@ function WorkspaceApp() {
             dayCount={activeTrip.dayCount}
             defaultDay={travelModalDefaultDay}
             existingStops={stops}
-            onClose={() => setTravelModalOpen(false)}
-            onSave={async (input, shifts) => {
+            initialPair={travelPairSelection}
+            onClose={() => {
+              setTravelModalOpen(false);
+              setTravelPairSelection(null);
+            }}
+            onSave={async (input, shifts, existingTravelStopId) => {
               if (!user) return;
-              const stopId = await addTravelBetweenStops(activeTrip.id, user.uid, input, shifts);
+              const stopId = await addTravelBetweenStops(
+                activeTrip.id,
+                user.uid,
+                input,
+                shifts,
+                existingTravelStopId
+              );
               setSelectedDay(input.dayNumber);
               setSelectedStopId(stopId);
             }}

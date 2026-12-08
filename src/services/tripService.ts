@@ -506,9 +506,10 @@ export async function addTravelBetweenStops(
   tripId: string,
   userUid: string,
   travelInput: UpsertStopInput,
-  shifts: TravelStopShiftUpdate[]
+  shifts: TravelStopShiftUpdate[],
+  existingTravelStopId?: string | null
 ): Promise<string> {
-  const stopId = generateSafeId('stp');
+  const stopId = existingTravelStopId || generateSafeId('stp');
   const path = `trips/${tripId}/stops/${stopId}`;
   const clean = sanitizeStopFields({
     ...travelInput,
@@ -517,13 +518,20 @@ export async function addTravelBetweenStops(
 
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'trips', tripId, 'stops', stopId), {
-      tripId,
-      ...clean,
-      createdByUid: userUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (existingTravelStopId) {
+      batch.update(doc(db, 'trips', tripId, 'stops', existingTravelStopId), {
+        ...clean,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(doc(db, 'trips', tripId, 'stops', stopId), {
+        tripId,
+        ...clean,
+        createdByUid: userUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     for (const shift of shifts) {
       const safeStart = TIME_PATTERN.test(shift.startTime) ? shift.startTime : '09:00';
