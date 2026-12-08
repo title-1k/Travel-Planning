@@ -1,4 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
+import alpineCover from '../assets/images/trip_cover_alpine_1796547802325.jpg';
+import cityCover from '../assets/images/trip_cover_city_1796547802459.jpg';
+import coastCover from '../assets/images/trip_cover_coast_1796547802053.jpg';
+import kyotoCover from '../assets/images/trip_cover_kyoto_1796547800321.jpg';
 
 export type CoverPreset = 'kyoto' | 'coast' | 'alpine' | 'city';
 
@@ -104,22 +108,22 @@ export interface SharedStopPhoto {
 export const COVER_IMAGES: Record<CoverPreset, { label: string; src: string; alt: string }> = {
   kyoto: {
     label: 'Heritage Street',
-    src: '/src/assets/images/trip_cover_kyoto_1796547800321.jpg',
+    src: kyotoCover,
     alt: 'Quiet wooden machiya street in Kyoto at morning light',
   },
   coast: {
     label: 'Coastal Terrace',
-    src: '/src/assets/images/trip_cover_coast_1796547802053.jpg',
+    src: coastCover,
     alt: 'Limestone cliffs overlooking calm Mediterranean sea at golden hour',
   },
   alpine: {
     label: 'Alpine Rail',
-    src: '/src/assets/images/trip_cover_alpine_1796547802325.jpg',
+    src: alpineCover,
     alt: 'Scenic alpine mountain railway winding through pine valleys',
   },
   city: {
     label: 'City Boulevard',
-    src: '/src/assets/images/trip_cover_city_1796547802459.jpg',
+    src: cityCover,
     alt: 'Sunlit European avenue with classic stone facades and cafe seating',
   },
 };
