@@ -40,6 +40,7 @@ import {
   updateTripDetails,
   updateTripStop,
   type CreateTripInput,
+  type TravelStopShiftUpdate,
   type UpsertStopInput,
 } from './services/tripService';
 import {
@@ -387,10 +388,13 @@ function WorkspaceApp() {
     }
   };
 
-  const handleSaveStop = async (input: UpsertStopInput) => {
+  const handleSaveStop = async (
+    input: UpsertStopInput,
+    shifts: TravelStopShiftUpdate[] = []
+  ) => {
     if (!user || !activeTrip) return;
     if (editingStop) {
-      await updateTripStop(activeTrip.id, editingStop.id, input);
+      await updateTripStop(activeTrip.id, editingStop.id, input, shifts);
     } else {
       const stopId = await addTripStop(activeTrip.id, user.uid, input);
       setSelectedDay(input.dayNumber);
@@ -1165,6 +1169,37 @@ function WorkspaceApp() {
                     setTravelModalOpen(true);
                   }}
                   onEditStop={(stop) => {
+                    if (stop.category === 'transit') {
+                      const dayStops = stops.filter((s) => s.dayNumber === stop.dayNumber);
+                      const idx = dayStops.findIndex((s) => s.id === stop.id);
+                      let prevPlace: TripStop | null = null;
+                      let nextPlace: TripStop | null = null;
+                      if (idx >= 0) {
+                        for (let i = idx - 1; i >= 0; i -= 1) {
+                          if (dayStops[i].category !== 'transit') {
+                            prevPlace = dayStops[i];
+                            break;
+                          }
+                        }
+                        for (let i = idx + 1; i < dayStops.length; i += 1) {
+                          if (dayStops[i].category !== 'transit') {
+                            nextPlace = dayStops[i];
+                            break;
+                          }
+                        }
+                      }
+                      if (prevPlace && nextPlace) {
+                        setTravelPairSelection({
+                          dayNumber: stop.dayNumber,
+                          fromStopId: prevPlace.id,
+                          toStopId: nextPlace.id,
+                          existingTravelStopId: stop.id,
+                        });
+                        setTravelModalDefaultDay(stop.dayNumber);
+                        setTravelModalOpen(true);
+                        return;
+                      }
+                    }
                     const found = stops.find((s) => s.id === stop.id) ?? null;
                     setEditingStop(found);
                     setStopModalDefaultDay(stop.dayNumber);

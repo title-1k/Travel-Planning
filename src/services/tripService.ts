@@ -404,7 +404,8 @@ export async function addTripStop(
 export async function updateTripStop(
   tripId: string,
   stopId: string,
-  input: UpsertStopInput
+  input: UpsertStopInput,
+  shifts: TravelStopShiftUpdate[] = []
 ): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
   const validUpload =
@@ -424,10 +425,28 @@ export async function updateTripStop(
   });
 
   try {
-    await updateDoc(doc(db, 'trips', tripId, 'stops', stopId), {
-      ...clean,
-      updatedAt: serverTimestamp(),
-    });
+    if (shifts.length > 0) {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'trips', tripId, 'stops', stopId), {
+        ...clean,
+        updatedAt: serverTimestamp(),
+      });
+      for (const shift of shifts) {
+        const safeStart = TIME_PATTERN.test(shift.startTime) ? shift.startTime : '09:00';
+        const safeEnd = TIME_PATTERN.test(shift.endTime) ? shift.endTime : '10:00';
+        batch.update(doc(db, 'trips', tripId, 'stops', shift.id), {
+          startTime: safeStart,
+          endTime: safeEnd,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    } else {
+      await updateDoc(doc(db, 'trips', tripId, 'stops', stopId), {
+        ...clean,
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     const photoRef = doc(db, 'trips', tripId, 'photos', stopId);
     if (validUpload) {

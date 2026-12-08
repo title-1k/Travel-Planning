@@ -7,7 +7,7 @@ import {
   STOP_HIGHLIGHTS,
   type StopHighlightType,
 } from '../lib/stopHighlight';
-import type { UpsertStopInput } from '../services/tripService';
+import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
 import { IosTimeWheelPicker } from './IosWheelPicker';
 import {
   CATEGORY_META,
@@ -24,7 +24,7 @@ interface StopModalProps {
   initialStop: TripStop | null;
   initialUploadedPhoto?: string;
   onClose: () => void;
-  onSave: (input: UpsertStopInput) => Promise<void>;
+  onSave: (input: UpsertStopInput, shifts?: TravelStopShiftUpdate[]) => Promise<void>;
 }
 
 function toMinutes(hhmm: string): number {
@@ -176,6 +176,44 @@ export const StopModal: React.FC<StopModalProps> = ({
     return resolveNextAvailableSlot(dayStops, startTime, endTime);
   }, [initialStop, dayStops, startTime, endTime]);
 
+  const editShiftsInfo = useMemo(() => {
+    if (!initialStop || dayNumber !== initialStop.dayNumber) {
+      return { deltaMins: 0, shifts: [] as TravelStopShiftUpdate[] };
+    }
+    const oldEndMins = toMinutes(initialStop.endTime);
+    const newEndMins = toMinutes(endTime);
+    const deltaMins = newEndMins - oldEndMins;
+    if (deltaMins === 0) {
+      return { deltaMins: 0, shifts: [] as TravelStopShiftUpdate[] };
+    }
+
+    const allDayStops = existingStops.filter((s) => s.dayNumber === dayNumber);
+    const editedIdx = allDayStops.findIndex((s) => s.id === initialStop.id);
+    if (editedIdx < 0) {
+      return { deltaMins: 0, shifts: [] as TravelStopShiftUpdate[] };
+    }
+
+    const shifts: TravelStopShiftUpdate[] = [];
+    for (let i = editedIdx + 1; i < allDayStops.length; i += 1) {
+      const s = allDayStops[i];
+      const sStart = toMinutes(s.startTime);
+      const sEnd = toMinutes(s.endTime);
+      const dur = Math.max(0, sEnd - sStart);
+      const nextStartMins = Math.max(0, Math.min(23 * 60 + 59, sStart + deltaMins));
+      const nextEndMins = Math.max(
+        nextStartMins,
+        Math.min(23 * 60 + 59, nextStartMins + dur)
+      );
+      shifts.push({
+        id: s.id,
+        startTime: fromMinutes(nextStartMins),
+        endTime: fromMinutes(nextEndMins),
+      });
+    }
+
+    return { deltaMins, shifts };
+  }, [initialStop, dayNumber, endTime, existingStops]);
+
   const activeHighlight = useMemo(
     () => detectStopHighlight(placeName, notes),
     [placeName, notes]
@@ -224,25 +262,28 @@ export const StopModal: React.FC<StopModalProps> = ({
     setIsSubmitting(true);
     try {
       const hasExistingUpload = Boolean(initialStop?.hasUploadedPhoto && !removeUploadedPhoto);
-      await onSave({
-        dayNumber,
-        startTime: resolvedTimes.startTime,
-        endTime: resolvedTimes.endTime,
-        placeName: placeName.trim(),
-        formattedAddress: formattedAddress.trim(),
-        hasCoords: Boolean(initialStop?.hasCoords),
-        lat: initialStop?.hasCoords ? initialStop.lat : 0,
-        lng: initialStop?.hasCoords ? initialStop.lng : 0,
-        category,
-        customPhotoUrl: customPhotoUrl.trim(),
-        hasUploadedPhoto: Boolean(uploadedPhotoDataUrl || hasExistingUpload),
-        uploadedPhotoDataUrl:
-          uploadedPhotoDataUrl && uploadedPhotoDataUrl !== initialUploadedPhoto
-            ? uploadedPhotoDataUrl
-            : null,
-        removeUploadedPhoto,
-        notes: notes.trim(),
-      });
+      await onSave(
+        {
+          dayNumber,
+          startTime: resolvedTimes.startTime,
+          endTime: resolvedTimes.endTime,
+          placeName: placeName.trim(),
+          formattedAddress: formattedAddress.trim(),
+          hasCoords: Boolean(initialStop?.hasCoords),
+          lat: initialStop?.hasCoords ? initialStop.lat : 0,
+          lng: initialStop?.hasCoords ? initialStop.lng : 0,
+          category,
+          customPhotoUrl: customPhotoUrl.trim(),
+          hasUploadedPhoto: Boolean(uploadedPhotoDataUrl || hasExistingUpload),
+          uploadedPhotoDataUrl:
+            uploadedPhotoDataUrl && uploadedPhotoDataUrl !== initialUploadedPhoto
+              ? uploadedPhotoDataUrl
+              : null,
+          removeUploadedPhoto,
+          notes: notes.trim(),
+        },
+        editShiftsInfo.shifts
+      );
       onClose();
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Failed to save stop.');
@@ -400,6 +441,25 @@ export const StopModal: React.FC<StopModalProps> = ({
                   {activeHighlight.timeHint}
                 </p>
               )}
+              {editShiftsInfo.shifts.length > 0 && (() => {
+                const abs = Math.abs(editShiftsInfo.deltaMins);
+                const h = Math.floor(abs / 60);
+                const m = abs % 60;
+                const deltaText =
+                  h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+                return (
+                  <p className="mt-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                    {editShiftsInfo.shifts.length} following{' '}
+                    {editShiftsInfo.shifts.length === 1 ? 'entry' : 'entries'} on Day{' '}
+                    {dayNumber} will shift{' '}
+                    <span className="font-mono font-semibold">
+                      {editShiftsInfo.deltaMins > 0 ? '+' : '-'}
+                      {deltaText}
+                    </span>{' '}
+                    automatically.
+                  </p>
+                );
+              })()}
               {collidingSlotPreview && (
                 <p className="mt-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
                   Same time as a previous place — saving will set this to{' '}
