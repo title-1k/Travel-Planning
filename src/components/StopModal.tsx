@@ -178,41 +178,107 @@ export const StopModal: React.FC<StopModalProps> = ({
 
   const editShiftsInfo = useMemo(() => {
     if (!initialStop || dayNumber !== initialStop.dayNumber) {
-      return { deltaMins: 0, shifts: [] as TravelStopShiftUpdate[] };
+      return {
+        startDeltaMins: 0,
+        endDeltaMins: 0,
+        prevShiftsCount: 0,
+        nextShiftsCount: 0,
+        shifts: [] as TravelStopShiftUpdate[],
+      };
     }
+
+    const oldStartMins = toMinutes(initialStop.startTime);
+    const newStartMins = toMinutes(startTime);
+    const startDeltaMins = newStartMins - oldStartMins;
+
     const oldEndMins = toMinutes(initialStop.endTime);
     const newEndMins = toMinutes(endTime);
-    const deltaMins = newEndMins - oldEndMins;
-    if (deltaMins === 0) {
-      return { deltaMins: 0, shifts: [] as TravelStopShiftUpdate[] };
+    const endDeltaMins = newEndMins - oldEndMins;
+
+    if (startDeltaMins === 0 && endDeltaMins === 0) {
+      return {
+        startDeltaMins: 0,
+        endDeltaMins: 0,
+        prevShiftsCount: 0,
+        nextShiftsCount: 0,
+        shifts: [] as TravelStopShiftUpdate[],
+      };
     }
 
     const allDayStops = existingStops.filter((s) => s.dayNumber === dayNumber);
     const editedIdx = allDayStops.findIndex((s) => s.id === initialStop.id);
     if (editedIdx < 0) {
-      return { deltaMins: 0, shifts: [] as TravelStopShiftUpdate[] };
+      return {
+        startDeltaMins: 0,
+        endDeltaMins: 0,
+        prevShiftsCount: 0,
+        nextShiftsCount: 0,
+        shifts: [] as TravelStopShiftUpdate[],
+      };
     }
 
     const shifts: TravelStopShiftUpdate[] = [];
-    for (let i = editedIdx + 1; i < allDayStops.length; i += 1) {
-      const s = allDayStops[i];
-      const sStart = toMinutes(s.startTime);
-      const sEnd = toMinutes(s.endTime);
-      const dur = Math.max(0, sEnd - sStart);
-      const nextStartMins = Math.max(0, Math.min(23 * 60 + 59, sStart + deltaMins));
-      const nextEndMins = Math.max(
-        nextStartMins,
-        Math.min(23 * 60 + 59, nextStartMins + dur)
-      );
-      shifts.push({
-        id: s.id,
-        startTime: fromMinutes(nextStartMins),
-        endTime: fromMinutes(nextEndMins),
-      });
+    let prevShiftsCount = 0;
+    let nextShiftsCount = 0;
+
+    if (startDeltaMins !== 0) {
+      for (let i = 0; i < editedIdx; i += 1) {
+        const s = allDayStops[i];
+        const hl = detectStopHighlight(s.placeName, s.notes);
+        if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') {
+          continue;
+        }
+        const sStart = toMinutes(s.startTime);
+        const sEnd = toMinutes(s.endTime);
+        const dur = Math.max(0, sEnd - sStart);
+        const nextStartMins = Math.max(
+          0,
+          Math.min(23 * 60 + 59, sStart + startDeltaMins)
+        );
+        const nextEndMins = Math.max(
+          nextStartMins,
+          Math.min(23 * 60 + 59, nextStartMins + dur)
+        );
+        shifts.push({
+          id: s.id,
+          startTime: fromMinutes(nextStartMins),
+          endTime: fromMinutes(nextEndMins),
+        });
+        prevShiftsCount += 1;
+      }
     }
 
-    return { deltaMins, shifts };
-  }, [initialStop, dayNumber, endTime, existingStops]);
+    if (endDeltaMins !== 0) {
+      for (let i = editedIdx + 1; i < allDayStops.length; i += 1) {
+        const s = allDayStops[i];
+        const sStart = toMinutes(s.startTime);
+        const sEnd = toMinutes(s.endTime);
+        const dur = Math.max(0, sEnd - sStart);
+        const nextStartMins = Math.max(
+          0,
+          Math.min(23 * 60 + 59, sStart + endDeltaMins)
+        );
+        const nextEndMins = Math.max(
+          nextStartMins,
+          Math.min(23 * 60 + 59, nextStartMins + dur)
+        );
+        shifts.push({
+          id: s.id,
+          startTime: fromMinutes(nextStartMins),
+          endTime: fromMinutes(nextEndMins),
+        });
+        nextShiftsCount += 1;
+      }
+    }
+
+    return {
+      startDeltaMins,
+      endDeltaMins,
+      prevShiftsCount,
+      nextShiftsCount,
+      shifts,
+    };
+  }, [initialStop, dayNumber, startTime, endTime, existingStops]);
 
   const activeHighlight = useMemo(
     () => detectStopHighlight(placeName, notes),
@@ -441,23 +507,39 @@ export const StopModal: React.FC<StopModalProps> = ({
                   {activeHighlight.timeHint}
                 </p>
               )}
-              {editShiftsInfo.shifts.length > 0 && (() => {
-                const abs = Math.abs(editShiftsInfo.deltaMins);
-                const h = Math.floor(abs / 60);
-                const m = abs % 60;
-                const deltaText =
-                  h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+              {(editShiftsInfo.prevShiftsCount > 0 || editShiftsInfo.nextShiftsCount > 0) && (() => {
+                const fmtDelta = (delta: number) => {
+                  const abs = Math.abs(delta);
+                  const h = Math.floor(abs / 60);
+                  const m = abs % 60;
+                  const txt = h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+                  return `${delta > 0 ? '+' : '-'}${txt}`;
+                };
                 return (
-                  <p className="mt-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
-                    {editShiftsInfo.shifts.length} following{' '}
-                    {editShiftsInfo.shifts.length === 1 ? 'entry' : 'entries'} on Day{' '}
-                    {dayNumber} will shift{' '}
-                    <span className="font-mono font-semibold">
-                      {editShiftsInfo.deltaMins > 0 ? '+' : '-'}
-                      {deltaText}
-                    </span>{' '}
-                    automatically.
-                  </p>
+                  <div className="mt-1.5 space-y-1">
+                    {editShiftsInfo.prevShiftsCount > 0 && (
+                      <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                        {editShiftsInfo.prevShiftsCount} previous{' '}
+                        {editShiftsInfo.prevShiftsCount === 1 ? 'entry' : 'entries'} on Day{' '}
+                        {dayNumber} will shift{' '}
+                        <span className="font-mono font-semibold">
+                          {fmtDelta(editShiftsInfo.startDeltaMins)}
+                        </span>{' '}
+                        automatically (Start/End Trip stay fixed).
+                      </p>
+                    )}
+                    {editShiftsInfo.nextShiftsCount > 0 && (
+                      <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                        {editShiftsInfo.nextShiftsCount} following{' '}
+                        {editShiftsInfo.nextShiftsCount === 1 ? 'entry' : 'entries'} on Day{' '}
+                        {dayNumber} will shift{' '}
+                        <span className="font-mono font-semibold">
+                          {fmtDelta(editShiftsInfo.endDeltaMins)}
+                        </span>{' '}
+                        automatically.
+                      </p>
+                    )}
+                  </div>
                 );
               })()}
               {collidingSlotPreview && (
