@@ -537,16 +537,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               <div className="font-mono text-[11px] sm:text-xs font-semibold text-cyan-800 tabular-nums leading-tight">
                                 {travelDuration || '—'}
                               </div>
-                            ) : highlight ? (
-                              <div className="font-mono text-[11px] sm:text-xs font-semibold text-white tabular-nums leading-tight">
-                                {stop.startTime}
-                              </div>
                             ) : (
                               <>
-                                <div className="font-mono text-[11px] sm:text-xs font-semibold text-slate-900 tabular-nums leading-tight">
+                                <div
+                                  className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
+                                    highlight ? 'text-white' : 'text-slate-900'
+                                  }`}
+                                >
                                   {stop.startTime}
                                 </div>
-                                <div className="font-mono text-[10px] sm:text-[11px] text-slate-500 tabular-nums leading-tight">
+                                <div
+                                  className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
+                                    highlight ? highlight.subTextClass : 'text-slate-500'
+                                  }`}
+                                >
                                   {stop.endTime}
                                 </div>
                               </>

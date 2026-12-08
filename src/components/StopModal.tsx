@@ -56,14 +56,7 @@ function resolveNextAvailableSlot(
   let safety = 0;
   while (safety < 24) {
     const candidateStr = fromMinutes(candidateMins);
-    const sameTimeStop = dayStops.find(
-      (s) =>
-        s.startTime === candidateStr &&
-        !(
-          s.endTime === s.startTime &&
-          Boolean(detectStopHighlight(s.placeName, s.notes))
-        )
-    );
+    const sameTimeStop = dayStops.find((s) => s.startTime === candidateStr);
     if (!sameTimeStop) {
       break;
     }
@@ -228,15 +221,13 @@ export const StopModal: React.FC<StopModalProps> = ({
       ? { startTime, endTime }
       : resolveNextAvailableSlot(dayStops, startTime, endTime);
 
-    const finalEndTime = activeHighlight ? resolvedTimes.startTime : resolvedTimes.endTime;
-
     setIsSubmitting(true);
     try {
       const hasExistingUpload = Boolean(initialStop?.hasUploadedPhoto && !removeUploadedPhoto);
       await onSave({
         dayNumber,
         startTime: resolvedTimes.startTime,
-        endTime: finalEndTime,
+        endTime: resolvedTimes.endTime,
         placeName: placeName.trim(),
         formattedAddress: formattedAddress.trim(),
         hasCoords: Boolean(initialStop?.hasCoords),
@@ -374,15 +365,15 @@ export const StopModal: React.FC<StopModalProps> = ({
               )}
             </div>
 
-            {/* Start Time & End Time (iOS 24-Hour Wheel Pickers; no End Time for milestones) */}
+            {/* Start Time & End Time (iOS 24-Hour Wheel Pickers) */}
             <div>
-              <div className={`grid gap-2.5 sm:gap-4 ${activeHighlight ? 'grid-cols-1' : 'grid-cols-2'}`}>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                 <div className="min-w-0">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {activeHighlight ? 'Time (24h)' : 'Start Time (24h)'}
+                    Start Time (24h)
                   </label>
                   <IosTimeWheelPicker
-                    label={activeHighlight ? 'Time' : 'Start Time'}
+                    label="Start Time"
                     value={startTime}
                     onChange={(val) => {
                       setHasCustomTime(true);
@@ -390,29 +381,30 @@ export const StopModal: React.FC<StopModalProps> = ({
                     }}
                   />
                 </div>
-                {!activeHighlight && (
-                  <div className="min-w-0">
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      End Time (24h)
-                    </label>
-                    <IosTimeWheelPicker
-                      label="End Time"
-                      value={endTime}
-                      onChange={(val) => {
-                        setHasCustomTime(true);
-                        setEndTime(val);
-                      }}
-                    />
-                  </div>
-                )}
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    End Time (24h)
+                  </label>
+                  <IosTimeWheelPicker
+                    label="End Time"
+                    value={endTime}
+                    onChange={(val) => {
+                      setHasCustomTime(true);
+                      setEndTime(val);
+                    }}
+                  />
+                </div>
               </div>
+              {activeHighlight && (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  {activeHighlight.timeHint}
+                </p>
+              )}
               {collidingSlotPreview && (
                 <p className="mt-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
                   Same time as a previous place — saving will set this to{' '}
                   <span className="font-mono font-semibold">
-                    {activeHighlight
-                      ? collidingSlotPreview.startTime
-                      : `${collidingSlotPreview.startTime}–${collidingSlotPreview.endTime}`}
+                    {collidingSlotPreview.startTime}–{collidingSlotPreview.endTime}
                   </span>
                   .
                 </p>

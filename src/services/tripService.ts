@@ -27,7 +27,6 @@ import {
   TIME_PATTERN,
 } from '../lib/firebase';
 import { isValidPhotoDataUrl } from '../lib/imageUtils';
-import { detectStopHighlight } from '../lib/stopHighlight';
 import { parseTravelStopTitle } from '../lib/travelMeta';
 import type {
   CoverPreset,
@@ -589,10 +588,10 @@ export async function reorderTimetableStops(
 
     for (let i = 0; i < orderedList.length; i += 1) {
       const item = orderedList[i];
-      const rawDur = parseTimeMinutes(item.endTime) - parseTimeMinutes(item.startTime);
-      const isPointMilestone =
-        rawDur === 0 && Boolean(detectStopHighlight(item.placeName, item.notes));
-      const dur = isPointMilestone ? 0 : Math.max(5, rawDur);
+      const dur = Math.max(
+        5,
+        parseTimeMinutes(item.endTime) - parseTimeMinutes(item.startTime)
+      );
       const nextStartMins = Math.min(23 * 60 + 59, cursor);
       const nextEndMins = Math.min(23 * 60 + 59, nextStartMins + dur);
       const nextStart = formatTimeMinutes(nextStartMins);

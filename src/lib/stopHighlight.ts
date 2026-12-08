@@ -5,6 +5,7 @@ export interface StopHighlightMeta {
   label: string;
   prefix: string;
   defaultTitle: string;
+  timeHint: string;
   rowClass: string;
   firstCellShadow: string;
   subTextClass: string;
@@ -18,6 +19,7 @@ export const STOP_HIGHLIGHTS: Record<StopHighlightType, StopHighlightMeta> = {
     label: 'Start Trip',
     prefix: 'Start Trip · ',
     defaultTitle: 'Start Trip',
+    timeHint: 'End time = arriving at first destination',
     rowClass: 'bg-emerald-800 hover:bg-emerald-900 text-white',
     firstCellShadow: 'shadow-[inset_4px_0_0_#34D399]',
     subTextClass: 'text-emerald-100/90',
@@ -29,6 +31,7 @@ export const STOP_HIGHLIGHTS: Record<StopHighlightType, StopHighlightMeta> = {
     label: 'Check-in',
     prefix: 'Check-in · ',
     defaultTitle: 'Check-in Hotel',
+    timeHint: 'End time = departing from hotel',
     rowClass: 'bg-amber-800 hover:bg-amber-900 text-white',
     firstCellShadow: 'shadow-[inset_4px_0_0_#FBBF24]',
     subTextClass: 'text-amber-100/90',
@@ -40,6 +43,7 @@ export const STOP_HIGHLIGHTS: Record<StopHighlightType, StopHighlightMeta> = {
     label: 'Check-out',
     prefix: 'Check-out · ',
     defaultTitle: 'Check-out Hotel',
+    timeHint: 'End time = departing from hotel',
     rowClass: 'bg-violet-800 hover:bg-violet-900 text-white',
     firstCellShadow: 'shadow-[inset_4px_0_0_#A78BFA]',
     subTextClass: 'text-violet-100/90',
@@ -51,6 +55,7 @@ export const STOP_HIGHLIGHTS: Record<StopHighlightType, StopHighlightMeta> = {
     label: 'Arrive Home',
     prefix: 'Arrive Home · ',
     defaultTitle: 'Arrive Home',
+    timeHint: 'End time = arriving home',
     rowClass: 'bg-rose-800 hover:bg-rose-900 text-white',
     firstCellShadow: 'shadow-[inset_4px_0_0_#FB7185]',
     subTextClass: 'text-rose-100/90',
@@ -81,7 +86,7 @@ export function detectStopHighlight(placeName: string, notes = ''): StopHighligh
   }
 
   if (
-    /arrive(\s+at)?\s+home|back\s+home|return\s+home|reach\s+home|ถึงบ้าน|กลับบ้าน|^\s*home\s*$/.test(
+    /end(\s+a)?\s+trip|trip\s+end|จบทริป|arrive(\s+at)?\s+home|back\s+home|return\s+home|reach\s+home|ถึงบ้าน|กลับบ้าน|^\s*home\s*$/.test(
       combined
     )
   ) {
