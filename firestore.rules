@@ -1,0 +1,428 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeString(val) {
+      return val is string && val.size() == 5 && val.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidEmailList(listVal) {
+      return listVal is list
+        && listVal.size() <= 20
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 3 && listVal[0].size() <= 254));
+    }
+
+    function isValidCoverPreset(val) {
+      return val in ['kyoto', 'coast', 'alpine', 'city'];
+    }
+
+    function isValidCategory(val) {
+      return val in ['sightseeing', 'dining', 'lodging', 'transit', 'activity', 'shopping'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'ownerEmail', 'ownerName', 'title', 'destination',
+          'startDate', 'endDate', 'dayCount', 'coverPreset', 'notes',
+          'sharedEmails', 'editorEmails', 'shareId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'ownerEmail', 'ownerName', 'title', 'destination',
+          'startDate', 'endDate', 'dayCount', 'coverPreset', 'notes',
+          'sharedEmails', 'editorEmails', 'shareId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string
+        && data.ownerEmail.size() >= 3
+        && data.ownerEmail.size() <= 254
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 120
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.destination is string
+        && data.destination.size() >= 1
+        && data.destination.size() <= 120
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.dayCount is int
+        && data.dayCount >= 1
+        && data.dayCount <= 30
+        && isValidCoverPreset(data.coverPreset)
+        && data.notes is string
+        && data.notes.size() <= 1000
+        && isValidEmailList(data.sharedEmails)
+        && isValidEmailList(data.editorEmails)
+        && data.shareId is string
+        && data.shareId.size() <= 128
+        && data.shareId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTripStop(data, parentTripId) {
+      return data.keys().hasAll([
+          'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
+          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
+          'photoIndex', 'customPhotoUrl', 'notes', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
+          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
+          'photoIndex', 'customPhotoUrl', 'notes', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.tripId)
+        && data.tripId == parentTripId
+        && data.dayNumber is int
+        && data.dayNumber >= 1
+        && data.dayNumber <= 30
+        && isValidTimeString(data.startTime)
+        && isValidTimeString(data.endTime)
+        && data.placeName is string
+        && data.placeName.size() >= 1
+        && data.placeName.size() <= 160
+        && data.formattedAddress is string
+        && data.formattedAddress.size() <= 300
+        && data.placeId is string
+        && data.placeId.size() <= 200
+        && data.lat is number
+        && data.lat >= -90
+        && data.lat <= 90
+        && data.lng is number
+        && data.lng >= -180
+        && data.lng <= 180
+        && isValidCategory(data.category)
+        && data.photoIndex is int
+        && data.photoIndex >= 0
+        && data.photoIndex <= 9
+        && data.customPhotoUrl is string
+        && data.customPhotoUrl.size() <= 600
+        && data.notes is string
+        && data.notes.size() <= 600
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSharedTrip(data) {
+      return data.keys().hasAll([
+          'sourceTripId', 'ownerUid', 'ownerDisplayName', 'title', 'destination',
+          'startDate', 'endDate', 'dayCount', 'coverPreset', 'notes',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sourceTripId', 'ownerUid', 'ownerDisplayName', 'title', 'destination',
+          'startDate', 'endDate', 'dayCount', 'coverPreset', 'notes',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.sourceTripId)
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.ownerDisplayName is string
+        && data.ownerDisplayName.size() >= 1
+        && data.ownerDisplayName.size() <= 120
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.destination is string
+        && data.destination.size() >= 1
+        && data.destination.size() <= 120
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.dayCount is int
+        && data.dayCount >= 1
+        && data.dayCount <= 30
+        && isValidCoverPreset(data.coverPreset)
+        && data.notes is string
+        && data.notes.size() <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSharedTripStop(data, parentShareId) {
+      return data.keys().hasAll([
+          'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
+          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
+          'photoIndex', 'customPhotoUrl', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
+          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
+          'photoIndex', 'customPhotoUrl', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.shareId)
+        && data.shareId == parentShareId
+        && data.dayNumber is int
+        && data.dayNumber >= 1
+        && data.dayNumber <= 30
+        && isValidTimeString(data.startTime)
+        && isValidTimeString(data.endTime)
+        && data.placeName is string
+        && data.placeName.size() >= 1
+        && data.placeName.size() <= 160
+        && data.formattedAddress is string
+        && data.formattedAddress.size() <= 300
+        && data.placeId is string
+        && data.placeId.size() <= 200
+        && data.lat is number
+        && data.lat >= -90
+        && data.lat <= 90
+        && data.lng is number
+        && data.lng >= -180
+        && data.lng <= 180
+        && isValidCategory(data.category)
+        && data.photoIndex is int
+        && data.photoIndex >= 0
+        && data.photoIndex <= 9
+        && data.customPhotoUrl is string
+        && data.customPhotoUrl.size() <= 600
+        && data.notes is string
+        && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isTripOwnerData(tripData) {
+      return isEmailVerified() && tripData.ownerUid == request.auth.uid;
+    }
+
+    function isTripEditorData(tripData) {
+      return isTripOwnerData(tripData)
+        || (isEmailVerified() && authEmailLower() in tripData.editorEmails);
+    }
+
+    function isTripViewerData(tripData) {
+      return isTripEditorData(tripData)
+        || (isEmailVerified() && authEmailLower() in tripData.sharedEmails);
+    }
+
+    function getTrip(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId));
+    }
+
+    function tripExists(tripId) {
+      return exists(/databases/$(database)/documents/trips/$(tripId));
+    }
+
+    function getSharedTrip(shareId) {
+      return get(/databases/$(database)/documents/sharedTrips/$(shareId));
+    }
+
+    function sharedTripExists(shareId) {
+      return exists(/databases/$(database)/documents/sharedTrips/$(shareId));
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isEmailVerified() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isEmailVerified()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming());
+      allow update: if isValidId(userId)
+        && isEmailVerified()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /trips/{tripId} {
+      allow get: if isValidId(tripId) && isTripViewerData(existing());
+      allow list: if isEmailVerified()
+        && (existing().ownerUid == request.auth.uid || authEmailLower() in existing().sharedEmails);
+
+      allow create: if isValidId(tripId)
+        && isEmailVerified()
+        && isValidTrip(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail == authEmailLower()
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(tripId)
+        && isEmailVerified()
+        && isValidTrip(incoming())
+        && isTripOwnerData(existing())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'destination', 'startDate', 'endDate', 'dayCount', 'coverPreset', 'notes', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'sharedEmails', 'editorEmails', 'shareId', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(tripId) && isTripOwnerData(existing());
+
+      match /stops/{stopId} {
+        allow get: if isValidId(tripId)
+          && isValidId(stopId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidTripStop(incoming(), tripId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidTripStop(incoming(), tripId)
+          && incoming().tripId == existing().tripId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
+            'placeId', 'lat', 'lng', 'category', 'photoIndex', 'customPhotoUrl',
+            'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tripId)
+          && isValidId(stopId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
+    }
+
+    match /sharedTrips/{shareId} {
+      allow get: if isValidId(shareId)
+        && isEmailVerified()
+        && (existing().isActive == true || existing().ownerUid == request.auth.uid);
+
+      allow list: if false;
+
+      allow create: if isValidId(shareId)
+        && isEmailVerified()
+        && isValidSharedTrip(incoming())
+        && incoming().createdAt == request.time
+        && tripExists(incoming().sourceTripId)
+        && getTrip(incoming().sourceTripId).data.ownerUid == request.auth.uid;
+
+      allow update: if isValidId(shareId)
+        && isEmailVerified()
+        && isValidSharedTrip(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().sourceTripId == existing().sourceTripId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerDisplayName', 'title', 'destination', 'startDate', 'endDate',
+          'dayCount', 'coverPreset', 'notes', 'isActive', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(shareId)
+        && isEmailVerified()
+        && existing().ownerUid == request.auth.uid;
+
+      match /stops/{stopId} {
+        allow get: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && sharedTripExists(shareId)
+          && (getSharedTrip(shareId).data.isActive == true || getSharedTrip(shareId).data.ownerUid == request.auth.uid);
+
+        allow list: if isValidId(shareId)
+          && isEmailVerified()
+          && sharedTripExists(shareId)
+          && (getSharedTrip(shareId).data.isActive == true || getSharedTrip(shareId).data.ownerUid == request.auth.uid);
+
+        allow create: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidSharedTripStop(incoming(), shareId)
+          && incoming().createdAt == request.time
+          && sharedTripExists(shareId)
+          && getSharedTrip(shareId).data.ownerUid == request.auth.uid;
+
+        allow update: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidSharedTripStop(incoming(), shareId)
+          && incoming().shareId == existing().shareId
+          && incoming().createdAt == existing().createdAt
+          && sharedTripExists(shareId)
+          && getSharedTrip(shareId).data.ownerUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
+            'placeId', 'lat', 'lng', 'category', 'photoIndex', 'customPhotoUrl',
+            'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && sharedTripExists(shareId)
+          && getSharedTrip(shareId).data.ownerUid == request.auth.uid;
+      }
+    }
+  }
+}

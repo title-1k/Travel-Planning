@@ -1,0 +1,151 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export type CoverPreset = 'kyoto' | 'coast' | 'alpine' | 'city';
+
+export type PlaceCategory =
+  | 'sightseeing'
+  | 'dining'
+  | 'lodging'
+  | 'transit'
+  | 'activity'
+  | 'shopping';
+
+export interface Trip {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  ownerName: string;
+  title: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  dayCount: number;
+  coverPreset: CoverPreset;
+  notes: string;
+  sharedEmails: string[];
+  editorEmails: string[];
+  shareId: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface TripStop {
+  id: string;
+  tripId: string;
+  dayNumber: number;
+  startTime: string;
+  endTime: string;
+  placeName: string;
+  formattedAddress: string;
+  placeId: string;
+  lat: number;
+  lng: number;
+  category: PlaceCategory;
+  photoIndex: number;
+  customPhotoUrl: string;
+  notes: string;
+  createdByUid: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface SharedTrip {
+  id: string;
+  sourceTripId: string;
+  ownerUid: string;
+  ownerDisplayName: string;
+  title: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  dayCount: number;
+  coverPreset: CoverPreset;
+  notes: string;
+  isActive: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface SharedTripStop {
+  id: string;
+  shareId: string;
+  dayNumber: number;
+  startTime: string;
+  endTime: string;
+  placeName: string;
+  formattedAddress: string;
+  placeId: string;
+  lat: number;
+  lng: number;
+  category: PlaceCategory;
+  photoIndex: number;
+  customPhotoUrl: string;
+  notes: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export const COVER_IMAGES: Record<CoverPreset, { label: string; src: string; alt: string }> = {
+  kyoto: {
+    label: 'Heritage Street',
+    src: '/src/assets/images/trip_cover_kyoto_1796547800321.jpg',
+    alt: 'Quiet wooden machiya street in Kyoto at morning light',
+  },
+  coast: {
+    label: 'Coastal Terrace',
+    src: '/src/assets/images/trip_cover_coast_1796547802053.jpg',
+    alt: 'Limestone cliffs overlooking calm Mediterranean sea at golden hour',
+  },
+  alpine: {
+    label: 'Alpine Rail',
+    src: '/src/assets/images/trip_cover_alpine_1796547802325.jpg',
+    alt: 'Scenic alpine mountain railway winding through pine valleys',
+  },
+  city: {
+    label: 'City Boulevard',
+    src: '/src/assets/images/trip_cover_city_1796547802459.jpg',
+    alt: 'Sunlit European avenue with classic stone facades and cafe seating',
+  },
+};
+
+export const CATEGORY_META: Record<
+  PlaceCategory,
+  { label: string; color: string; pinBg: string; pinBorder: string }
+> = {
+  sightseeing: {
+    label: 'Sightseeing',
+    color: 'text-blue-700',
+    pinBg: '#1D4ED8',
+    pinBorder: '#1E3A8A',
+  },
+  dining: {
+    label: 'Dining',
+    color: 'text-amber-700',
+    pinBg: '#B45309',
+    pinBorder: '#78350F',
+  },
+  lodging: {
+    label: 'Stay',
+    color: 'text-slate-700',
+    pinBg: '#334155',
+    pinBorder: '#0F172A',
+  },
+  transit: {
+    label: 'Transit',
+    color: 'text-cyan-700',
+    pinBg: '#0E7490',
+    pinBorder: '#164E63',
+  },
+  activity: {
+    label: 'Activity',
+    color: 'text-emerald-700',
+    pinBg: '#047857',
+    pinBorder: '#064E3B',
+  },
+  shopping: {
+    label: 'Shopping',
+    color: 'text-rose-700',
+    pinBg: '#BE123C',
+    pinBorder: '#881337',
+  },
+};
