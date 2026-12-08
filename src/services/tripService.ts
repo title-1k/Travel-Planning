@@ -26,11 +26,13 @@ import {
   OperationType,
   TIME_PATTERN,
 } from '../lib/firebase';
+import { isValidPhotoDataUrl } from '../lib/imageUtils';
 import type {
   CoverPreset,
   PlaceCategory,
   SharedTrip,
   SharedTripStop,
+  StopPhoto,
   Trip,
   TripStop,
 } from '../types/trip';
@@ -144,6 +146,35 @@ export function subscribeTripStops(
   );
 }
 
+export function subscribeTripPhotos(
+  tripId: string,
+  onData: (photosByStopId: Record<string, string>) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `trips/${tripId}/photos`;
+  const q = query(collection(db, 'trips', tripId, 'photos'), limit(150));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, string> = {};
+      snapshot.docs.forEach((d) => {
+        const data = d.data() as Omit<StopPhoto, 'id'>;
+        if (data.dataUrl) {
+          map[d.id] = data.dataUrl;
+        }
+      });
+      onData(map);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
 export interface CreateTripInput {
   title: string;
   destination: string;
@@ -246,11 +277,20 @@ export async function deleteTrip(
 ): Promise<void> {
   const path = `trips/${tripId}`;
   try {
-    const batch = writeBatch(db);
-    for (const stop of stops) {
-      batch.delete(doc(db, 'trips', tripId, 'stops', stop.id));
+    if (stops.length > 0) {
+      const stopBatch = writeBatch(db);
+      for (const stop of stops) {
+        stopBatch.delete(doc(db, 'trips', tripId, 'stops', stop.id));
+      }
+      await stopBatch.commit();
     }
-    await batch.commit();
+
+    const photosSnap = await getDocs(query(collection(db, 'trips', tripId, 'photos'), limit(150)));
+    if (!photosSnap.empty) {
+      const photoBatch = writeBatch(db);
+      photosSnap.docs.forEach((d) => photoBatch.delete(d.ref));
+      await photoBatch.commit();
+    }
 
     if (shareId && ID_PATTERN.test(shareId)) {
       const sharedStopsSnap = await getDocs(
@@ -260,6 +300,14 @@ export async function deleteTrip(
         const sharedBatch = writeBatch(db);
         sharedStopsSnap.docs.forEach((d) => sharedBatch.delete(d.ref));
         await sharedBatch.commit();
+      }
+      const sharedPhotosSnap = await getDocs(
+        query(collection(db, 'sharedTrips', shareId, 'photos'), limit(150))
+      );
+      if (!sharedPhotosSnap.empty) {
+        const sharedPhotosBatch = writeBatch(db);
+        sharedPhotosSnap.docs.forEach((d) => sharedPhotosBatch.delete(d.ref));
+        await sharedPhotosBatch.commit();
       }
       await deleteDoc(doc(db, 'sharedTrips', shareId));
     }
@@ -276,12 +324,14 @@ export interface UpsertStopInput {
   endTime: string;
   placeName: string;
   formattedAddress: string;
-  placeId: string;
+  hasCoords: boolean;
   lat: number;
   lng: number;
   category: PlaceCategory;
-  photoIndex: number;
   customPhotoUrl: string;
+  hasUploadedPhoto: boolean;
+  uploadedPhotoDataUrl?: string | null;
+  removeUploadedPhoto?: boolean;
   notes: string;
 }
 
@@ -289,9 +339,9 @@ function sanitizeStopFields(input: UpsertStopInput) {
   const safeDay = Math.min(30, Math.max(1, Math.round(input.dayNumber)));
   const safeStart = TIME_PATTERN.test(input.startTime) ? input.startTime : '09:00';
   const safeEnd = TIME_PATTERN.test(input.endTime) ? input.endTime : '10:30';
-  const safeLat = Math.min(90, Math.max(-90, Number(input.lat) || 0));
-  const safeLng = Math.min(180, Math.max(-180, Number(input.lng) || 0));
-  const safePhotoIndex = Math.min(9, Math.max(0, Math.round(input.photoIndex || 0)));
+  const hasCoords = Boolean(input.hasCoords);
+  const safeLat = hasCoords ? Math.min(90, Math.max(-90, Number(input.lat) || 0)) : 0;
+  const safeLng = hasCoords ? Math.min(180, Math.max(-180, Number(input.lng) || 0)) : 0;
 
   return {
     dayNumber: safeDay,
@@ -299,12 +349,12 @@ function sanitizeStopFields(input: UpsertStopInput) {
     endTime: safeEnd,
     placeName: clampString(input.placeName, 160) || 'Unnamed Place',
     formattedAddress: clampString(input.formattedAddress, 300),
-    placeId: clampString(input.placeId, 200),
+    hasCoords,
     lat: safeLat,
     lng: safeLng,
     category: input.category,
-    photoIndex: safePhotoIndex,
     customPhotoUrl: clampString(input.customPhotoUrl, 600),
+    hasUploadedPhoto: Boolean(input.hasUploadedPhoto),
     notes: clampString(input.notes, 600),
   };
 }
@@ -316,7 +366,15 @@ export async function addTripStop(
 ): Promise<string> {
   const stopId = generateSafeId('stp');
   const path = `trips/${tripId}/stops/${stopId}`;
-  const clean = sanitizeStopFields(input);
+  const validUpload =
+    input.uploadedPhotoDataUrl && isValidPhotoDataUrl(input.uploadedPhotoDataUrl)
+      ? input.uploadedPhotoDataUrl
+      : null;
+
+  const clean = sanitizeStopFields({
+    ...input,
+    hasUploadedPhoto: Boolean(validUpload),
+  });
 
   try {
     await setDoc(doc(db, 'trips', tripId, 'stops', stopId), {
@@ -326,6 +384,16 @@ export async function addTripStop(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    if (validUpload) {
+      await setDoc(doc(db, 'trips', tripId, 'photos', stopId), {
+        tripId,
+        stopId,
+        dataUrl: validUpload,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     return stopId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -338,13 +406,47 @@ export async function updateTripStop(
   input: UpsertStopInput
 ): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
-  const clean = sanitizeStopFields(input);
+  const validUpload =
+    input.uploadedPhotoDataUrl && isValidPhotoDataUrl(input.uploadedPhotoDataUrl)
+      ? input.uploadedPhotoDataUrl
+      : null;
+
+  const nextHasUploadedPhoto = input.removeUploadedPhoto
+    ? false
+    : validUpload
+      ? true
+      : Boolean(input.hasUploadedPhoto);
+
+  const clean = sanitizeStopFields({
+    ...input,
+    hasUploadedPhoto: nextHasUploadedPhoto,
+  });
 
   try {
     await updateDoc(doc(db, 'trips', tripId, 'stops', stopId), {
       ...clean,
       updatedAt: serverTimestamp(),
     });
+
+    const photoRef = doc(db, 'trips', tripId, 'photos', stopId);
+    if (validUpload) {
+      const existingPhoto = await getDoc(photoRef);
+      if (existingPhoto.exists()) {
+        await updateDoc(photoRef, {
+          dataUrl: validUpload,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(photoRef, {
+          tripId,
+          stopId,
+          dataUrl: validUpload,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } else if (input.removeUploadedPhoto) {
+      await deleteDoc(photoRef);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -354,6 +456,7 @@ export async function deleteTripStop(tripId: string, stopId: string): Promise<vo
   const path = `trips/${tripId}/stops/${stopId}`;
   try {
     await deleteDoc(doc(db, 'trips', tripId, 'stops', stopId));
+    await deleteDoc(doc(db, 'trips', tripId, 'photos', stopId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -362,6 +465,7 @@ export async function deleteTripStop(tripId: string, stopId: string): Promise<vo
 export async function publishOrSyncShareLink(
   trip: Trip,
   stops: TripStop[],
+  photosByStopId: Record<string, string>,
   isActive: boolean
 ): Promise<string> {
   const shareId = trip.shareId && ID_PATTERN.test(trip.shareId)
@@ -407,29 +511,48 @@ export async function publishOrSyncShareLink(
       const existingStopsSnap = await getDocs(
         query(collection(db, 'sharedTrips', shareId, 'stops'), limit(150))
       );
-      const batch = writeBatch(db);
-      existingStopsSnap.docs.forEach((d) => batch.delete(d.ref));
+      const stopsBatch = writeBatch(db);
+      existingStopsSnap.docs.forEach((d) => stopsBatch.delete(d.ref));
       for (const stop of stops) {
+        const hasUploaded = Boolean(stop.hasUploadedPhoto && photosByStopId[stop.id]);
         const targetRef = doc(db, 'sharedTrips', shareId, 'stops', stop.id);
-        batch.set(targetRef, {
+        stopsBatch.set(targetRef, {
           shareId,
           dayNumber: stop.dayNumber,
           startTime: stop.startTime,
           endTime: stop.endTime,
           placeName: clampString(stop.placeName, 160),
           formattedAddress: clampString(stop.formattedAddress, 300),
-          placeId: clampString(stop.placeId, 200),
-          lat: stop.lat,
-          lng: stop.lng,
+          hasCoords: Boolean(stop.hasCoords),
+          lat: stop.hasCoords ? stop.lat : 0,
+          lng: stop.hasCoords ? stop.lng : 0,
           category: stop.category,
-          photoIndex: stop.photoIndex,
           customPhotoUrl: clampString(stop.customPhotoUrl, 600),
+          hasUploadedPhoto: hasUploaded,
           notes: clampString(stop.notes, 600),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
-      await batch.commit();
+      await stopsBatch.commit();
+
+      const existingPhotosSnap = await getDocs(
+        query(collection(db, 'sharedTrips', shareId, 'photos'), limit(150))
+      );
+      const photosBatch = writeBatch(db);
+      existingPhotosSnap.docs.forEach((d) => photosBatch.delete(d.ref));
+      for (const stop of stops) {
+        const dataUrl = photosByStopId[stop.id];
+        if (stop.hasUploadedPhoto && dataUrl && isValidPhotoDataUrl(dataUrl)) {
+          photosBatch.set(doc(db, 'sharedTrips', shareId, 'photos', stop.id), {
+            shareId,
+            stopId: stop.id,
+            dataUrl,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await photosBatch.commit();
     }
 
     if (trip.shareId !== shareId) {
@@ -445,23 +568,26 @@ export async function publishOrSyncShareLink(
 export async function fetchSharedTripSnapshot(shareId: string): Promise<{
   trip: SharedTrip | null;
   stops: SharedTripStop[];
+  photos: Record<string, string>;
 }> {
   if (!ID_PATTERN.test(shareId)) {
-    return { trip: null, stops: [] };
+    return { trip: null, stops: [], photos: {} };
   }
   const path = `sharedTrips/${shareId}`;
   try {
     const snap = await getDoc(doc(db, 'sharedTrips', shareId));
     if (!snap.exists()) {
-      return { trip: null, stops: [] };
+      return { trip: null, stops: [], photos: {} };
     }
     const tripData = { id: snap.id, ...(snap.data() as Omit<SharedTrip, 'id'>) };
     if (!tripData.isActive) {
-      return { trip: null, stops: [] };
+      return { trip: null, stops: [], photos: {} };
     }
-    const stopsSnap = await getDocs(
-      query(collection(db, 'sharedTrips', shareId, 'stops'), limit(150))
-    );
+    const [stopsSnap, photosSnap] = await Promise.all([
+      getDocs(query(collection(db, 'sharedTrips', shareId, 'stops'), limit(150))),
+      getDocs(query(collection(db, 'sharedTrips', shareId, 'photos'), limit(150))),
+    ]);
+
     const stops: SharedTripStop[] = stopsSnap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<SharedTripStop, 'id'>),
@@ -470,7 +596,16 @@ export async function fetchSharedTripSnapshot(shareId: string): Promise<{
       if (a.dayNumber !== b.dayNumber) return a.dayNumber - b.dayNumber;
       return a.startTime.localeCompare(b.startTime);
     });
-    return { trip: tripData, stops };
+
+    const photos: Record<string, string> = {};
+    photosSnap.docs.forEach((d) => {
+      const data = d.data() as { dataUrl?: string };
+      if (data.dataUrl) {
+        photos[d.id] = data.dataUrl;
+      }
+    });
+
+    return { trip: tripData, stops, photos };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -479,7 +614,8 @@ export async function fetchSharedTripSnapshot(shareId: string): Promise<{
 export async function cloneSharedTripToUser(
   user: User,
   sharedTrip: SharedTrip,
-  stops: SharedTripStop[]
+  stops: SharedTripStop[],
+  photosByStopId: Record<string, string>
 ): Promise<string> {
   const newTripId = await createTrip(user, {
     title: `${sharedTrip.title} (Copy)`,
@@ -492,29 +628,51 @@ export async function cloneSharedTripToUser(
   });
 
   if (stops.length > 0) {
-    const batch = writeBatch(db);
+    const stopBatch = writeBatch(db);
+    const photoBatch = writeBatch(db);
+    let hasPhotosToCopy = false;
+
     for (const stop of stops) {
-      const stopId = generateSafeId('stp');
-      batch.set(doc(db, 'trips', newTripId, 'stops', stopId), {
+      const newStopId = generateSafeId('stp');
+      const photoDataUrl = photosByStopId[stop.id];
+      const hasValidPhoto = Boolean(
+        stop.hasUploadedPhoto && photoDataUrl && isValidPhotoDataUrl(photoDataUrl)
+      );
+
+      stopBatch.set(doc(db, 'trips', newTripId, 'stops', newStopId), {
         tripId: newTripId,
         dayNumber: stop.dayNumber,
         startTime: stop.startTime,
         endTime: stop.endTime,
         placeName: clampString(stop.placeName, 160),
         formattedAddress: clampString(stop.formattedAddress, 300),
-        placeId: clampString(stop.placeId, 200),
-        lat: stop.lat,
-        lng: stop.lng,
+        hasCoords: Boolean(stop.hasCoords),
+        lat: stop.hasCoords ? stop.lat : 0,
+        lng: stop.hasCoords ? stop.lng : 0,
         category: stop.category,
-        photoIndex: stop.photoIndex,
         customPhotoUrl: clampString(stop.customPhotoUrl, 600),
+        hasUploadedPhoto: hasValidPhoto,
         notes: clampString(stop.notes, 600),
         createdByUid: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      if (hasValidPhoto && photoDataUrl) {
+        hasPhotosToCopy = true;
+        photoBatch.set(doc(db, 'trips', newTripId, 'photos', newStopId), {
+          tripId: newTripId,
+          stopId: newStopId,
+          dataUrl: photoDataUrl,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
-    await batch.commit();
+
+    await stopBatch.commit();
+    if (hasPhotosToCopy) {
+      await photoBatch.commit();
+    }
   }
 
   return newTripId;

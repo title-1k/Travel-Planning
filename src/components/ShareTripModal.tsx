@@ -150,7 +150,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h2 id="share-modal-title" className="text-base font-semibold text-slate-900">
-              Share Trip with Google Accounts
+              Share Trip
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 truncate max-w-sm">
               {trip.title}
@@ -170,10 +170,10 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
           {/* Invite by Google Email */}
           <div>
             <h3 className="text-xs font-semibold text-slate-800 mb-2">
-              Invite by Google Account Email
+              Open on another Google account
             </h3>
             <p className="text-xs text-slate-500 mb-3">
-              Invited accounts see this trip automatically in their Shared With Me list when signed in.
+              Add your other Gmail or a friend&apos;s email and it will show up under Shared With Me.
             </p>
             <form onSubmit={(e) => void handleAddCollaborator(e)} className="flex flex-col sm:flex-row gap-2">
               <input
@@ -198,7 +198,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>Invite</span>
+                <span>Add</span>
               </button>
             </form>
 
@@ -214,7 +214,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
 
               {trip.sharedEmails.length === 0 ? (
                 <div className="px-3.5 py-3 text-xs text-slate-500">
-                  No collaborators added yet.
+                  Only on this account right now.
                 </div>
               ) : (
                 trip.sharedEmails.map((email) => {
@@ -262,14 +262,14 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
             <div className="flex items-center justify-between gap-2 mb-2">
               <h3 className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                 <Link2 className="w-3.5 h-3.5 text-slate-500" />
-                <span>Shareable Link for Any Google Account</span>
+                <span>Share Link</span>
               </h3>
               <span className="text-[11px] text-slate-500 font-mono tabular-nums">
                 {stops.length} {stops.length === 1 ? 'stop' : 'stops'}
               </span>
             </div>
             <p className="text-xs text-slate-500 mb-3 leading-relaxed">
-              Publish a read-only link snapshot so any signed-in user with the URL can view the timetable, photos, and map, or clone a copy to their account.
+              Send a snapshot link so another signed-in account can check the itinerary or save a copy for themselves.
             </p>
 
             {trip.shareId ? (

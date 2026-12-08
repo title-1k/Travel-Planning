@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   Calendar,
   CopyPlus,
@@ -16,10 +15,10 @@ import {
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
+import { PersonalMapPanel, type MapStopItem } from './components/PersonalMapPanel';
 import { ShareTripModal } from './components/ShareTripModal';
 import { StopModal } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
-import { TripMapPanel, type MapStopItem } from './components/TripMapPanel';
 import { TripModal } from './components/TripModal';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
@@ -32,6 +31,7 @@ import {
   publishOrSyncShareLink,
   subscribeOwnedTrips,
   subscribeSharedTrips,
+  subscribeTripPhotos,
   subscribeTripStops,
   syncUserProfile,
   updateTripCollaborators,
@@ -48,8 +48,6 @@ import {
   type TripStop,
 } from './types/trip';
 
-const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
-
 function formatDateRange(start: string, end: string): string {
   const s = new Date(`${start}T00:00:00`);
   const e = new Date(`${end}T00:00:00`);
@@ -65,8 +63,9 @@ function WorkspaceApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [suspendTripListeners, setSuspendTripListeners] = useState(false);
+  const [deletingTripId, setDeletingTripId] = useState<string | null>(null);
+  const lastUidRef = useRef<string | null>(null);
 
   const [ownedTrips, setOwnedTrips] = useState<Trip[]>([]);
   const [sharedTrips, setSharedTrips] = useState<Trip[]>([]);
@@ -75,6 +74,7 @@ function WorkspaceApp() {
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 
   const [stops, setStops] = useState<TripStop[]>([]);
+  const [photosByStopId, setPhotosByStopId] = useState<Record<string, string>>({});
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [timetableViewMode, setTimetableViewMode] = useState<'cards' | 'matrix'>('cards');
@@ -88,6 +88,7 @@ function WorkspaceApp() {
   const [sharedSnapshot, setSharedSnapshot] = useState<{
     trip: SharedTrip;
     stops: SharedTripStop[];
+    photos: Record<string, string>;
   } | null>(null);
   const [shareLoadError, setShareLoadError] = useState<string | null>(null);
   const [isCloningShare, setIsCloningShare] = useState(false);
@@ -100,27 +101,50 @@ function WorkspaceApp() {
   const [editingStop, setEditingStop] = useState<TripStop | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Listen for Google Maps Demo Key quota exceeded events
   useEffect(() => {
-    const handler = () => setQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', handler);
-    return () => window.removeEventListener('gmp-quota-exceeded', handler);
-  }, []);
+    if (!accountMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [accountMenuOpen]);
 
   // Auth listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      const nextUid = currentUser?.uid ?? null;
+      if (lastUidRef.current !== nextUid) {
+        lastUidRef.current = nextUid;
+        setOwnedTrips([]);
+        setSharedTrips([]);
+        setStops([]);
+        setPhotosByStopId({});
+        setSelectedTripId(null);
+        setSharedSnapshot(null);
+        setTripsLoaded(false);
+        setTripModalOpen(false);
+        setStopModalOpen(false);
+        setShareModalOpen(false);
+        setEditingTrip(null);
+        setEditingStop(null);
+      }
       setUser(currentUser);
       setAuthReady(true);
       if (currentUser) {
         void syncUserProfile(currentUser);
-      } else {
-        setOwnedTrips([]);
-        setSharedTrips([]);
-        setStops([]);
-        setSelectedTripId(null);
-        setTripsLoaded(false);
       }
     });
     return unsubscribe;
@@ -131,7 +155,7 @@ function WorkspaceApp() {
   const userEmail = user?.email ? normalizeEmail(user.email) : null;
 
   useEffect(() => {
-    if (!authReady || !userUid || !userEmail) return;
+    if (!authReady || !userUid || !userEmail || suspendTripListeners) return;
 
     let ownedReady = false;
     let sharedReady = false;
@@ -166,11 +190,11 @@ function WorkspaceApp() {
       unsubOwned();
       unsubShared();
     };
-  }, [authReady, userUid, userEmail]);
+  }, [authReady, userUid, userEmail, suspendTripListeners]);
 
   // Load ?share= snapshot when signed in
   useEffect(() => {
-    if (!authReady || !userUid || !incomingShareId) {
+    if (!authReady || !userUid || !incomingShareId || suspendTripListeners) {
       setSharedSnapshot(null);
       return;
     }
@@ -181,10 +205,10 @@ function WorkspaceApp() {
       .then((res) => {
         if (cancelled) return;
         if (!res.trip) {
-          setShareLoadError('This shared trip link is inactive or no longer exists.');
+          setShareLoadError('This shared trip link is turned off or no longer exists.');
           setSharedSnapshot(null);
         } else {
-          setSharedSnapshot({ trip: res.trip, stops: res.stops });
+          setSharedSnapshot({ trip: res.trip, stops: res.stops, photos: res.photos });
         }
       })
       .catch((err: unknown) => {
@@ -197,55 +221,93 @@ function WorkspaceApp() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, userUid, incomingShareId]);
+  }, [authReady, userUid, incomingShareId, suspendTripListeners]);
+
+  const visibleOwnedTrips = useMemo(
+    () => ownedTrips.filter((t) => t.id !== deletingTripId),
+    [ownedTrips, deletingTripId]
+  );
+
+  const visibleSharedTrips = useMemo(
+    () => sharedTrips.filter((t) => t.id !== deletingTripId),
+    [sharedTrips, deletingTripId]
+  );
 
   const allUserTrips = useMemo(() => {
-    return activeCollectionTab === 'mine' ? ownedTrips : sharedTrips;
-  }, [activeCollectionTab, ownedTrips, sharedTrips]);
+    return activeCollectionTab === 'mine' ? visibleOwnedTrips : visibleSharedTrips;
+  }, [activeCollectionTab, visibleOwnedTrips, visibleSharedTrips]);
 
   // Auto-select a trip when trips load
   useEffect(() => {
     if (incomingShareId) return;
     if (selectedTripId) {
       const existsInAll =
-        ownedTrips.some((t) => t.id === selectedTripId) ||
-        sharedTrips.some((t) => t.id === selectedTripId);
+        visibleOwnedTrips.some((t) => t.id === selectedTripId) ||
+        visibleSharedTrips.some((t) => t.id === selectedTripId);
       if (existsInAll) return;
     }
     if (allUserTrips.length > 0) {
       setSelectedTripId(allUserTrips[0].id);
-    } else if (ownedTrips.length > 0) {
-      setSelectedTripId(ownedTrips[0].id);
-    } else if (sharedTrips.length > 0) {
-      setSelectedTripId(sharedTrips[0].id);
+    } else if (visibleOwnedTrips.length > 0) {
+      setSelectedTripId(visibleOwnedTrips[0].id);
+    } else if (visibleSharedTrips.length > 0) {
+      setSelectedTripId(visibleSharedTrips[0].id);
     } else {
       setSelectedTripId(null);
     }
-  }, [incomingShareId, selectedTripId, allUserTrips, ownedTrips, sharedTrips]);
+  }, [incomingShareId, selectedTripId, allUserTrips, visibleOwnedTrips, visibleSharedTrips]);
 
   const activeTrip: Trip | null = useMemo(() => {
     if (!selectedTripId) return null;
     return (
-      ownedTrips.find((t) => t.id === selectedTripId) ??
-      sharedTrips.find((t) => t.id === selectedTripId) ??
+      visibleOwnedTrips.find((t) => t.id === selectedTripId) ??
+      visibleSharedTrips.find((t) => t.id === selectedTripId) ??
       null
     );
-  }, [selectedTripId, ownedTrips, sharedTrips]);
+  }, [selectedTripId, visibleOwnedTrips, visibleSharedTrips]);
 
-  // Subscribe to stops for activeTrip
+  const canAccessActiveTrip = Boolean(
+    activeTrip &&
+      userUid &&
+      activeTrip.id !== deletingTripId &&
+      (activeTrip.ownerUid === userUid ||
+        (userEmail && activeTrip.sharedEmails.includes(userEmail)))
+  );
+
+  // Subscribe to stops & uploaded photos for activeTrip
   const activeTripId = activeTrip?.id ?? null;
   useEffect(() => {
-    if (!authReady || !userUid || !activeTripId || incomingShareId) {
+    if (
+      !authReady ||
+      !userUid ||
+      !activeTripId ||
+      !canAccessActiveTrip ||
+      incomingShareId ||
+      suspendTripListeners
+    ) {
       setStops([]);
+      setPhotosByStopId({});
       return;
     }
-    const unsub = subscribeTripStops(
+    const unsubStops = subscribeTripStops(
       activeTripId,
       (nextStops) => setStops(nextStops),
-      (err) => console.error(err)
+      () => {
+        setStops([]);
+      }
     );
-    return unsub;
-  }, [authReady, userUid, activeTripId, incomingShareId]);
+    const unsubPhotos = subscribeTripPhotos(
+      activeTripId,
+      (nextPhotos) => setPhotosByStopId(nextPhotos),
+      () => {
+        setPhotosByStopId({});
+      }
+    );
+    return () => {
+      unsubStops();
+      unsubPhotos();
+    };
+  }, [authReady, userUid, activeTripId, canAccessActiveTrip, incomingShareId, suspendTripListeners]);
 
   // Reset day & stop selection when switching trips
   useEffect(() => {
@@ -257,6 +319,11 @@ function WorkspaceApp() {
   const handleSignIn = async () => {
     setAuthBusy(true);
     setAuthError(null);
+    const switching = Boolean(auth.currentUser);
+    if (switching) {
+      setSuspendTripListeners(true);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
     try {
       await signInWithGoogle();
     } catch (err: unknown) {
@@ -264,15 +331,25 @@ function WorkspaceApp() {
         err instanceof Error ? err.message : 'Google Sign-In did not complete.'
       );
     } finally {
+      setSuspendTripListeners(false);
       setAuthBusy(false);
     }
   };
 
   const handleSignOut = async () => {
     setAuthBusy(true);
+    setSuspendTripListeners(true);
+    setOwnedTrips([]);
+    setSharedTrips([]);
+    setStops([]);
+    setPhotosByStopId({});
+    setSelectedTripId(null);
+    setSharedSnapshot(null);
+    await new Promise((resolve) => setTimeout(resolve, 60));
     try {
       await signOutAccount();
     } finally {
+      setSuspendTripListeners(false);
       setAuthBusy(false);
     }
   };
@@ -290,9 +367,19 @@ function WorkspaceApp() {
 
   const handleDeleteTrip = async () => {
     if (!activeTrip) return;
-    await deleteTrip(activeTrip.id, stops, activeTrip.shareId);
+    const targetTrip = activeTrip;
+    const targetStops = stops;
+    setDeletingTripId(targetTrip.id);
     setConfirmDeleteTrip(false);
     setSelectedTripId(null);
+    setStops([]);
+    setPhotosByStopId({});
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    try {
+      await deleteTrip(targetTrip.id, targetStops, targetTrip.shareId);
+    } finally {
+      setDeletingTripId(null);
+    }
   };
 
   const handleSaveStop = async (input: UpsertStopInput) => {
@@ -321,7 +408,8 @@ function WorkspaceApp() {
       const newTripId = await cloneSharedTripToUser(
         user,
         sharedSnapshot.trip,
-        sharedSnapshot.stops
+        sharedSnapshot.stops,
+        sharedSnapshot.photos
       );
       window.history.replaceState({}, '', window.location.pathname);
       setIncomingShareId(null);
@@ -348,7 +436,7 @@ function WorkspaceApp() {
       (isOwner || activeTrip.editorEmails.includes(userEmail))
   );
 
-  // Map stops source (either live activeTrip stops or shared link snapshot stops)
+  // Map stops & photos source
   const displayedStops: MapStopItem[] = useMemo(() => {
     const source = incomingShareId && sharedSnapshot ? sharedSnapshot.stops : stops;
     if (selectedDay === 'all') return source;
@@ -359,32 +447,18 @@ function WorkspaceApp() {
     return incomingShareId && sharedSnapshot ? sharedSnapshot.stops : stops;
   }, [incomingShareId, sharedSnapshot, stops]);
 
+  const activePhotosMap: Record<string, string> = useMemo(() => {
+    return incomingShareId && sharedSnapshot ? sharedSnapshot.photos : photosByStopId;
+  }, [incomingShareId, sharedSnapshot, photosByStopId]);
+
   const activeDayLabel =
     selectedDay === 'all' ? 'All Days' : `Day ${selectedDay}`;
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-slate-900 flex flex-col">
-      {/* Mandatory Demo Key Quota Banner */}
-      {quotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
-
       {/* Strict 3-Zone Top Bar */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-12 sm:h-15 flex items-center justify-between gap-3 sm:gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <a
             href={window.location.pathname}
@@ -392,12 +466,12 @@ function WorkspaceApp() {
               e.preventDefault();
               exitSharedLinkView();
             }}
-            className="text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            Meridian
+            TripPlanner by Title.1k
           </a>
 
-          {/* Zone 2: 4 Concise Nav Links */}
+          {/* Zone 2: Concise Nav Links */}
           {user ? (
             <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
               <button
@@ -412,7 +486,7 @@ function WorkspaceApp() {
                     : 'border-transparent'
                 }`}
               >
-                My Trips ({ownedTrips.length})
+                My Trips ({visibleOwnedTrips.length})
               </button>
               <button
                 type="button"
@@ -426,7 +500,7 @@ function WorkspaceApp() {
                     : 'border-transparent'
                 }`}
               >
-                Shared With Me ({sharedTrips.length})
+                Shared With Me ({visibleSharedTrips.length})
               </button>
               <button
                 type="button"
@@ -440,7 +514,7 @@ function WorkspaceApp() {
                 onClick={() => setMobileFocusPane('map')}
                 className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent"
               >
-                Place Map
+                Trip Map
               </button>
             </nav>
           ) : (
@@ -461,31 +535,93 @@ function WorkspaceApp() {
                 href="#sharing-feature"
                 className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
               >
-                Google Sharing
+                Account Sync
               </a>
               <a
                 href="#presets-gallery"
                 className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
               >
-                Destinations
+                Gallery
               </a>
             </nav>
           )}
 
-          {/* Zone 3: 1 Primary Action */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Primary Action + Compact Account Logo */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {user ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingTrip(null);
-                  setTripModalOpen(true);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New Trip</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTrip(null);
+                    setTripModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">New Trip</span>
+                  <span className="sm:hidden">Trip</span>
+                </button>
+
+                <div ref={accountMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setAccountMenuOpen((prev) => !prev)}
+                    aria-label="Account menu"
+                    aria-expanded={accountMenuOpen}
+                    title={user.displayName || user.email || 'Account'}
+                    className="w-8 h-8 rounded-full border border-slate-200 hover:border-blue-600 transition-colors overflow-hidden flex items-center justify-center bg-blue-700 text-white text-xs font-semibold shrink-0"
+                  >
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'Account'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span>{(user.displayName || user.email || 'T')[0].toUpperCase()}</span>
+                    )}
+                  </button>
+
+                  {accountMenuOpen && (
+                    <div className="absolute right-0 mt-2 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-2 z-50">
+                      <div className="px-3.5 py-2 border-b border-slate-100">
+                        <div className="text-xs font-semibold text-slate-900 truncate">
+                          {user.displayName || 'Google User'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {user.email}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={authBusy}
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          void handleSignIn();
+                        }}
+                        className="w-full text-left px-3.5 py-2 text-xs font-medium text-blue-700 hover:bg-slate-50 flex items-center gap-2"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Switch Account</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={authBusy}
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          void handleSignOut();
+                        }}
+                        className="w-full text-left px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 flex items-center gap-2"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
             ) : (
               <GoogleSignInButton
                 onClick={() => void handleSignIn()}
@@ -500,27 +636,27 @@ function WorkspaceApp() {
       {/* Main Content */}
       {!authReady ? (
         <main className="flex-1 flex items-center justify-center p-8">
-          <div className="text-sm text-slate-500">Loading workspace…</div>
+          <div className="text-sm text-slate-500">Opening your trip board…</div>
         </main>
       ) : !user ? (
-        /* Signed-Out Editorial Landing Page */
+        /* Signed-Out Casual Personal Landing Page */
         <main className="flex-1">
           <section className="max-w-[1440px] mx-auto px-4 sm:px-6 py-12 lg:py-16">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-center">
                 <div className="text-xs font-medium text-blue-700 mb-3">
-                  Google-Synced Trip Workspace
+                  Personal Trip &amp; Timetable Board
                 </div>
                 <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-[1.12] text-balance">
-                  Plan every stop with real photos, map pins, and a clear timetable.
+                  Keep your places, photos, and trip timetable in one relaxed spot.
                 </h1>
                 <p className="mt-5 text-base text-slate-600 leading-relaxed max-w-xl">
-                  Search destinations on Google Maps, attach place photography and exact coordinates to each time slot, save everything to your Google account, and collaborate across accounts.
+                  Save spots with your own photos, optional map pins, and a simple day-by-day schedule. Everything stays synced to your Google account so you can open it anywhere or share it with friends.
                 </p>
 
                 {incomingShareId && (
                   <div className="mt-5 p-4 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
-                    Sign in with your Google account below to view and save the shared trip link.
+                    Sign in with Google below to open this shared trip and save a copy if you want.
                   </div>
                 )}
 
@@ -534,10 +670,10 @@ function WorkspaceApp() {
                   <GoogleSignInButton
                     onClick={() => void handleSignIn()}
                     disabled={authBusy}
-                    label={authBusy ? 'Connecting…' : 'Sign in with Google'}
+                    label={authBusy ? 'Signing in…' : 'Sign in with Google'}
                   />
                   <span className="text-xs text-slate-500">
-                    Open your saved trips on any device or share with collaborators.
+                    Switch between your own Google accounts anytime.
                   </span>
                 </div>
               </div>
@@ -576,42 +712,42 @@ function WorkspaceApp() {
               </div>
             </div>
 
-            {/* 3 Core Workflow Pillars */}
+            {/* 3 Casual Highlights */}
             <div
               id="places-feature"
               className="mt-14 pt-10 border-t border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-8"
             >
               <div id="timetable-feature">
                 <div className="font-mono text-xs font-semibold text-blue-700 mb-2">
-                  01. Timetable &amp; Schedule
+                  01. Easy Timetable
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Day-by-day chronological planning
+                  Day-by-day plans without clutter
                 </h2>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Organize multi-day itineraries with exact start/end times, duration calculations, category tags, and a compact full-trip timetable grid.
+                  Jot down times, spots, and little reminders for each day, and flip between visual cards or a compact timetable view.
                 </p>
               </div>
               <div>
                 <div className="font-mono text-xs font-semibold text-blue-700 mb-2">
-                  02. Place Photos &amp; Coordinates
+                  02. Your Photos &amp; Optional Pins
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Live Google Maps pins &amp; galleries
+                  Upload a snap &amp; pin on OpenStreetMap
                 </h2>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Autocomplete any landmark or restaurant to pull real place photos, street addresses, map markers, and driving routes between stops.
+                  Add your own pictures or image links to any place. Drop a pin on the map only when you want one—no mandatory coordinates.
                 </p>
               </div>
               <div id="sharing-feature">
                 <div className="font-mono text-xs font-semibold text-blue-700 mb-2">
-                  03. Google Account Sync &amp; Sharing
+                  03. Google Account Sync
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Open and co-edit across accounts
+                  Open on another account or share
                 </h2>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Trips save directly to your Google account. Invite other Google emails as Editors or Viewers, or generate a shareable link to clone into another account.
+                  Your trips stay saved to your Google account. Add another Gmail to co-edit, or send a link to copy into another account.
                 </p>
               </div>
             </div>
@@ -619,69 +755,23 @@ function WorkspaceApp() {
         </main>
       ) : (
         /* Signed-In Workspace */
-        <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
-          {/* Left Sidebar (Account & Trip Switcher) */}
-          <aside className="w-full lg:w-[270px] shrink-0 space-y-5">
-            {/* Google Account Box */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center gap-3">
-                {user.photoURL ? (
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Account avatar'}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-full border border-slate-200 shrink-0 object-cover"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-blue-700 text-white flex items-center justify-center text-sm font-semibold shrink-0">
-                    {(user.displayName || user.email || 'T')[0].toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-slate-900 truncate">
-                    {user.displayName || 'Google User'}
-                  </div>
-                  <div className="text-xs text-slate-500 truncate">{user.email}</div>
-                </div>
-              </div>
-
-              <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  disabled={authBusy}
-                  className="inline-flex items-center gap-1.5 text-blue-700 hover:text-blue-800 font-medium whitespace-nowrap"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Switch Account</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  disabled={authBusy}
-                  className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-900 font-medium whitespace-nowrap"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Mobile Collection Switcher */}
-            <div className="flex md:hidden items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+        <div className="flex-1 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 py-2.5 sm:py-6 flex flex-col lg:flex-row gap-2.5 sm:gap-6">
+          {/* Compact Single-Line Trip Bar for iPhone / Mobile */}
+          <div className="flex lg:hidden items-center gap-1.5">
+            <div className="flex items-center p-0.5 bg-slate-200/80 rounded-lg shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   exitSharedLinkView();
                   setActiveCollectionTab('mine');
                 }}
-                className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   !incomingShareId && activeCollectionTab === 'mine'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600'
                 }`}
               >
-                My Trips ({ownedTrips.length})
+                My ({visibleOwnedTrips.length})
               </button>
               <button
                 type="button"
@@ -689,21 +779,48 @@ function WorkspaceApp() {
                   exitSharedLinkView();
                   setActiveCollectionTab('shared');
                 }}
-                className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   !incomingShareId && activeCollectionTab === 'shared'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600'
                 }`}
               >
-                Shared ({sharedTrips.length})
+                Shared ({visibleSharedTrips.length})
               </button>
             </div>
 
+            <select
+              aria-label="Select trip"
+              value={!incomingShareId && selectedTripId ? selectedTripId : ''}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                exitSharedLinkView();
+                setSelectedTripId(e.target.value);
+              }}
+              disabled={allUserTrips.length === 0}
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg text-slate-900 truncate focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              {allUserTrips.length === 0 ? (
+                <option value="">
+                  {activeCollectionTab === 'mine' ? 'No trips yet' : 'No shared trips'}
+                </option>
+              ) : (
+                allUserTrips.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title} · {t.destination}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          {/* Left Sidebar (Desktop Trip Switcher) */}
+          <aside className="hidden lg:block w-[270px] shrink-0 space-y-5">
             {/* Trips List */}
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-800">
-                  {activeCollectionTab === 'mine' ? 'Saved Trips' : 'Shared With Me'}
+                  {activeCollectionTab === 'mine' ? 'My Trips' : 'Shared With Me'}
                 </h2>
                 <span className="font-mono text-[11px] text-slate-500 tabular-nums">
                   {allUserTrips.length}
@@ -719,8 +836,8 @@ function WorkspaceApp() {
                 <div className="p-5 text-center">
                   <p className="text-xs text-slate-500 leading-relaxed">
                     {activeCollectionTab === 'mine'
-                      ? 'Create a trip to save timetables and places to your Google account.'
-                      : 'Trips shared with your Google email address will appear here.'}
+                      ? 'Start a trip to save your places and timetable to your Google account.'
+                      : 'Trips shared with your Gmail will show up right here.'}
                   </p>
                   {activeCollectionTab === 'mine' && (
                     <button
@@ -737,7 +854,7 @@ function WorkspaceApp() {
                   )}
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
                   {allUserTrips.map((trip) => {
                     const isSelected = !incomingShareId && selectedTripId === trip.id;
                     const roleText =
@@ -794,7 +911,7 @@ function WorkspaceApp() {
           </aside>
 
           {/* Main Workspace Area */}
-          <main className="flex-1 min-w-0 space-y-5">
+          <main className="flex-1 min-w-0 space-y-2.5 sm:space-y-5">
             {incomingShareId ? (
               /* Shared Link Viewer */
               shareLoadError ? (
@@ -822,44 +939,44 @@ function WorkspaceApp() {
                     <img
                       src={COVER_IMAGES[sharedSnapshot.trip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
                       alt={sharedSnapshot.trip.destination}
-                      className="w-full h-44 sm:h-52 object-cover opacity-65"
+                      className="w-full h-24 sm:h-48 object-cover opacity-65"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-5 sm:p-6 flex flex-col justify-end">
-                      <div className="flex flex-wrap items-end justify-between gap-4">
-                        <div>
-                          <div className="text-xs text-slate-200 flex items-center gap-2">
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-3 sm:p-6 flex flex-col justify-end">
+                      <div className="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
+                        <div className="min-w-0">
+                          <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 truncate">
                             <span>Shared by {sharedSnapshot.trip.ownerDisplayName}</span>
                             <span aria-hidden="true">·</span>
                             <span>{sharedSnapshot.trip.destination}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">
+                            <span aria-hidden="true" className="hidden sm:inline">·</span>
+                            <span className="font-mono tabular-nums hidden sm:inline">
                               {formatDateRange(
                                 sharedSnapshot.trip.startDate,
                                 sharedSnapshot.trip.endDate
                               )}
                             </span>
                           </div>
-                          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight">
+                          <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight truncate">
                             {sharedSnapshot.trip.title}
                           </h1>
                         </div>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                           <button
                             type="button"
                             onClick={exitSharedLinkView}
-                            className="px-3.5 py-2 text-xs font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-lg transition-colors whitespace-nowrap"
+                            className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-lg transition-colors whitespace-nowrap"
                           >
-                            Close Preview
+                            Close
                           </button>
                           <button
                             type="button"
                             disabled={isCloningShare}
                             onClick={() => void handleCloneSharedTrip()}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
                           >
-                            <CopyPlus className="w-4 h-4" />
+                            <CopyPlus className="w-3.5 h-3.5" />
                             <span>
-                              {isCloningShare ? 'Saving Copy…' : 'Save Copy to My Account'}
+                              {isCloningShare ? 'Saving…' : 'Save Copy'}
                             </span>
                           </button>
                         </div>
@@ -868,11 +985,11 @@ function WorkspaceApp() {
                   </div>
 
                   {/* Mobile Pane Switcher */}
-                  <div className="flex xl:hidden items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+                  <div className="flex xl:hidden items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
                     <button
                       type="button"
                       onClick={() => setMobileFocusPane('timetable')}
-                      className={`flex-1 py-2 text-xs font-medium rounded-md ${
+                      className={`flex-1 py-1.5 text-xs font-medium rounded-md ${
                         mobileFocusPane === 'timetable'
                           ? 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600'
@@ -883,13 +1000,13 @@ function WorkspaceApp() {
                     <button
                       type="button"
                       onClick={() => setMobileFocusPane('map')}
-                      className={`flex-1 py-2 text-xs font-medium rounded-md ${
+                      className={`flex-1 py-1.5 text-xs font-medium rounded-md ${
                         mobileFocusPane === 'map'
                           ? 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600'
                       }`}
                     >
-                      Place Map
+                      Trip Map
                     </button>
                   </div>
 
@@ -901,6 +1018,7 @@ function WorkspaceApp() {
                     >
                       <TimetableView
                         stops={allSourceStops}
+                        photosByStopId={activePhotosMap}
                         dayCount={sharedSnapshot.trip.dayCount}
                         startDate={sharedSnapshot.trip.startDate}
                         selectedDay={selectedDay}
@@ -919,8 +1037,9 @@ function WorkspaceApp() {
                       }`}
                     >
                       <div className="xl:sticky xl:top-22 xl:h-[calc(100vh-7rem)]">
-                        <TripMapPanel
+                        <PersonalMapPanel
                           stops={displayedStops}
+                          photosByStopId={activePhotosMap}
                           selectedStopId={selectedStopId}
                           onSelectStop={setSelectedStopId}
                           activeDayLabel={activeDayLabel}
@@ -940,13 +1059,13 @@ function WorkspaceApp() {
                     </div>
                     <h2 className="text-xl font-bold text-slate-900">
                       {activeCollectionTab === 'mine'
-                        ? 'Create your first trip'
+                        ? 'Plan your first trip'
                         : 'No shared trips yet'}
                     </h2>
                     <p className="mt-2 text-sm text-slate-600 leading-relaxed max-w-md">
                       {activeCollectionTab === 'mine'
-                        ? 'Build a day-by-day timetable with real Google Maps locations and place photography, automatically saved to your Google account.'
-                        : 'When another Google account shares a trip with your email address, it appears right here.'}
+                        ? 'Build a casual day-by-day timetable with your own photos and optional map pins, saved right to your Google account.'
+                        : 'Whenever another Google account shares a trip with your email, it shows up here.'}
                     </p>
                     <div className="mt-6">
                       <button
@@ -958,7 +1077,7 @@ function WorkspaceApp() {
                         className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
                       >
                         <Plus className="w-4 h-4" />
-                        <span>Create New Trip</span>
+                        <span>New Trip</span>
                       </button>
                     </div>
                   </div>
@@ -974,62 +1093,62 @@ function WorkspaceApp() {
             ) : (
               /* Active Trip Workspace */
               <>
-                {/* Trip Cover Banner */}
+                {/* Trip Cover Banner (compact on iPhone so timetable fits in single screen) */}
                 <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-900 text-white">
                   <img
                     src={COVER_IMAGES[activeTrip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
                     alt={activeTrip.destination}
-                    className="w-full h-44 sm:h-52 object-cover opacity-65"
+                    className="w-full h-24 sm:h-48 object-cover opacity-65"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-5 sm:p-6 flex flex-col justify-end">
-                    <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-3 sm:p-6 flex flex-col justify-end">
+                    <div className="flex items-end justify-between gap-2 sm:gap-4">
                       <div className="min-w-0">
-                        <div className="text-xs text-slate-200 flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5" />
-                            <span>{activeTrip.destination}</span>
+                        <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 sm:gap-2 truncate">
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span className="truncate">{activeTrip.destination}</span>
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                          <span className="hidden sm:inline-flex items-center gap-1 font-mono tabular-nums">
                             <Calendar className="w-3.5 h-3.5" />
                             <span>
                               {formatDateRange(activeTrip.startDate, activeTrip.endDate)}
                             </span>
                           </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">
-                            {activeTrip.dayCount} {activeTrip.dayCount === 1 ? 'day' : 'days'}
+                          <span aria-hidden="true" className="hidden sm:inline">·</span>
+                          <span className="font-mono tabular-nums shrink-0">
+                            {activeTrip.dayCount}d
                           </span>
                           {!isOwner && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span>
-                                Shared by {activeTrip.ownerName} ({isEditor ? 'Editor' : 'Viewer'})
+                              <span className="truncate">
+                                {activeTrip.ownerName}
                               </span>
                             </>
                           )}
                         </div>
-                        <h1 className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight truncate">
+                        <h1 className="mt-0.5 sm:mt-1.5 text-lg sm:text-3xl font-bold tracking-tight truncate">
                           {activeTrip.title}
                         </h1>
                         {activeTrip.notes && (
-                          <p className="mt-1 text-xs text-slate-200/90 line-clamp-1 max-w-2xl">
+                          <p className="mt-1 text-xs text-slate-200/90 line-clamp-1 max-w-2xl hidden sm:block">
                             {activeTrip.notes}
                           </p>
                         )}
                       </div>
 
                       {/* Trip Actions */}
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         {isOwner && (
                           <>
                             <button
                               type="button"
                               onClick={() => setShareModalOpen(true)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap"
                             >
                               <Share2 className="w-3.5 h-3.5" />
-                              <span>
+                              <span className="hidden sm:inline">
                                 Share
                                 {activeTrip.sharedEmails.length > 0
                                   ? ` (${activeTrip.sharedEmails.length})`
@@ -1042,33 +1161,34 @@ function WorkspaceApp() {
                                 setEditingTrip(activeTrip);
                                 setTripModalOpen(true);
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-lg transition-colors whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-lg transition-colors whitespace-nowrap"
+                              aria-label="Edit trip"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
-                              <span>Edit</span>
+                              <span className="hidden sm:inline">Edit</span>
                             </button>
                             {!confirmDeleteTrip ? (
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteTrip(true)}
-                                className="p-2 text-white/80 hover:text-white bg-white/15 hover:bg-red-600/80 backdrop-blur-xs rounded-lg transition-colors"
+                                className="p-1.5 sm:p-2 text-white/80 hover:text-white bg-white/15 hover:bg-red-600/80 backdrop-blur-xs rounded-lg transition-colors"
                                 aria-label="Delete trip"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             ) : (
-                              <div className="flex items-center gap-1.5 bg-red-950/90 px-2.5 py-1.5 rounded-lg border border-red-500/40">
+                              <div className="flex items-center gap-1.5 bg-red-950/90 px-2 py-1 rounded-lg border border-red-500/40">
                                 <button
                                   type="button"
                                   onClick={() => void handleDeleteTrip()}
-                                  className="text-xs font-semibold text-red-200 hover:text-white whitespace-nowrap"
+                                  className="text-[11px] sm:text-xs font-semibold text-red-200 hover:text-white whitespace-nowrap"
                                 >
-                                  Confirm Delete
+                                  Delete
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteTrip(false)}
-                                  className="text-xs text-slate-300 hover:text-white ml-1"
+                                  className="text-[11px] sm:text-xs text-slate-300 hover:text-white"
                                 >
                                   Cancel
                                 </button>
@@ -1077,9 +1197,9 @@ function WorkspaceApp() {
                           </>
                         )}
                         {!isOwner && (
-                          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-white/90 bg-white/15 backdrop-blur-xs rounded-lg">
-                            <Users className="w-3.5 h-3.5" />
-                            <span>{isEditor ? 'Collaborator (Can Edit)' : 'View Only'}</span>
+                          <div className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] sm:text-xs text-white/90 bg-white/15 backdrop-blur-xs rounded-lg whitespace-nowrap">
+                            <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                            <span>{isEditor ? 'Can Edit' : 'View Only'}</span>
                           </div>
                         )}
                       </div>
@@ -1088,11 +1208,11 @@ function WorkspaceApp() {
                 </div>
 
                 {/* Mobile Split Switcher */}
-                <div className="flex xl:hidden items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+                <div className="flex xl:hidden items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
                   <button
                     type="button"
                     onClick={() => setMobileFocusPane('timetable')}
-                    className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
                       mobileFocusPane === 'timetable'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600'
@@ -1103,17 +1223,17 @@ function WorkspaceApp() {
                   <button
                     type="button"
                     onClick={() => setMobileFocusPane('map')}
-                    className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
                       mobileFocusPane === 'map'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600'
                     }`}
                   >
-                    Place Map
+                    Trip Map
                   </button>
                 </div>
 
-                {/* Split Workspace: Timetable + Place Map */}
+                {/* Split Workspace: Timetable + Trip Map */}
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
                   <div
                     className={`xl:col-span-7 ${
@@ -1122,6 +1242,7 @@ function WorkspaceApp() {
                   >
                     <TimetableView
                       stops={allSourceStops}
+                      photosByStopId={activePhotosMap}
                       dayCount={activeTrip.dayCount}
                       startDate={activeTrip.startDate}
                       selectedDay={selectedDay}
@@ -1152,8 +1273,9 @@ function WorkspaceApp() {
                     }`}
                   >
                     <div className="xl:sticky xl:top-22 xl:h-[calc(100vh-7rem)]">
-                      <TripMapPanel
+                      <PersonalMapPanel
                         stops={displayedStops}
+                        photosByStopId={activePhotosMap}
                         selectedStopId={selectedStopId}
                         onSelectStop={setSelectedStopId}
                         activeDayLabel={activeDayLabel}
@@ -1185,6 +1307,7 @@ function WorkspaceApp() {
             dayCount={activeTrip.dayCount}
             defaultDay={stopModalDefaultDay}
             initialStop={editingStop}
+            initialUploadedPhoto={editingStop ? photosByStopId[editingStop.id] : ''}
             onClose={() => {
               setStopModalOpen(false);
               setEditingStop(null);
@@ -1206,7 +1329,7 @@ function WorkspaceApp() {
               );
             }}
             onPublishShareLink={async (isActive) => {
-              return publishOrSyncShareLink(activeTrip, stops, isActive);
+              return publishOrSyncShareLink(activeTrip, stops, photosByStopId, isActive);
             }}
           />
         </>
@@ -1218,13 +1341,7 @@ function WorkspaceApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <APIProvider
-        apiKey={GOOGLE_MAPS_API_KEY}
-        libraries={['places', 'marker', 'routes']}
-        language="en"
-      >
-        <WorkspaceApp />
-      </APIProvider>
+      <WorkspaceApp />
     </ErrorBoundary>
   );
 }

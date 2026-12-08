@@ -1,23 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { useMapsLibrary } from '@vis.gl/react-google-maps';
-import { Camera, Check, MapPin, Search, X } from 'lucide-react';
-import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
-import { CATEGORY_META, type PlaceCategory, type TripStop } from '../types/trip';
+import React, { useEffect, useRef, useState } from 'react';
+import L from 'leaflet';
+import { Camera, MapPin, Search, Trash2, Upload, X } from 'lucide-react';
+import { compressImageFile } from '../lib/imageUtils';
 import type { UpsertStopInput } from '../services/tripService';
+import { CATEGORY_META, type PlaceCategory, type TripStop } from '../types/trip';
 
 interface StopModalProps {
   isOpen: boolean;
   dayCount: number;
   defaultDay: number;
   initialStop: TripStop | null;
+  initialUploadedPhoto?: string;
   onClose: () => void;
   onSave: (input: UpsertStopInput) => Promise<void>;
 }
 
-interface PreviewPhotoOption {
-  index: number;
-  uri: string;
-  authorName: string | null;
+interface NominatimResult {
+  place_id: number;
+  display_name: string;
+  lat: string;
+  lon: string;
+  name?: string;
 }
 
 export const StopModal: React.FC<StopModalProps> = ({
@@ -25,39 +28,44 @@ export const StopModal: React.FC<StopModalProps> = ({
   dayCount,
   defaultDay,
   initialStop,
+  initialUploadedPhoto = '',
   onClose,
   onSave,
 }) => {
-  const placesLib = useMapsLibrary('places');
-
   const [searchQuery, setSearchQuery] = useState('');
-  const { suggestions, isLoading: isSearching, error: searchError, retry, resetSession } =
-    useAutocompleteSuggestions(searchQuery);
+  const [searchResults, setSearchResults] = useState<NominatimResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchNote, setSearchNote] = useState<string | null>(null);
 
   const [dayNumber, setDayNumber] = useState(defaultDay);
-  const [startTime, setStartTime] = useState('09:00');
-  const [endTime, setEndTime] = useState('10:30');
+  const [startTime, setStartTime] = useState('09:30');
+  const [endTime, setEndTime] = useState('11:00');
   const [placeName, setPlaceName] = useState('');
   const [formattedAddress, setFormattedAddress] = useState('');
-  const [placeId, setPlaceId] = useState('');
-  const [lat, setLat] = useState<string>('');
-  const [lng, setLng] = useState<string>('');
+  const [hasCoords, setHasCoords] = useState(false);
+  const [lat, setLat] = useState<string>('35.0116');
+  const [lng, setLng] = useState<string>('135.7681');
   const [category, setCategory] = useState<PlaceCategory>('sightseeing');
-  const [photoIndex, setPhotoIndex] = useState(0);
   const [customPhotoUrl, setCustomPhotoUrl] = useState('');
+  const [uploadedPhotoDataUrl, setUploadedPhotoDataUrl] = useState<string | null>(null);
+  const [removeUploadedPhoto, setRemoveUploadedPhoto] = useState(false);
   const [notes, setNotes] = useState('');
 
-  const [photoOptions, setPhotoOptions] = useState<PreviewPhotoOption[]>([]);
-  const [isFetchingDetails, setIsFetchingDetails] = useState(false);
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const miniMapRef = useRef<HTMLDivElement | null>(null);
+  const miniMapInstanceRef = useRef<L.Map | null>(null);
+  const miniMarkerRef = useRef<L.Marker | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setFormError(null);
     setSearchQuery('');
-    resetSession();
-    setPhotoOptions([]);
+    setSearchResults([]);
+    setSearchNote(null);
 
     if (initialStop) {
       setDayNumber(initialStop.dayNumber);
@@ -65,137 +73,201 @@ export const StopModal: React.FC<StopModalProps> = ({
       setEndTime(initialStop.endTime);
       setPlaceName(initialStop.placeName);
       setFormattedAddress(initialStop.formattedAddress);
-      setPlaceId(initialStop.placeId);
-      setLat(String(initialStop.lat));
-      setLng(String(initialStop.lng));
+      setHasCoords(Boolean(initialStop.hasCoords));
+      setLat(initialStop.hasCoords ? String(initialStop.lat) : '35.0116');
+      setLng(initialStop.hasCoords ? String(initialStop.lng) : '135.7681');
       setCategory(initialStop.category);
-      setPhotoIndex(initialStop.photoIndex);
       setCustomPhotoUrl(initialStop.customPhotoUrl);
+      setUploadedPhotoDataUrl(
+        initialStop.hasUploadedPhoto && initialUploadedPhoto ? initialUploadedPhoto : null
+      );
+      setRemoveUploadedPhoto(false);
       setNotes(initialStop.notes);
-
-      // Load photo gallery preview for existing placeId
-      if (placesLib && initialStop.placeId) {
-        const place = new placesLib.Place({ id: initialStop.placeId });
-        place
-          .fetchFields({ fields: ['photos'] })
-          .then(() => {
-            if (place.photos && place.photos.length > 0) {
-              setPhotoOptions(
-                place.photos.slice(0, 6).map((p, idx) => ({
-                  index: idx,
-                  uri: p.getURI({ maxWidth: 320 }),
-                  authorName: p.authorAttributions?.[0]?.displayName ?? null,
-                }))
-              );
-            }
-          })
-          .catch(() => {
-            // Silent preview failure
-          });
-      }
     } else {
       setDayNumber(defaultDay);
       setStartTime('09:30');
       setEndTime('11:00');
       setPlaceName('');
       setFormattedAddress('');
-      setPlaceId('');
-      setLat('');
-      setLng('');
+      setHasCoords(false);
+      setLat('35.0116');
+      setLng('135.7681');
       setCategory('sightseeing');
-      setPhotoIndex(0);
       setCustomPhotoUrl('');
+      setUploadedPhotoDataUrl(null);
+      setRemoveUploadedPhoto(false);
       setNotes('');
     }
-  }, [isOpen, initialStop, defaultDay, placesLib, resetSession]);
+  }, [isOpen, initialStop, initialUploadedPhoto, defaultDay]);
 
-  const handleSelectSuggestion = useCallback(
-    async (suggestion: google.maps.places.AutocompleteSuggestion) => {
-      if (!placesLib || !suggestion.placePrediction) return;
-      setIsFetchingDetails(true);
-      setFormError(null);
-
-      try {
-        const place = suggestion.placePrediction.toPlace();
-        await place.fetchFields({
-          fields: ['id', 'displayName', 'formattedAddress', 'location', 'photos'],
-        });
-
-        setPlaceName(place.displayName || suggestion.placePrediction.text.text);
-        setFormattedAddress(place.formattedAddress || '');
-        setPlaceId(place.id || '');
-        if (place.location) {
-          setLat(place.location.lat().toFixed(6));
-          setLng(place.location.lng().toFixed(6));
-        }
-
-        if (place.photos && place.photos.length > 0) {
-          setPhotoOptions(
-            place.photos.slice(0, 6).map((p, idx) => ({
-              index: idx,
-              uri: p.getURI({ maxWidth: 320 }),
-              authorName: p.authorAttributions?.[0]?.displayName ?? null,
-            }))
-          );
-          setPhotoIndex(0);
-        } else {
-          setPhotoOptions([]);
-          setPhotoIndex(0);
-        }
-
-        setSearchQuery('');
-        resetSession();
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message.toUpperCase() : String(err).toUpperCase();
-        if (
-          msg.includes('RESOURCE_EXHAUSTED') ||
-          msg.includes('OVER_QUERY_LIMIT') ||
-          msg.includes('429')
-        ) {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-        }
-        setFormError('Could not load details for that place. You can enter coordinates manually.');
-      } finally {
-        setIsFetchingDetails(false);
+  // Mini click-to-pin Leaflet map when hasCoords is enabled
+  useEffect(() => {
+    if (!isOpen || !hasCoords) {
+      if (miniMapInstanceRef.current) {
+        miniMapInstanceRef.current.remove();
+        miniMapInstanceRef.current = null;
+        miniMarkerRef.current = null;
       }
-    },
-    [placesLib, resetSession]
-  );
+      return;
+    }
+
+    const container = miniMapRef.current;
+    if (!container) return;
+
+    const parsedLat = Number(lat);
+    const parsedLng = Number(lng);
+    const startLat = Number.isFinite(parsedLat) ? parsedLat : 35.0116;
+    const startLng = Number.isFinite(parsedLng) ? parsedLng : 135.7681;
+
+    if (!miniMapInstanceRef.current) {
+      const map = L.map(container, {
+        center: [startLat, startLng],
+        zoom: 13,
+      });
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap',
+        maxZoom: 19,
+      }).addTo(map);
+
+      const pinIcon = L.divIcon({
+        className: 'meridian-mini-pin',
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+        html: '<div style="width:24px;height:24px;border-radius:9999px;background:#1D4ED8;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>',
+      });
+
+      const marker = L.marker([startLat, startLng], { icon: pinIcon }).addTo(map);
+      miniMarkerRef.current = marker;
+      miniMapInstanceRef.current = map;
+
+      map.on('click', (evt: L.LeafletMouseEvent) => {
+        const nextLat = evt.latlng.lat.toFixed(6);
+        const nextLng = evt.latlng.lng.toFixed(6);
+        setLat(nextLat);
+        setLng(nextLng);
+        marker.setLatLng([evt.latlng.lat, evt.latlng.lng]);
+      });
+
+      window.setTimeout(() => map.invalidateSize(), 60);
+    } else if (miniMarkerRef.current && Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+      miniMarkerRef.current.setLatLng([parsedLat, parsedLng]);
+      miniMapInstanceRef.current.panTo([parsedLat, parsedLng], { animate: true });
+    }
+  }, [isOpen, hasCoords, lat, lng]);
+
+  useEffect(() => {
+    return () => {
+      if (miniMapInstanceRef.current) {
+        miniMapInstanceRef.current.remove();
+        miniMapInstanceRef.current = null;
+        miniMarkerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleSearchPlace = async () => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+    setIsSearching(true);
+    setSearchNote(null);
+
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(trimmed)}`;
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+      if (!res.ok) {
+        throw new Error('Search unavailable');
+      }
+      const data = (await res.json()) as NominatimResult[];
+      setSearchResults(data);
+      if (data.length === 0) {
+        setSearchNote('Nothing matched that search — you can still type the place name yourself below.');
+      }
+    } catch {
+      setSearchNote('Quick lookup did not respond. No worries, just type the place details below.');
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handlePickSearchResult = (item: NominatimResult) => {
+    const firstPart = item.name || item.display_name.split(',')[0] || item.display_name;
+    setPlaceName(firstPart.trim().slice(0, 160));
+    setFormattedAddress(item.display_name.slice(0, 300));
+    setLat(Number(item.lat).toFixed(6));
+    setLng(Number(item.lon).toFixed(6));
+    setHasCoords(true);
+    setSearchResults([]);
+    setSearchNote(null);
+  };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError(null);
+    setIsCompressingPhoto(true);
+    try {
+      const compressed = await compressImageFile(file);
+      setUploadedPhotoDataUrl(compressed);
+      setRemoveUploadedPhoto(false);
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Could not process image.');
+    } finally {
+      setIsCompressingPhoto(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
     if (!placeName.trim()) {
-      setFormError('Please search for a place or enter a place name.');
+      setFormError('Give this stop a place name first.');
       return;
     }
 
-    const parsedLat = Number(lat);
-    const parsedLng = Number(lng);
-    if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng) || lat.trim() === '' || lng.trim() === '') {
-      setFormError('Please select a location from search or provide valid latitude and longitude coordinates.');
-      return;
-    }
-    if (parsedLat < -90 || parsedLat > 90 || parsedLng < -180 || parsedLng > 180) {
-      setFormError('Latitude must be between -90 and 90, and longitude between -180 and 180.');
-      return;
+    let parsedLat = 0;
+    let parsedLng = 0;
+    if (hasCoords) {
+      parsedLat = Number(lat);
+      parsedLng = Number(lng);
+      if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng) || lat.trim() === '' || lng.trim() === '') {
+        setFormError('Enter valid coordinates or turn off the map pin toggle.');
+        return;
+      }
+      if (parsedLat < -90 || parsedLat > 90 || parsedLng < -180 || parsedLng > 180) {
+        setFormError('Latitude must be between -90 and 90, and longitude between -180 and 180.');
+        return;
+      }
     }
 
     setIsSubmitting(true);
     try {
+      const hasExistingUpload = Boolean(initialStop?.hasUploadedPhoto && !removeUploadedPhoto);
       await onSave({
         dayNumber,
         startTime,
         endTime,
         placeName: placeName.trim(),
         formattedAddress: formattedAddress.trim(),
-        placeId: placeId.trim(),
+        hasCoords,
         lat: parsedLat,
         lng: parsedLng,
         category,
-        photoIndex,
         customPhotoUrl: customPhotoUrl.trim(),
+        hasUploadedPhoto: Boolean(uploadedPhotoDataUrl || hasExistingUpload),
+        uploadedPhotoDataUrl:
+          uploadedPhotoDataUrl && uploadedPhotoDataUrl !== initialUploadedPhoto
+            ? uploadedPhotoDataUrl
+            : null,
+        removeUploadedPhoto,
         notes: notes.trim(),
       });
       onClose();
@@ -208,6 +280,8 @@ export const StopModal: React.FC<StopModalProps> = ({
 
   if (!isOpen) return null;
 
+  const previewPhotoSrc = uploadedPhotoDataUrl || customPhotoUrl.trim();
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
@@ -215,14 +289,14 @@ export const StopModal: React.FC<StopModalProps> = ({
       aria-modal="true"
       aria-labelledby="stop-modal-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-xl">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-xl">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h2 id="stop-modal-title" className="text-base font-semibold text-slate-900">
-              {initialStop ? 'Edit Timetable Stop' : 'Add Place to Timetable'}
+              {initialStop ? 'Edit Stop' : 'Add a Place'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Search Google Places to auto-fill location, coordinates, and place photos.
+              Add a spot to your timetable with a photo and optional map pin.
             </p>
           </div>
           <button
@@ -236,66 +310,64 @@ export const StopModal: React.FC<StopModalProps> = ({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="p-6 overflow-y-auto space-y-5">
-          {/* Place Search */}
+          {/* Optional OpenStreetMap Quick Finder */}
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Search Place on Google Maps
+              Quick Place Lookup (Optional · OpenStreetMap)
             </label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search landmarks, restaurants, hotels, or addresses..."
-                className="w-full pl-9 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-colors"
-              />
-              {(isSearching || isFetchingDetails) && (
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">
-                  Loading…
-                </span>
-              )}
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSearchPlace();
+                    }
+                  }}
+                  placeholder="Search a cafe, shrine, beach, or neighborhood..."
+                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-colors"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isSearching || !searchQuery.trim()}
+                onClick={() => void handleSearchPlace()}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+              >
+                {isSearching ? 'Finding…' : 'Find spot'}
+              </button>
             </div>
 
-            {searchError && (
-              <div className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between">
-                <span>Place search failed.</span>
-                <button
-                  type="button"
-                  onClick={retry}
-                  className="underline font-medium hover:text-amber-950"
-                >
-                  Retry
-                </button>
-              </div>
+            {searchNote && (
+              <p className="mt-1.5 text-xs text-slate-500">{searchNote}</p>
             )}
 
-            {suggestions.length > 0 && (
-              <ul className="mt-1.5 border border-slate-200 rounded-lg bg-white divide-y divide-slate-100 shadow-md max-h-56 overflow-y-auto">
-                {suggestions.map((suggestion) => {
-                  const pred = suggestion.placePrediction;
-                  if (!pred) return null;
-                  return (
-                    <li key={pred.placeId || pred.text.text}>
-                      <button
-                        type="button"
-                        onClick={() => void handleSelectSuggestion(suggestion)}
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50/70 transition-colors flex items-start gap-2.5"
-                      >
-                        <MapPin className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-                        <span className="text-sm text-slate-800 leading-snug">
-                          {pred.text.text}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
+            {searchResults.length > 0 && (
+              <ul className="mt-1.5 border border-slate-200 rounded-lg bg-white divide-y divide-slate-100 shadow-sm max-h-48 overflow-y-auto">
+                {searchResults.map((item) => (
+                  <li key={item.place_id}>
+                    <button
+                      type="button"
+                      onClick={() => handlePickSearchResult(item)}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50/70 transition-colors flex items-start gap-2.5"
+                    >
+                      <MapPin className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                      <span className="text-xs text-slate-700 leading-snug">
+                        {item.display_name}
+                      </span>
+                    </button>
+                  </li>
+                ))}
               </ul>
             )}
           </div>
 
           {/* Timetable Slot */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 Day
@@ -350,13 +422,13 @@ export const StopModal: React.FC<StopModalProps> = ({
                 onChange={(e) => setPlaceName(e.target.value)}
                 maxLength={160}
                 required
-                placeholder="e.g., Kiyomizu-dera Temple"
+                placeholder="e.g., Morning ramen spot or Kiyomizu-dera"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Category
+                Tag
               </label>
               <select
                 value={category}
@@ -372,128 +444,168 @@ export const StopModal: React.FC<StopModalProps> = ({
             </div>
           </div>
 
-          {/* Address & Coordinates */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Location / Address
-              </label>
-              <input
-                type="text"
-                value={formattedAddress}
-                onChange={(e) => setFormattedAddress(e.target.value)}
-                maxLength={300}
-                placeholder="Street address or neighborhood"
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Latitude
-              </label>
-              <input
-                type="number"
-                step="any"
-                min={-90}
-                max={90}
-                value={lat}
-                onChange={(e) => setLat(e.target.value)}
-                required
-                placeholder="35.0116"
-                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Longitude
-              </label>
-              <input
-                type="number"
-                step="any"
-                min={-180}
-                max={180}
-                value={lng}
-                onChange={(e) => setLng(e.target.value)}
-                required
-                placeholder="135.7681"
-                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-          </div>
-
-          {/* Place Photos Selection */}
-          {photoOptions.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
-                  <Camera className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Select Place Picture</span>
-                </label>
-                <span className="text-[11px] text-slate-500">
-                  Live Google Places photos
-                </span>
-              </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                {photoOptions.map((opt) => {
-                  const selected = photoIndex === opt.index && !customPhotoUrl.trim();
-                  return (
-                    <button
-                      key={opt.index}
-                      type="button"
-                      onClick={() => {
-                        setPhotoIndex(opt.index);
-                        setCustomPhotoUrl('');
-                      }}
-                      className={`relative aspect-4/3 rounded-lg overflow-hidden border-2 transition-all ${
-                        selected
-                          ? 'border-blue-700 ring-2 ring-blue-200'
-                          : 'border-slate-200 hover:border-slate-400'
-                      }`}
-                    >
-                      <img
-                        src={opt.uri}
-                        alt={`Option ${opt.index + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      {selected && (
-                        <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-blue-700 text-white flex items-center justify-center">
-                          <Check className="w-3 h-3" />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Optional Custom Picture URL */}
+          {/* Area / Address */}
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Custom Picture URL (Optional)
+              Area or Address (Optional)
             </label>
             <input
-              type="url"
-              value={customPhotoUrl}
-              onChange={(e) => setCustomPhotoUrl(e.target.value)}
-              maxLength={600}
-              placeholder="https://... (leave empty to use live Google Place photo)"
+              type="text"
+              value={formattedAddress}
+              onChange={(e) => setFormattedAddress(e.target.value)}
+              maxLength={300}
+              placeholder="e.g., Higashiyama Ward, Kyoto — near the main gate"
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
+          </div>
+
+          {/* Optional Map Pin */}
+          <div className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-slate-800">
+                  Pin on Map (Optional)
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Leave off if you just want a quick timetable entry, or toggle on to drop a pin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHasCoords((prev) => !prev)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                  hasCoords
+                    ? 'bg-blue-700 text-white border-blue-700'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {hasCoords ? 'Pinned on Map' : 'Add Pin'}
+              </button>
+            </div>
+
+            {hasCoords && (
+              <div className="mt-3 space-y-3">
+                <div
+                  ref={miniMapRef}
+                  className="w-full h-44 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 z-0"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Latitude
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={-90}
+                      max={90}
+                      value={lat}
+                      onChange={(e) => setLat(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Longitude
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={-180}
+                      max={180}
+                      value={lng}
+                      onChange={(e) => setLng(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Tip: Click anywhere on the mini map above to move the pin.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Place Picture (Upload or Image URL) */}
+          <div className="border border-slate-200 rounded-xl p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <Camera className="w-3.5 h-3.5 text-slate-500" />
+                <span>Place Picture (Optional)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => void handlePhotoFileChange(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={isCompressingPhoto}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{isCompressingPhoto ? 'Preparing…' : 'Upload Photo'}</span>
+                </button>
+                {previewPhotoSrc && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUploadedPhotoDataUrl(null);
+                      setCustomPhotoUrl('');
+                      if (initialStop?.hasUploadedPhoto) {
+                        setRemoveUploadedPhoto(true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {previewPhotoSrc && (
+              <div className="w-full h-36 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                <img
+                  src={previewPhotoSrc}
+                  alt="Place preview"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Or paste an image URL
+              </label>
+              <input
+                type="url"
+                value={customPhotoUrl}
+                onChange={(e) => setCustomPhotoUrl(e.target.value)}
+                maxLength={600}
+                placeholder="https://example.com/photo.jpg"
+                className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
           </div>
 
           {/* Notes */}
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Timetable Notes
+              Notes
             </label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               maxLength={600}
               rows={2}
-              placeholder="Booking confirmation, transit tips, or items to bring..."
+              placeholder="Anything to remember — booking ref, must-try food, train exit..."
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
             />
           </div>
@@ -514,7 +626,7 @@ export const StopModal: React.FC<StopModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isCompressingPhoto}
               className="px-5 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors"
             >
               {isSubmitting ? 'Saving…' : initialStop ? 'Save Changes' : 'Add to Timetable'}

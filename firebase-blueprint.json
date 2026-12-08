@@ -7,7 +7,6 @@
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Firebase Auth UID",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -15,37 +14,32 @@
         "email": {
           "type": "string",
           "format": "email",
-          "description": "Normalized lowercase Google email",
           "minLength": 3,
           "maxLength": 254
         },
         "displayName": {
           "type": "string",
-          "description": "User display name",
           "minLength": 1,
           "maxLength": 120
         },
         "photoURL": {
           "type": "string",
-          "description": "Avatar URL",
           "maxLength": 500
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of last profile sync"
+          "format": "date-time"
         }
       },
       "required": ["uid", "email", "displayName", "photoURL", "updatedAt"]
     },
     "Trip": {
       "title": "Trip",
-      "description": "Collaborative trip itinerary saved to a Google account and optionally shared with collaborators.",
+      "description": "Personal trip board saved to a Google account and optionally shared with friends.",
       "type": "object",
       "properties": {
         "ownerUid": {
           "type": "string",
-          "description": "Creator UID",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -53,80 +47,66 @@
         "ownerEmail": {
           "type": "string",
           "format": "email",
-          "description": "Creator normalized lowercase email",
           "minLength": 3,
           "maxLength": 254
         },
         "ownerName": {
           "type": "string",
-          "description": "Creator display name",
           "minLength": 1,
           "maxLength": 120
         },
         "title": {
           "type": "string",
-          "description": "Trip title",
           "minLength": 1,
           "maxLength": 120
         },
         "destination": {
           "type": "string",
-          "description": "Primary destination city or region",
           "minLength": 1,
           "maxLength": 120
         },
         "startDate": {
           "type": "string",
-          "description": "Start date YYYY-MM-DD",
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "endDate": {
           "type": "string",
-          "description": "End date YYYY-MM-DD",
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "dayCount": {
-          "type": "integer",
-          "description": "Total number of days in the timetable (1-30)"
+          "type": "integer"
         },
         "coverPreset": {
           "type": "string",
           "enum": ["kyoto", "coast", "alpine", "city"],
-          "description": "Curated architectural cover theme",
           "maxLength": 20
         },
         "notes": {
           "type": "string",
-          "description": "Trip overview notes",
           "maxLength": 1000
         },
         "sharedEmails": {
-          "type": "array",
-          "description": "Bounded list (max 20) of lowercase Google account emails with viewer or editor access"
+          "type": "array"
         },
         "editorEmails": {
-          "type": "array",
-          "description": "Bounded list (max 20) of lowercase Google account emails with editor access"
+          "type": "array"
         },
         "shareId": {
           "type": "string",
-          "description": "Optional active public link ID in /sharedTrips",
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]*$"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp"
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server update timestamp"
+          "format": "date-time"
         }
       },
       "required": [
@@ -149,94 +129,77 @@
     },
     "TripStop": {
       "title": "TripStop",
-      "description": "A scheduled place in the trip timetable with coordinates, photo reference, and time slot.",
+      "description": "A scheduled place in the trip timetable with optional coordinates and picture reference.",
       "type": "object",
       "properties": {
         "tripId": {
           "type": "string",
-          "description": "Parent trip document ID",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "dayNumber": {
-          "type": "integer",
-          "description": "1-based day index in the timetable (1-30)"
+          "type": "integer"
         },
         "startTime": {
           "type": "string",
-          "description": "24h start time HH:MM",
           "minLength": 5,
           "maxLength": 5,
           "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
         },
         "endTime": {
           "type": "string",
-          "description": "24h end time HH:MM",
           "minLength": 5,
           "maxLength": 5,
           "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
         },
         "placeName": {
           "type": "string",
-          "description": "Name of the place",
           "minLength": 1,
           "maxLength": 160
         },
         "formattedAddress": {
           "type": "string",
-          "description": "Formatted street address or area",
           "maxLength": 300
         },
-        "placeId": {
-          "type": "string",
-          "description": "Google Place ID for dynamic photo and detail lookup",
-          "maxLength": 200
+        "hasCoords": {
+          "type": "boolean"
         },
         "lat": {
-          "type": "number",
-          "description": "Latitude coordinate (-90 to 90)"
+          "type": "number"
         },
         "lng": {
-          "type": "number",
-          "description": "Longitude coordinate (-180 to 180)"
+          "type": "number"
         },
         "category": {
           "type": "string",
           "enum": ["sightseeing", "dining", "lodging", "transit", "activity", "shopping"],
-          "description": "Place category",
           "maxLength": 20
-        },
-        "photoIndex": {
-          "type": "integer",
-          "description": "Selected photo index (0-9) from Google Place photos"
         },
         "customPhotoUrl": {
           "type": "string",
-          "description": "Optional user-supplied photo URL",
           "maxLength": 600
+        },
+        "hasUploadedPhoto": {
+          "type": "boolean"
         },
         "notes": {
           "type": "string",
-          "description": "Timetable stop notes or reservation details",
           "maxLength": 600
         },
         "createdByUid": {
           "type": "string",
-          "description": "UID of collaborator who added the stop",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp"
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server update timestamp"
+          "format": "date-time"
         }
       },
       "required": [
@@ -246,17 +209,45 @@
         "endTime",
         "placeName",
         "formattedAddress",
-        "placeId",
+        "hasCoords",
         "lat",
         "lng",
         "category",
-        "photoIndex",
         "customPhotoUrl",
+        "hasUploadedPhoto",
         "notes",
         "createdByUid",
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StopPhoto": {
+      "title": "StopPhoto",
+      "description": "Compressed client-uploaded thumbnail photo for a stop.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stopId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 160000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tripId", "stopId", "dataUrl", "updatedAt"]
     },
     "SharedTrip": {
       "title": "SharedTrip",
@@ -265,53 +256,45 @@
       "properties": {
         "sourceTripId": {
           "type": "string",
-          "description": "Originating trip ID owned by creator",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "ownerUid": {
           "type": "string",
-          "description": "Owner UID",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "ownerDisplayName": {
           "type": "string",
-          "description": "Owner public display name (no email PII)",
           "minLength": 1,
           "maxLength": 120
         },
         "title": {
           "type": "string",
-          "description": "Trip title",
           "minLength": 1,
           "maxLength": 120
         },
         "destination": {
           "type": "string",
-          "description": "Destination name",
           "minLength": 1,
           "maxLength": 120
         },
         "startDate": {
           "type": "string",
-          "description": "Start date YYYY-MM-DD",
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "endDate": {
           "type": "string",
-          "description": "End date YYYY-MM-DD",
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "dayCount": {
-          "type": "integer",
-          "description": "Day count (1-30)"
+          "type": "integer"
         },
         "coverPreset": {
           "type": "string",
@@ -323,8 +306,7 @@
           "maxLength": 1000
         },
         "isActive": {
-          "type": "boolean",
-          "description": "Whether the share link is currently active"
+          "type": "boolean"
         },
         "createdAt": {
           "type": "string",
@@ -386,9 +368,8 @@
           "type": "string",
           "maxLength": 300
         },
-        "placeId": {
-          "type": "string",
-          "maxLength": 200
+        "hasCoords": {
+          "type": "boolean"
         },
         "lat": {
           "type": "number"
@@ -401,12 +382,12 @@
           "enum": ["sightseeing", "dining", "lodging", "transit", "activity", "shopping"],
           "maxLength": 20
         },
-        "photoIndex": {
-          "type": "integer"
-        },
         "customPhotoUrl": {
           "type": "string",
           "maxLength": 600
+        },
+        "hasUploadedPhoto": {
+          "type": "boolean"
         },
         "notes": {
           "type": "string",
@@ -428,16 +409,44 @@
         "endTime",
         "placeName",
         "formattedAddress",
-        "placeId",
+        "hasCoords",
         "lat",
         "lng",
         "category",
-        "photoIndex",
         "customPhotoUrl",
+        "hasUploadedPhoto",
         "notes",
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SharedStopPhoto": {
+      "title": "SharedStopPhoto",
+      "description": "Compressed photo snapshot inside a shared trip link.",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stopId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 160000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["shareId", "stopId", "dataUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -447,11 +456,15 @@
     },
     "/trips/{tripId}": {
       "schema": { "$ref": "#/entities/Trip" },
-      "description": "Primary trip documents owned by a user and shared with explicit collaborator emails."
+      "description": "Personal trip documents owned by a user and shared with explicit collaborator emails."
     },
     "/trips/{tripId}/stops/{stopId}": {
       "schema": { "$ref": "#/entities/TripStop" },
       "description": "Timetable place stops belonging to a parent trip."
+    },
+    "/trips/{tripId}/photos/{stopId}": {
+      "schema": { "$ref": "#/entities/StopPhoto" },
+      "description": "Compressed user-uploaded thumbnail photos stored separately from frequently updated stop docs."
     },
     "/sharedTrips/{shareId}": {
       "schema": { "$ref": "#/entities/SharedTrip" },
@@ -460,6 +473,10 @@
     "/sharedTrips/{shareId}/stops/{stopId}": {
       "schema": { "$ref": "#/entities/SharedTripStop" },
       "description": "Stops for a PII-free shared trip snapshot."
+    },
+    "/sharedTrips/{shareId}/photos/{stopId}": {
+      "schema": { "$ref": "#/entities/SharedStopPhoto" },
+      "description": "Compressed photos for a shared trip snapshot."
     }
   }
 }

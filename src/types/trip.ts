@@ -37,15 +37,23 @@ export interface TripStop {
   endTime: string;
   placeName: string;
   formattedAddress: string;
-  placeId: string;
+  hasCoords: boolean;
   lat: number;
   lng: number;
   category: PlaceCategory;
-  photoIndex: number;
   customPhotoUrl: string;
+  hasUploadedPhoto: boolean;
   notes: string;
   createdByUid: string;
   createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface StopPhoto {
+  id: string;
+  tripId: string;
+  stopId: string;
+  dataUrl: string;
   updatedAt?: Timestamp | null;
 }
 
@@ -74,14 +82,22 @@ export interface SharedTripStop {
   endTime: string;
   placeName: string;
   formattedAddress: string;
-  placeId: string;
+  hasCoords: boolean;
   lat: number;
   lng: number;
   category: PlaceCategory;
-  photoIndex: number;
   customPhotoUrl: string;
+  hasUploadedPhoto: boolean;
   notes: string;
   createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface SharedStopPhoto {
+  id: string;
+  shareId: string;
+  stopId: string;
+  dataUrl: string;
   updatedAt?: Timestamp | null;
 }
 
@@ -119,7 +135,7 @@ export const CATEGORY_META: Record<
     pinBorder: '#1E3A8A',
   },
   dining: {
-    label: 'Dining',
+    label: 'Food & Drinks',
     color: 'text-amber-700',
     pinBg: '#B45309',
     pinBorder: '#78350F',

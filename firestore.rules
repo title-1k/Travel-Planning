@@ -114,14 +114,14 @@ service cloud.firestore {
     function isValidTripStop(data, parentTripId) {
       return data.keys().hasAll([
           'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
-          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
-          'photoIndex', 'customPhotoUrl', 'notes', 'createdByUid',
+          'formattedAddress', 'hasCoords', 'lat', 'lng', 'category',
+          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdByUid',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
-          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
-          'photoIndex', 'customPhotoUrl', 'notes', 'createdByUid',
+          'formattedAddress', 'hasCoords', 'lat', 'lng', 'category',
+          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdByUid',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.tripId)
@@ -136,8 +136,7 @@ service cloud.firestore {
         && data.placeName.size() <= 160
         && data.formattedAddress is string
         && data.formattedAddress.size() <= 300
-        && data.placeId is string
-        && data.placeId.size() <= 200
+        && data.hasCoords is bool
         && data.lat is number
         && data.lat >= -90
         && data.lat <= 90
@@ -145,15 +144,27 @@ service cloud.firestore {
         && data.lng >= -180
         && data.lng <= 180
         && isValidCategory(data.category)
-        && data.photoIndex is int
-        && data.photoIndex >= 0
-        && data.photoIndex <= 9
         && data.customPhotoUrl is string
         && data.customPhotoUrl.size() <= 600
+        && data.hasUploadedPhoto is bool
         && data.notes is string
         && data.notes.size() <= 600
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStopPhoto(data, parentTripId, targetStopId) {
+      return data.keys().hasAll(['tripId', 'stopId', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['tripId', 'stopId', 'dataUrl', 'updatedAt'])
+        && isValidId(data.tripId)
+        && data.tripId == parentTripId
+        && isValidId(data.stopId)
+        && data.stopId == targetStopId
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 20
+        && data.dataUrl.size() <= 160000
+        && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
         && data.updatedAt == request.time;
     }
 
@@ -196,13 +207,13 @@ service cloud.firestore {
     function isValidSharedTripStop(data, parentShareId) {
       return data.keys().hasAll([
           'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
-          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
-          'photoIndex', 'customPhotoUrl', 'notes', 'createdAt', 'updatedAt'
+          'formattedAddress', 'hasCoords', 'lat', 'lng', 'category',
+          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
-          'formattedAddress', 'placeId', 'lat', 'lng', 'category',
-          'photoIndex', 'customPhotoUrl', 'notes', 'createdAt', 'updatedAt'
+          'formattedAddress', 'hasCoords', 'lat', 'lng', 'category',
+          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.shareId)
         && data.shareId == parentShareId
@@ -216,8 +227,7 @@ service cloud.firestore {
         && data.placeName.size() <= 160
         && data.formattedAddress is string
         && data.formattedAddress.size() <= 300
-        && data.placeId is string
-        && data.placeId.size() <= 200
+        && data.hasCoords is bool
         && data.lat is number
         && data.lat >= -90
         && data.lat <= 90
@@ -225,14 +235,26 @@ service cloud.firestore {
         && data.lng >= -180
         && data.lng <= 180
         && isValidCategory(data.category)
-        && data.photoIndex is int
-        && data.photoIndex >= 0
-        && data.photoIndex <= 9
         && data.customPhotoUrl is string
         && data.customPhotoUrl.size() <= 600
+        && data.hasUploadedPhoto is bool
         && data.notes is string
         && data.notes.size() <= 600
         && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSharedStopPhoto(data, parentShareId, targetStopId) {
+      return data.keys().hasAll(['shareId', 'stopId', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['shareId', 'stopId', 'dataUrl', 'updatedAt'])
+        && isValidId(data.shareId)
+        && data.shareId == parentShareId
+        && isValidId(data.stopId)
+        && data.stopId == targetStopId
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 20
+        && data.dataUrl.size() <= 160000
+        && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
         && data.updatedAt == request.time;
     }
 
@@ -342,9 +364,42 @@ service cloud.firestore {
           && isTripEditorData(getTrip(tripId).data)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
-            'placeId', 'lat', 'lng', 'category', 'photoIndex', 'customPhotoUrl',
+            'hasCoords', 'lat', 'lng', 'category', 'customPhotoUrl', 'hasUploadedPhoto',
             'notes', 'updatedAt'
           ]);
+
+        allow delete: if isValidId(tripId)
+          && isValidId(stopId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
+
+      match /photos/{stopId} {
+        allow get: if isValidId(tripId)
+          && isValidId(stopId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidStopPhoto(incoming(), tripId, stopId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidStopPhoto(incoming(), tripId, stopId)
+          && incoming().tripId == existing().tripId
+          && incoming().stopId == existing().stopId
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedAt']);
 
         allow delete: if isValidId(tripId)
           && isValidId(stopId)
@@ -413,9 +468,45 @@ service cloud.firestore {
           && getSharedTrip(shareId).data.ownerUid == request.auth.uid
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
-            'placeId', 'lat', 'lng', 'category', 'photoIndex', 'customPhotoUrl',
+            'hasCoords', 'lat', 'lng', 'category', 'customPhotoUrl', 'hasUploadedPhoto',
             'notes', 'updatedAt'
           ]);
+
+        allow delete: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && sharedTripExists(shareId)
+          && getSharedTrip(shareId).data.ownerUid == request.auth.uid;
+      }
+
+      match /photos/{stopId} {
+        allow get: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && sharedTripExists(shareId)
+          && (getSharedTrip(shareId).data.isActive == true || getSharedTrip(shareId).data.ownerUid == request.auth.uid);
+
+        allow list: if isValidId(shareId)
+          && isEmailVerified()
+          && sharedTripExists(shareId)
+          && (getSharedTrip(shareId).data.isActive == true || getSharedTrip(shareId).data.ownerUid == request.auth.uid);
+
+        allow create: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidSharedStopPhoto(incoming(), shareId, stopId)
+          && sharedTripExists(shareId)
+          && getSharedTrip(shareId).data.ownerUid == request.auth.uid;
+
+        allow update: if isValidId(shareId)
+          && isValidId(stopId)
+          && isEmailVerified()
+          && isValidSharedStopPhoto(incoming(), shareId, stopId)
+          && incoming().shareId == existing().shareId
+          && incoming().stopId == existing().stopId
+          && sharedTripExists(shareId)
+          && getSharedTrip(shareId).data.ownerUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedAt']);
 
         allow delete: if isValidId(shareId)
           && isValidId(stopId)

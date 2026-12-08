@@ -7,8 +7,8 @@
    - `/trips/{tripId}` contains `ownerEmail`, `sharedEmails`, and `editorEmails` and is readable ONLY by the owner or explicitly listed `sharedEmails`.
    - `/sharedTrips/{shareId}` contains ZERO email addresses or PII and forbids `list` queries so links cannot be enumerated.
 3. **Master Gate on Subcollections**:
-   - `/trips/{tripId}/stops/{stopId}` derives read/write access from the parent `/trips/{tripId}` document via `get()`.
-   - `/sharedTrips/{shareId}/stops/{stopId}` derives read/write access from the parent `/sharedTrips/{shareId}` document via `get()`.
+   - `/trips/{tripId}/stops/{stopId}` and `/trips/{tripId}/photos/{stopId}` derive read/write access from the parent `/trips/{tripId}` document via `get()`.
+   - `/sharedTrips/{shareId}/stops/{stopId}` and `/sharedTrips/{shareId}/photos/{stopId}` derive read/write access from the parent `/sharedTrips/{shareId}` document via `get()`.
 4. **Immutable Ownership & Temporal Integrity**:
    - `ownerUid`, `ownerEmail`, and `createdAt` are immutable on updates.
    - `createdAt` and `updatedAt` must equal `request.time`.

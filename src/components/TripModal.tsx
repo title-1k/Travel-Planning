@@ -101,7 +101,7 @@ export const TripModal: React.FC<TripModalProps> = ({
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl shadow-xl">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 id="trip-modal-title" className="text-base font-semibold text-slate-900">
-            {initialTrip ? 'Edit Trip Details' : 'Create New Trip'}
+            {initialTrip ? 'Edit Trip' : 'New Trip'}
           </h2>
           <button
             type="button"
@@ -117,7 +117,7 @@ export const TripModal: React.FC<TripModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Trip Title
+                Trip Name
               </label>
               <input
                 type="text"
@@ -125,13 +125,13 @@ export const TripModal: React.FC<TripModalProps> = ({
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={120}
                 required
-                placeholder="e.g., Winter Kansai Rail"
+                placeholder="e.g., Weekend in Kyoto"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Destination
+                Where to?
               </label>
               <input
                 type="text"
@@ -139,7 +139,7 @@ export const TripModal: React.FC<TripModalProps> = ({
                 onChange={(e) => setDestination(e.target.value)}
                 maxLength={120}
                 required
-                placeholder="e.g., Kyoto & Osaka, Japan"
+                placeholder="e.g., Kyoto & Osaka"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
@@ -173,7 +173,7 @@ export const TripModal: React.FC<TripModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Timetable Days
+                Days
               </label>
               <input
                 type="number"
@@ -191,7 +191,7 @@ export const TripModal: React.FC<TripModalProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-2">
-              Cover Aesthetic
+              Cover Photo
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {(Object.keys(COVER_IMAGES) as CoverPreset[]).map((preset) => {
@@ -226,14 +226,14 @@ export const TripModal: React.FC<TripModalProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Trip Notes
+              Quick Notes
             </label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               maxLength={1000}
               rows={2}
-              placeholder="Flight details, hotel neighborhood, or packing reminders..."
+              placeholder="Flight times, hotel area, or packing reminders..."
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
             />
           </div>
