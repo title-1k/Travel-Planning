@@ -30,11 +30,11 @@ import {
   deleteTripStop,
   fetchSharedTripSnapshot,
   publishOrSyncShareLink,
+  reorderTimetableStops,
   subscribeOwnedTrips,
   subscribeSharedTrips,
   subscribeTripPhotos,
   subscribeTripStops,
-  swapTripStopTimes,
   syncUserProfile,
   updateTripCollaborators,
   updateTripDetails,
@@ -408,7 +408,10 @@ function WorkspaceApp() {
 
   const handleSwapStopTimes = async (stopA: MapStopItem, stopB: MapStopItem) => {
     if (!activeTrip) return;
-    await swapTripStopTimes(activeTrip.id, stopA, stopB);
+    const fullA = stops.find((s) => s.id === stopA.id);
+    const fullB = stops.find((s) => s.id === stopB.id);
+    if (!fullA || !fullB) return;
+    await reorderTimetableStops(activeTrip.id, stops, fullA, fullB);
     setSelectedStopId(stopA.id);
   };
 

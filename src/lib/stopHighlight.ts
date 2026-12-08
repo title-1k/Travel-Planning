@@ -7,6 +7,7 @@ export interface StopHighlightMeta {
   defaultTitle: string;
   rowClass: string;
   firstCellShadow: string;
+  subTextClass: string;
   badgeClass: string;
   buttonActiveClass: string;
 }
@@ -17,40 +18,44 @@ export const STOP_HIGHLIGHTS: Record<StopHighlightType, StopHighlightMeta> = {
     label: 'Start Trip',
     prefix: 'Start Trip · ',
     defaultTitle: 'Start Trip',
-    rowClass: 'bg-emerald-50/75 hover:bg-emerald-50',
-    firstCellShadow: 'shadow-[inset_4px_0_0_#10B981]',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    buttonActiveClass: 'bg-emerald-700 text-white border-emerald-700',
+    rowClass: 'bg-emerald-800 hover:bg-emerald-900 text-white',
+    firstCellShadow: 'shadow-[inset_4px_0_0_#34D399]',
+    subTextClass: 'text-emerald-100/90',
+    badgeClass: 'bg-emerald-950/50 text-emerald-100 border-emerald-400/40',
+    buttonActiveClass: 'bg-emerald-800 text-white border-emerald-800',
   },
   checkin: {
     type: 'checkin',
     label: 'Check-in',
     prefix: 'Check-in · ',
     defaultTitle: 'Check-in Hotel',
-    rowClass: 'bg-amber-50/75 hover:bg-amber-50',
-    firstCellShadow: 'shadow-[inset_4px_0_0_#F59E0B]',
-    badgeClass: 'bg-amber-100 text-amber-900 border-amber-200',
-    buttonActiveClass: 'bg-amber-600 text-white border-amber-600',
+    rowClass: 'bg-amber-800 hover:bg-amber-900 text-white',
+    firstCellShadow: 'shadow-[inset_4px_0_0_#FBBF24]',
+    subTextClass: 'text-amber-100/90',
+    badgeClass: 'bg-amber-950/50 text-amber-100 border-amber-400/40',
+    buttonActiveClass: 'bg-amber-800 text-white border-amber-800',
   },
   checkout: {
     type: 'checkout',
     label: 'Check-out',
     prefix: 'Check-out · ',
     defaultTitle: 'Check-out Hotel',
-    rowClass: 'bg-violet-50/75 hover:bg-violet-50',
-    firstCellShadow: 'shadow-[inset_4px_0_0_#8B5CF6]',
-    badgeClass: 'bg-violet-100 text-violet-800 border-violet-200',
-    buttonActiveClass: 'bg-violet-700 text-white border-violet-700',
+    rowClass: 'bg-violet-800 hover:bg-violet-900 text-white',
+    firstCellShadow: 'shadow-[inset_4px_0_0_#A78BFA]',
+    subTextClass: 'text-violet-100/90',
+    badgeClass: 'bg-violet-950/50 text-violet-100 border-violet-400/40',
+    buttonActiveClass: 'bg-violet-800 text-white border-violet-800',
   },
   arrive_home: {
     type: 'arrive_home',
     label: 'Arrive Home',
     prefix: 'Arrive Home · ',
     defaultTitle: 'Arrive Home',
-    rowClass: 'bg-rose-50/75 hover:bg-rose-50',
-    firstCellShadow: 'shadow-[inset_4px_0_0_#F43F5E]',
-    badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
-    buttonActiveClass: 'bg-rose-700 text-white border-rose-700',
+    rowClass: 'bg-rose-800 hover:bg-rose-900 text-white',
+    firstCellShadow: 'shadow-[inset_4px_0_0_#FB7185]',
+    subTextClass: 'text-rose-100/90',
+    badgeClass: 'bg-rose-950/50 text-rose-100 border-rose-400/40',
+    buttonActiveClass: 'bg-rose-800 text-white border-rose-800',
   },
 };
 

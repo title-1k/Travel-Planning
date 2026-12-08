@@ -27,6 +27,8 @@ import {
   TIME_PATTERN,
 } from '../lib/firebase';
 import { isValidPhotoDataUrl } from '../lib/imageUtils';
+import { detectStopHighlight } from '../lib/stopHighlight';
+import { parseTravelStopTitle } from '../lib/travelMeta';
 import type {
   CoverPreset,
   PlaceCategory,
@@ -490,6 +492,213 @@ export async function swapTripStopTimes(
       endTime: safeAEnd,
       updatedAt: serverTimestamp(),
     });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function parseTimeMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 9 * 60;
+  return h * 60 + m;
+}
+
+function formatTimeMinutes(total: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, total));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function clampTransitInsidePlaces(list: TripStop[]): TripStop[] {
+  const result = [...list];
+  const placeIndices = result
+    .map((s, idx) => (s.category !== 'transit' ? idx : -1))
+    .filter((idx) => idx >= 0);
+
+  if (placeIndices.length < 2) return result;
+
+  // Ensure any transit stop sits between non-transit places rather than before first or after last
+  for (let pass = 0; pass < 2; pass += 1) {
+    const firstPlaceIdx = result.findIndex((s) => s.category !== 'transit');
+    if (firstPlaceIdx > 0) {
+      const [leadingTransit] = result.splice(0, 1);
+      const newFirstIdx = result.findIndex((s) => s.category !== 'transit');
+      result.splice(newFirstIdx + 1, 0, leadingTransit);
+      continue;
+    }
+    let lastPlaceIdx = -1;
+    for (let i = result.length - 1; i >= 0; i -= 1) {
+      if (result[i].category !== 'transit') {
+        lastPlaceIdx = i;
+        break;
+      }
+    }
+    if (lastPlaceIdx >= 0 && lastPlaceIdx < result.length - 1) {
+      const [trailingTransit] = result.splice(result.length - 1, 1);
+      result.splice(lastPlaceIdx, 0, trailingTransit);
+      continue;
+    }
+    break;
+  }
+  return result;
+}
+
+export async function reorderTimetableStops(
+  tripId: string,
+  allStops: TripStop[],
+  stopA: TripStop,
+  stopB: TripStop
+): Promise<void> {
+  if (stopA.id === stopB.id) return;
+
+  const dayA = Math.min(30, Math.max(1, Math.round(stopA.dayNumber)));
+  const dayB = Math.min(30, Math.max(1, Math.round(stopB.dayNumber)));
+
+  const involvesTransit =
+    stopA.category === 'transit' ||
+    stopB.category === 'transit' ||
+    allStops.some(
+      (s) =>
+        (s.dayNumber === dayA || s.dayNumber === dayB) &&
+        s.category === 'transit'
+    );
+
+  if (!involvesTransit) {
+    await swapTripStopTimes(tripId, stopA, stopB);
+    return;
+  }
+
+  const path = `trips/${tripId}/stops/${stopA.id}`;
+
+  const computeDayReflow = (
+    orderedList: TripStop[],
+    targetDay: number,
+    anchorStartMins: number
+  ) => {
+    const updates: {
+      id: string;
+      dayNumber: number;
+      startTime: string;
+      endTime: string;
+      placeName: string;
+    }[] = [];
+
+    let cursor = anchorStartMins;
+
+    for (let i = 0; i < orderedList.length; i += 1) {
+      const item = orderedList[i];
+      const rawDur = parseTimeMinutes(item.endTime) - parseTimeMinutes(item.startTime);
+      const isPointMilestone =
+        rawDur === 0 && Boolean(detectStopHighlight(item.placeName, item.notes));
+      const dur = isPointMilestone ? 0 : Math.max(5, rawDur);
+      const nextStartMins = Math.min(23 * 60 + 59, cursor);
+      const nextEndMins = Math.min(23 * 60 + 59, nextStartMins + dur);
+      const nextStart = formatTimeMinutes(nextStartMins);
+      const nextEnd = formatTimeMinutes(nextEndMins);
+      cursor = nextEndMins;
+
+      let nextPlaceName = item.placeName;
+      if (item.category === 'transit') {
+        let prevPlace: TripStop | null = null;
+        let nextPlace: TripStop | null = null;
+        for (let p = i - 1; p >= 0; p -= 1) {
+          if (orderedList[p].category !== 'transit') {
+            prevPlace = orderedList[p];
+            break;
+          }
+        }
+        for (let n = i + 1; n < orderedList.length; n += 1) {
+          if (orderedList[n].category !== 'transit') {
+            nextPlace = orderedList[n];
+            break;
+          }
+        }
+        if (prevPlace && nextPlace) {
+          const mode = parseTravelStopTitle(item.placeName).mode;
+          nextPlaceName = clampString(
+            `${mode}: ${prevPlace.placeName} → ${nextPlace.placeName}`,
+            160
+          );
+        }
+      }
+
+      if (
+        item.dayNumber !== targetDay ||
+        item.startTime !== nextStart ||
+        item.endTime !== nextEnd ||
+        item.placeName !== nextPlaceName
+      ) {
+        updates.push({
+          id: item.id,
+          dayNumber: targetDay,
+          startTime: nextStart,
+          endTime: nextEnd,
+          placeName: nextPlaceName,
+        });
+      }
+    }
+
+    return updates;
+  };
+
+  try {
+    const allUpdates: ReturnType<typeof computeDayReflow> = [];
+
+    if (dayA === dayB) {
+      const dayList = allStops.filter((s) => s.dayNumber === dayA);
+      const idxA = dayList.findIndex((s) => s.id === stopA.id);
+      const idxB = dayList.findIndex((s) => s.id === stopB.id);
+      if (idxA < 0 || idxB < 0) return;
+
+      const anchorStartMins = parseTimeMinutes(dayList[0].startTime);
+      let nextOrder = [...dayList];
+
+      if ((stopA.category === 'transit') !== (stopB.category === 'transit')) {
+        const [moved] = nextOrder.splice(idxA, 1);
+        nextOrder.splice(idxB, 0, moved);
+        nextOrder = clampTransitInsidePlaces(nextOrder);
+      } else {
+        const temp = nextOrder[idxA];
+        nextOrder[idxA] = nextOrder[idxB];
+        nextOrder[idxB] = temp;
+      }
+
+      allUpdates.push(...computeDayReflow(nextOrder, dayA, anchorStartMins));
+    } else {
+      const listA = allStops.filter((s) => s.dayNumber === dayA);
+      const listB = allStops.filter((s) => s.dayNumber === dayB);
+      const idxA = listA.findIndex((s) => s.id === stopA.id);
+      const idxB = listB.findIndex((s) => s.id === stopB.id);
+      if (idxA < 0 || idxB < 0) return;
+
+      const anchorA = parseTimeMinutes(listA[0].startTime);
+      const anchorB = parseTimeMinutes(listB[0].startTime);
+
+      let nextA = [...listA];
+      let nextB = [...listB];
+      nextA[idxA] = stopB;
+      nextB[idxB] = stopA;
+      nextA = clampTransitInsidePlaces(nextA);
+      nextB = clampTransitInsidePlaces(nextB);
+
+      allUpdates.push(...computeDayReflow(nextA, dayA, anchorA));
+      allUpdates.push(...computeDayReflow(nextB, dayB, anchorB));
+    }
+
+    if (allUpdates.length === 0) return;
+
+    const batch = writeBatch(db);
+    for (const u of allUpdates) {
+      batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
+        dayNumber: u.dayNumber,
+        startTime: u.startTime,
+        endTime: u.endTime,
+        placeName: u.placeName,
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

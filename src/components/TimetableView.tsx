@@ -502,10 +502,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           ? 'opacity-45 bg-blue-50/60'
                           : isDropTarget
                             ? 'bg-blue-50 ring-2 ring-inset ring-blue-600'
-                            : isSelected
-                              ? 'bg-blue-50/50'
-                              : highlight
-                                ? highlight.rowClass
+                            : highlight
+                              ? `${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
+                              : isSelected
+                                ? 'bg-blue-50/50'
                                 : isTransit
                                   ? 'bg-cyan-50/45 hover:bg-cyan-50/80'
                                   : 'hover:bg-slate-50'
@@ -522,19 +522,35 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               data-drag-handle="true"
                               onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
                               style={{ touchAction: 'none' }}
-                              className="p-0.5 text-slate-300 hover:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
+                              className={`p-0.5 cursor-grab active:cursor-grabbing shrink-0 ${
+                                highlight
+                                  ? 'text-white/60 hover:text-white'
+                                  : 'text-slate-300 hover:text-slate-600'
+                              }`}
                               aria-label="Hold and drag to swap time"
                             >
                               <GripVertical className="w-3.5 h-3.5" />
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="font-mono text-[11px] sm:text-xs font-semibold text-slate-900 tabular-nums leading-tight">
-                              {stop.startTime}
-                            </div>
-                            <div className="font-mono text-[10px] sm:text-[11px] text-slate-500 tabular-nums leading-tight">
-                              {stop.endTime}
-                            </div>
+                            {isTransit ? (
+                              <div className="font-mono text-[11px] sm:text-xs font-semibold text-cyan-800 tabular-nums leading-tight">
+                                {travelDuration || '—'}
+                              </div>
+                            ) : highlight ? (
+                              <div className="font-mono text-[11px] sm:text-xs font-semibold text-white tabular-nums leading-tight">
+                                {stop.startTime}
+                              </div>
+                            ) : (
+                              <>
+                                <div className="font-mono text-[11px] sm:text-xs font-semibold text-slate-900 tabular-nums leading-tight">
+                                  {stop.startTime}
+                                </div>
+                                <div className="font-mono text-[10px] sm:text-[11px] text-slate-500 tabular-nums leading-tight">
+                                  {stop.endTime}
+                                </div>
+                              </>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -545,7 +561,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             <div className="mb-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-medium">
                               <ArrowLeftRight className="w-2.5 h-2.5" />
                               <span>
-                                Swap to {draggedStop.startTime}–{draggedStop.endTime}
+                                {draggedStop.category === 'transit'
+                                  ? `Move ${formatTravelDuration(draggedStop.startTime, draggedStop.endTime) || 'travel'} here`
+                                  : isTransit
+                                    ? 'Reorder here'
+                                    : `Swap to ${draggedStop.startTime}${draggedStop.endTime !== draggedStop.startTime ? `–${draggedStop.endTime}` : ''}`}
                               </span>
                             </div>
                           )}
@@ -558,21 +578,29 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 />
                                 <span className="break-words min-w-0">{travelInfo.route}</span>
                               </div>
-                              <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                {travelDuration && (
-                                  <span className="font-mono font-semibold text-cyan-800">
-                                    {travelDuration}
-                                  </span>
-                                )}
-                                {stop.notes && (
-                                  <>
-                                    {travelDuration && <span aria-hidden="true">·</span>}
-                                    <span className="break-words max-w-[240px]">
-                                      {stop.notes}
-                                    </span>
-                                  </>
-                                )}
+                              {stop.notes && (
+                                <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
+                                  {stop.notes}
+                                </div>
+                              )}
+                            </>
+                          ) : highlight ? (
+                            <>
+                              <div className="font-semibold text-white text-xs sm:text-sm leading-[1.65] break-words">
+                                {stop.placeName}
                               </div>
+                              {(stop.formattedAddress || stop.notes) && (
+                                <div
+                                  className={`text-[11px] leading-[1.6] break-words ${highlight.subTextClass}`}
+                                >
+                                  <span className="sm:hidden">
+                                    {stop.formattedAddress || stop.notes}
+                                  </span>
+                                  <span className="hidden sm:inline max-w-[240px]">
+                                    {stop.notes || stop.formattedAddress}
+                                  </span>
+                                </div>
+                              )}
                             </>
                           ) : (
                             <>
@@ -580,13 +608,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 {stop.placeName}
                               </div>
                               <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                                {highlight && (
-                                  <span
-                                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border leading-none ${highlight.badgeClass}`}
-                                  >
-                                    {highlight.label}
-                                  </span>
-                                )}
                                 <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
                                 {(stop.formattedAddress || stop.notes) && (
                                   <>
@@ -606,8 +627,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                       </td>
 
                       <td className="hidden sm:table-cell py-2 px-3 align-middle">
-                        <div className="text-xs text-slate-700 leading-[1.6] break-words max-w-[320px]">
-                          {isTransit ? travelDuration || '—' : stop.formattedAddress || '—'}
+                        <div
+                          className={`text-xs leading-[1.6] break-words max-w-[320px] ${
+                            highlight ? highlight.subTextClass : 'text-slate-700'
+                          }`}
+                        >
+                          {isTransit ? '—' : stop.formattedAddress || '—'}
                         </div>
                       </td>
 
@@ -639,7 +664,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onEditStop(stop)}
-                                className="p-1 sm:p-1.5 text-slate-500 hover:text-blue-700 rounded-md hover:bg-blue-50 transition-colors"
+                                className={`p-1 sm:p-1.5 rounded-md transition-colors ${
+                                  highlight
+                                    ? 'text-white/80 hover:text-white hover:bg-white/15'
+                                    : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
+                                }`}
                                 aria-label={`Edit ${stop.placeName}`}
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
@@ -649,7 +678,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onDeleteStop(stop)}
-                                className="p-1 sm:p-1.5 text-slate-500 hover:text-red-700 rounded-md hover:bg-red-50 transition-colors"
+                                className={`p-1 sm:p-1.5 rounded-md transition-colors ${
+                                  highlight
+                                    ? 'text-white/80 hover:text-white hover:bg-white/15'
+                                    : 'text-slate-500 hover:text-red-700 hover:bg-red-50'
+                                }`}
                                 aria-label={`Remove ${stop.placeName}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -700,6 +733,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         const vw = typeof window !== 'undefined' ? window.innerWidth : 375;
         const clampedX = Math.max(132, Math.min(vw - 132, dragPointer.x));
         const showBelow = dragPointer.y < 105;
+        const draggedIsTransit = draggedStop.category === 'transit';
+        const draggedTitle = draggedIsTransit
+          ? parseTravelStopTitle(draggedStop.placeName).route
+          : draggedStop.placeName;
+        const draggedTimeLabel = draggedIsTransit
+          ? formatTravelDuration(draggedStop.startTime, draggedStop.endTime)
+          : draggedStop.startTime === draggedStop.endTime
+            ? draggedStop.startTime
+            : `${draggedStop.startTime}–${draggedStop.endTime}`;
         return (
           <div
             style={{
@@ -710,20 +752,22 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             className="fixed z-50 pointer-events-none w-max max-w-[240px] bg-slate-900 text-white rounded-xl px-3 py-2 shadow-xl border border-slate-700"
           >
             <div className="text-xs font-semibold leading-[1.5] truncate">
-              {draggedStop.placeName}
+              {draggedTitle}
             </div>
             <div className="text-[10px] font-mono text-blue-300 tabular-nums flex items-center gap-1 mt-0.5">
               {targetStop ? (
                 <>
                   <ArrowLeftRight className="w-3 h-3 shrink-0" />
                   <span className="truncate font-sans">
-                    Swap {targetStop.startTime}–{targetStop.endTime}
+                    {draggedIsTransit
+                      ? `Move (${draggedTimeLabel}) → ${targetStop.category === 'transit' ? parseTravelStopTitle(targetStop.placeName).route : targetStop.placeName}`
+                      : targetStop.category === 'transit'
+                        ? `Move before ${parseTravelStopTitle(targetStop.placeName).route}`
+                        : `Swap ${targetStop.startTime}${targetStop.endTime !== targetStop.startTime ? `–${targetStop.endTime}` : ''}`}
                   </span>
                 </>
               ) : (
-                <span>
-                  {draggedStop.startTime}–{draggedStop.endTime}
-                </span>
+                <span>{draggedTimeLabel}</span>
               )}
             </div>
           </div>
