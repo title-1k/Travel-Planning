@@ -77,8 +77,44 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
   const [hoverTargetId, setHoverTargetId] = useState<string | null>(null);
   const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
+  const [dragBox, setDragBox] = useState<{
+    left: number;
+    width: number;
+    height: number;
+    grabOffsetY: number;
+    startX: number;
+    targetSlotTop: number | null;
+    targetSlotDay: number | null;
+  } | null>(null);
   const [isSwapping, setIsSwapping] = useState(false);
 
+  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+  const tableWrapperRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+
+  interface RowSnapshot {
+    id: string;
+    dayNumber: number;
+    isTransit: boolean;
+    docTop: number;
+    docBottom: number;
+    docMidY: number;
+    height: number;
+  }
+  interface DragLayoutSnapshot {
+    draggedId: string;
+    draggedDay: number;
+    draggedIsTransit: boolean;
+    draggedHeight: number;
+    grabOffsetY: number;
+    startX: number;
+    tableLeft: number;
+    tableWidth: number;
+    tableWrapperTopByDay: Map<number, number>;
+    rows: RowSnapshot[];
+  }
+
+  const dragLayoutRef = useRef<DragLayoutSnapshot | null>(null);
+  const latestPointerRef = useRef<{ x: number; y: number } | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const holdPendingRef = useRef<{
@@ -99,6 +135,134 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   hoverTargetIdRef.current = hoverTargetId;
   visibleStopsRef.current = visibleStops;
 
+  const computeTargetForPointer = (
+    layout: DragLayoutSnapshot,
+    clientY: number
+  ): { targetId: string; slotTop: number | null; slotDay: number | null } => {
+    const pointerDocY = clientY + window.scrollY;
+    const candidates = layout.draggedIsTransit
+      ? layout.rows.filter((r) => r.dayNumber === layout.draggedDay)
+      : layout.rows.filter((r) => !r.isTransit);
+
+    if (candidates.length === 0) {
+      return { targetId: layout.draggedId, slotTop: null, slotDay: null };
+    }
+
+    const first = candidates[0];
+    const last = candidates[candidates.length - 1];
+    if (pointerDocY < first.docTop - 80 || pointerDocY > last.docBottom + 80) {
+      const selfRow = layout.rows.find((r) => r.id === layout.draggedId);
+      const wrapperTop = layout.tableWrapperTopByDay.get(layout.draggedDay);
+      return {
+        targetId: layout.draggedId,
+        slotTop:
+          selfRow && wrapperTop !== undefined ? selfRow.docTop - wrapperTop : null,
+        slotDay: layout.draggedDay,
+      };
+    }
+
+    let best = candidates[0];
+    let bestDist = Math.abs(pointerDocY - best.docMidY);
+    for (let i = 1; i < candidates.length; i += 1) {
+      const dist = Math.abs(pointerDocY - candidates[i].docMidY);
+      if (dist < bestDist) {
+        best = candidates[i];
+        bestDist = dist;
+      }
+    }
+
+    const dragRow = layout.rows.find((r) => r.id === layout.draggedId);
+    const wrapperTop = layout.tableWrapperTopByDay.get(best.dayNumber);
+    let slotTop: number | null = null;
+    if (dragRow && wrapperTop !== undefined) {
+      if (best.id === layout.draggedId || best.dayNumber !== layout.draggedDay) {
+        slotTop = best.docTop - wrapperTop;
+      } else if (dragRow.docMidY < best.docMidY) {
+        slotTop = best.docBottom - layout.draggedHeight - wrapperTop;
+      } else {
+        slotTop = best.docTop - wrapperTop;
+      }
+    }
+
+    return {
+      targetId: best.id,
+      slotTop,
+      slotDay: best.dayNumber,
+    };
+  };
+
+  const beginDragSession = (stopId: string, clientX: number, clientY: number) => {
+    const list = visibleStopsRef.current;
+    const dragged = list.find((s) => s.id === stopId);
+    const draggedEl = rowRefs.current.get(stopId);
+    if (!dragged || !draggedEl) return;
+
+    const draggedRect = draggedEl.getBoundingClientRect();
+    const tableEl = draggedEl.closest('table');
+    const tableRect = tableEl ? tableEl.getBoundingClientRect() : draggedRect;
+    const grabOffsetY = Math.max(
+      10,
+      Math.min(draggedRect.height - 10, clientY - draggedRect.top)
+    );
+
+    const rows: RowSnapshot[] = [];
+    for (const s of list) {
+      const el = rowRefs.current.get(s.id);
+      if (!el || el.dataset.stopId !== s.id) continue;
+      const r = el.getBoundingClientRect();
+      const docTop = r.top + window.scrollY;
+      const docBottom = r.bottom + window.scrollY;
+      rows.push({
+        id: s.id,
+        dayNumber: s.dayNumber,
+        isTransit: s.category === 'transit',
+        docTop,
+        docBottom,
+        docMidY: (docTop + docBottom) / 2,
+        height: r.height,
+      });
+    }
+
+    const tableWrapperTopByDay = new Map<number, number>();
+    tableWrapperRefs.current.forEach((el, dayNum) => {
+      const r = el.getBoundingClientRect();
+      tableWrapperTopByDay.set(dayNum, r.top + window.scrollY);
+    });
+
+    const layout: DragLayoutSnapshot = {
+      draggedId: stopId,
+      draggedDay: dragged.dayNumber,
+      draggedIsTransit: dragged.category === 'transit',
+      draggedHeight: draggedRect.height,
+      grabOffsetY,
+      startX: clientX,
+      tableLeft: tableRect.left,
+      tableWidth: tableRect.width,
+      tableWrapperTopByDay,
+      rows,
+    };
+
+    dragLayoutRef.current = layout;
+    latestPointerRef.current = { x: clientX, y: clientY };
+
+    const { targetId, slotTop, slotDay } = computeTargetForPointer(layout, clientY);
+    draggingStopIdRef.current = stopId;
+    hoverTargetIdRef.current = targetId;
+
+    setDraggingStopId(stopId);
+    setHoverTargetId(targetId);
+    setDragPointer({ x: clientX, y: clientY });
+    setDragBox({
+      left: tableRect.left,
+      width: tableRect.width,
+      height: draggedRect.height,
+      grabOffsetY,
+      startX: clientX,
+      targetSlotTop: slotTop,
+      targetSlotDay: slotDay,
+    });
+  };
+
   const clearHoldTimer = () => {
     if (holdTimerRef.current !== null) {
       window.clearTimeout(holdTimerRef.current);
@@ -112,19 +276,52 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     };
   }, []);
 
+  // Gentle edge auto-scroll while dragging near top or bottom of viewport
+  useEffect(() => {
+    if (!draggingStopId) return;
+    let rafId = 0;
+    const step = () => {
+      const ptr = latestPointerRef.current;
+      const layout = dragLayoutRef.current;
+      if (ptr && layout) {
+        const edge = 84;
+        const vh = window.innerHeight;
+        let dy = 0;
+        if (ptr.y < edge) {
+          dy = -Math.max(2, Math.round(((edge - ptr.y) / edge) * 14));
+        } else if (ptr.y > vh - edge) {
+          dy = Math.max(2, Math.round(((ptr.y - (vh - edge)) / edge) * 14));
+        }
+        if (dy !== 0) {
+          const prevY = window.scrollY;
+          window.scrollBy(0, dy);
+          if (window.scrollY !== prevY) {
+            const { targetId, slotTop, slotDay } = computeTargetForPointer(
+              layout,
+              ptr.y
+            );
+            if (targetId !== hoverTargetIdRef.current) {
+              hoverTargetIdRef.current = targetId;
+              setHoverTargetId(targetId);
+            }
+            setDragBox((prev) =>
+              prev
+                ? { ...prev, targetSlotTop: slotTop, targetSlotDay: slotDay }
+                : prev
+            );
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [draggingStopId]);
+
   // Global pointer tracking while holding/dragging
   useEffect(() => {
-    const findStopIdAtPoint = (x: number, y: number): string | null => {
-      const els = document.elementsFromPoint(x, y);
-      for (const el of els) {
-        if (!(el instanceof HTMLElement)) continue;
-        const row = el.closest<HTMLElement>('[data-stop-id]');
-        const id = row?.dataset.stopId;
-        if (id) return id;
-      }
-      return null;
-    };
-
     const handlePointerMove = (e: PointerEvent) => {
       const pending = holdPendingRef.current;
       if (pending && e.pointerId === pending.pointerId && !draggingStopIdRef.current) {
@@ -144,10 +341,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         if (pending.isHandle && dist > 4) {
           clearHoldTimer();
           suppressClickRef.current = true;
-          draggingStopIdRef.current = pending.stopId;
-          setDraggingStopId(pending.stopId);
-          setDragPointer({ x: e.clientX, y: e.clientY });
-          setHoverTargetId(findStopIdAtPoint(e.clientX, e.clientY) ?? pending.stopId);
+          beginDragSession(pending.stopId, e.clientX, e.clientY);
         }
         return;
       }
@@ -155,9 +349,18 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       if (!draggingStopIdRef.current) return;
       if (pending && e.pointerId !== pending.pointerId) return;
 
+      latestPointerRef.current = { x: e.clientX, y: e.clientY };
       setDragPointer({ x: e.clientX, y: e.clientY });
-      const targetId = findStopIdAtPoint(e.clientX, e.clientY);
-      setHoverTargetId(targetId);
+
+      const layout = dragLayoutRef.current;
+      if (layout) {
+        const { targetId, slotTop, slotDay } = computeTargetForPointer(layout, e.clientY);
+        hoverTargetIdRef.current = targetId;
+        setHoverTargetId(targetId);
+        setDragBox((prev) =>
+          prev ? { ...prev, targetSlotTop: slotTop, targetSlotDay: slotDay } : prev
+        );
+      }
     };
 
     const finishPointer = (shouldCommitSwap: boolean, e: PointerEvent) => {
@@ -175,8 +378,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       setDraggingStopId(null);
       setHoverTargetId(null);
       setDragPointer(null);
+      setDragBox(null);
       draggingStopIdRef.current = null;
       hoverTargetIdRef.current = null;
+      dragLayoutRef.current = null;
+      latestPointerRef.current = null;
 
       window.setTimeout(() => {
         suppressClickRef.current = false;
@@ -256,10 +462,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       } catch {
         // Vibration not supported
       }
-      draggingStopIdRef.current = stopId;
-      setDraggingStopId(stopId);
-      setHoverTargetId(stopId);
-      setDragPointer({ x: pending.latestX, y: pending.latestY });
+      beginDragSession(stopId, pending.latestX, pending.latestY);
     }, delayMs);
   };
 
@@ -378,296 +581,179 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
       {/* Timetable Body */}
       {(() => {
-        const renderDayTable = (dayStops: MapStopItem[]) => (
-          <table className="w-full text-left border-collapse table-fixed">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
-                <th
-                  className={`py-2 px-2 sm:px-3 whitespace-nowrap ${
-                    showDragColumn ? 'w-[74px] sm:w-[116px]' : 'w-[58px] sm:w-[92px]'
-                  }`}
+        const renderDayTable = (dayStops: MapStopItem[], dayNumber: number) => {
+          const sameDayShiftActive = Boolean(
+            draggingStopId &&
+              dragBox &&
+              draggedStop &&
+              draggedStop.dayNumber === dayNumber &&
+              (!targetStop || targetStop.dayNumber === dayNumber)
+          );
+          const showDropSlot = Boolean(
+            sameDayShiftActive &&
+              dragBox &&
+              dragBox.targetSlotDay === dayNumber &&
+              dragBox.targetSlotTop !== null
+          );
+          const dragIdxInDay = draggingStopId
+            ? dayStops.findIndex((s) => s.id === draggingStopId)
+            : -1;
+          const targetIdxInDay =
+            targetStop && targetStop.dayNumber === dayNumber
+              ? dayStops.findIndex((s) => s.id === targetStop.id)
+              : -1;
+
+          return (
+            <div
+              ref={(el) => {
+                if (el) tableWrapperRefs.current.set(dayNumber, el);
+                else tableWrapperRefs.current.delete(dayNumber);
+              }}
+              className="relative bg-white"
+            >
+              {showDropSlot && dragBox && dragBox.targetSlotTop !== null && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    top: `${dragBox.targetSlotTop + 3}px`,
+                    height: `${Math.max(24, dragBox.height - 6)}px`,
+                    transition: 'top 180ms cubic-bezier(0.2, 0.9, 0.2, 1)',
+                  }}
+                  className="absolute left-1.5 right-1.5 z-0 pointer-events-none rounded-lg border-2 border-dashed border-blue-400/90 bg-blue-50/80 flex items-center justify-center animate-drop-slot"
                 >
-                  Time
-                </th>
-                <th className="py-2 px-2 sm:px-3">Place</th>
-                <th className="hidden sm:table-cell py-2 px-3 sm:w-[180px] lg:w-[240px]">
-                  Location
-                </th>
-                <th className="py-2 px-2 sm:px-4 w-[62px] sm:w-[104px] text-right whitespace-nowrap">
-                  <span className="sr-only sm:not-sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-              {dayStops.map((stop, idx) => {
-                const isSelected = selectedStopId === stop.id;
-                const isDragged = draggingStopId === stop.id;
-                const isDropTarget =
-                  hoverTargetId === stop.id && draggingStopId !== null && draggingStopId !== stop.id;
-                const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
-                const isTransit = stop.category === 'transit';
-                const travelInfo = isTransit ? parseTravelStopTitle(stop.placeName) : null;
-                const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
-                const travelDuration = isTransit
-                  ? formatTravelDuration(stop.startTime, stop.endTime)
-                  : '';
-                const highlight = !isTransit
-                  ? detectStopHighlight(stop.placeName, stop.notes)
-                  : null;
-                const isPinnedMilestone =
-                  highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
-
-                let transitPrevPlace: MapStopItem | null = null;
-                let transitNextPlace: MapStopItem | null = null;
-                if (isTransit) {
-                  for (let i = idx - 1; i >= 0; i -= 1) {
-                    const candidate = dayStops[i];
-                    if (candidate.category !== 'transit') {
-                      transitPrevPlace = candidate;
-                      break;
-                    }
-                  }
-                  for (let i = idx + 1; i < dayStops.length; i += 1) {
-                    const candidate = dayStops[i];
-                    if (candidate.category !== 'transit') {
-                      transitNextPlace = candidate;
-                      break;
-                    }
-                  }
-                }
-                const isRequiredTransit = Boolean(
-                  isTransit &&
-                    transitPrevPlace &&
-                    transitNextPlace &&
-                    detectStopHighlight(
-                      transitPrevPlace.placeName,
-                      transitPrevPlace.notes
-                    )?.type !== 'start_trip' &&
-                    detectStopHighlight(
-                      transitNextPlace.placeName,
-                      transitNextPlace.notes
-                    )?.type !== 'arrive_home'
-                );
-                const canAdjustExistingTransit = Boolean(
-                  travelMode && canEdit && isTransit && transitPrevPlace && transitNextPlace
-                );
-                const isCompactTransit = isTransit && !travelMode;
-
-                const rowCanDrag = canDrag && !isPinnedMilestone;
-
-                return (
-                  <React.Fragment key={stop.id}>
-                    <tr
-                      data-stop-id={isPinnedMilestone ? undefined : stop.id}
-                      onPointerDown={
-                        rowCanDrag ? (e) => startHoldWatch(e, stop.id, false) : undefined
-                      }
-                      onClick={() => {
-                        if (canAdjustExistingTransit && transitPrevPlace && transitNextPlace) {
-                          setTravelMode(false);
-                          onOpenTravelPair?.({
-                            dayNumber: stop.dayNumber,
-                            fromStopId: transitPrevPlace.id,
-                            toStopId: transitNextPlace.id,
-                            existingTravelStopId: stop.id,
-                          });
-                          return;
-                        }
-                        handleStopClick(stop.id);
-                      }}
-                      style={rowCanDrag ? { WebkitTouchCallout: 'none' } : undefined}
-                      className={`cursor-pointer transition-all ${
-                        isDragged
-                          ? 'opacity-45 bg-blue-50/60'
-                          : isDropTarget
-                            ? 'bg-blue-50 ring-2 ring-inset ring-blue-600'
-                            : highlight
-                              ? `${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
-                              : isSelected
-                                ? 'bg-blue-50/50'
-                                : isTransit
-                                  ? travelMode
-                                    ? 'bg-cyan-50/75 hover:bg-cyan-100/80'
-                                    : 'bg-cyan-50/35 hover:bg-cyan-50/70'
-                                  : 'hover:bg-slate-50'
+                  <span className="text-[11px] font-medium text-blue-700/80">
+                    {targetStop ? 'Drop here' : 'Current slot'}
+                  </span>
+                </div>
+              )}
+              <table className="relative z-10 w-full text-left border-collapse table-fixed">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-500">
+                    <th
+                      className={`py-2 px-2 sm:px-3 whitespace-nowrap ${
+                        showDragColumn ? 'w-[74px] sm:w-[116px]' : 'w-[58px] sm:w-[92px]'
                       }`}
                     >
-                      <td
-                        className={`${
-                          isCompactTransit ? 'py-1 px-1.5 sm:px-3' : 'py-2 px-1.5 sm:px-3'
-                        } align-middle overflow-hidden ${
-                          highlight ? highlight.firstCellShadow : ''
-                        }`}
-                      >
-                        <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-                          {showDragColumn && (
-                            rowCanDrag ? (
-                              <div
-                                data-drag-handle="true"
-                                onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
-                                style={{ touchAction: 'none' }}
-                                className={`p-0.5 cursor-grab active:cursor-grabbing shrink-0 ${
-                                  highlight
-                                    ? 'text-white/60 hover:text-white'
-                                    : 'text-slate-300 hover:text-slate-600'
-                                }`}
-                                aria-label="Hold and drag to swap time"
-                              >
-                                <GripVertical className="w-3.5 h-3.5" />
-                              </div>
-                            ) : (
-                              <div className="w-4.5 shrink-0" aria-hidden="true" />
-                            )
-                          )}
-                          <div className="min-w-0">
-                            {isTransit ? (
-                              <div
-                                className={`font-mono tabular-nums leading-tight ${
-                                  travelMode
-                                    ? 'text-xs sm:text-sm font-bold text-cyan-900'
-                                    : 'text-[10px] sm:text-[11px] font-semibold text-cyan-800'
-                                }`}
-                              >
-                                {travelDuration || '—'}
-                              </div>
-                            ) : (
-                              <>
-                                <div
-                                  className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
-                                    highlight ? 'text-white' : 'text-slate-900'
-                                  }`}
-                                >
-                                  {stop.startTime}
-                                </div>
-                                <div
-                                  className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
-                                    highlight ? highlight.subTextClass : 'text-slate-500'
-                                  }`}
-                                >
-                                  {stop.endTime}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </td>
+                      Time
+                    </th>
+                    <th className="py-2 px-2 sm:px-3">Place</th>
+                    <th className="hidden sm:table-cell py-2 px-3 sm:w-[180px] lg:w-[240px]">
+                      Location
+                    </th>
+                    <th className="py-2 px-2 sm:px-4 w-[62px] sm:w-[104px] text-right whitespace-nowrap">
+                      <span className="sr-only sm:not-sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                  {dayStops.map((stop, idx) => {
+                    const isSelected = selectedStopId === stop.id;
+                    const isDragged = draggingStopId === stop.id;
+                    const isCrossDayTarget = Boolean(
+                      draggingStopId &&
+                        draggedStop &&
+                        targetStop &&
+                        targetStop.dayNumber !== draggedStop.dayNumber &&
+                        targetStop.id === stop.id
+                    );
+                    const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
+                    const isTransit = stop.category === 'transit';
+                    const travelInfo = isTransit ? parseTravelStopTitle(stop.placeName) : null;
+                    const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
+                    const travelDuration = isTransit
+                      ? formatTravelDuration(stop.startTime, stop.endTime)
+                      : '';
+                    const highlight = !isTransit
+                      ? detectStopHighlight(stop.placeName, stop.notes)
+                      : null;
+                    const isPinnedMilestone =
+                      highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
 
-                      <td
-                        className={`${
-                          isCompactTransit ? 'py-1 px-2 sm:px-3' : 'py-2 px-2 sm:px-3'
-                        } align-middle min-w-0`}
-                      >
-                        <div className="min-w-0">
-                          {isDropTarget && draggedStop && (
-                            <div className="mb-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-medium">
-                              <ArrowLeftRight className="w-2.5 h-2.5" />
-                              <span>
-                                {draggedStop.category === 'transit'
-                                  ? `Move ${formatTravelDuration(draggedStop.startTime, draggedStop.endTime) || 'travel'} here`
-                                  : isTransit
-                                    ? 'Reorder here'
-                                    : `Swap to ${draggedStop.startTime}${draggedStop.endTime !== draggedStop.startTime ? `–${draggedStop.endTime}` : ''}`}
-                              </span>
-                            </div>
-                          )}
-                          {isTransit && travelInfo && TravelIcon ? (
-                            isCompactTransit ? (
-                              <div className="flex items-center gap-1.5 min-w-0 py-0.5">
-                                <TravelIcon
-                                  className="w-3.5 h-3.5 text-cyan-700 shrink-0"
-                                  aria-label={travelInfo.mode}
-                                />
-                              </div>
-                            ) : (
-                              <>
-                                <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex items-center gap-1.5 min-w-0">
-                                  <TravelIcon
-                                    className="w-4 h-4 text-cyan-700 shrink-0"
-                                    aria-label={travelInfo.mode}
-                                  />
-                                  <span className="break-words min-w-0">{travelInfo.route}</span>
-                                </div>
-                                {stop.notes && (
-                                  <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
-                                    {stop.notes}
-                                  </div>
-                                )}
-                              </>
-                            )
-                          ) : highlight ? (
-                            <>
-                              <div className="font-semibold text-white text-xs sm:text-sm leading-[1.65] break-words">
-                                {stop.placeName}
-                              </div>
-                              {(stop.formattedAddress || stop.notes) && (
-                                <div
-                                  className={`text-[11px] leading-[1.6] break-words ${highlight.subTextClass}`}
-                                >
-                                  <span className="sm:hidden">
-                                    {stop.formattedAddress || stop.notes}
-                                  </span>
-                                  <span className="hidden sm:inline max-w-[240px]">
-                                    {stop.notes || stop.formattedAddress}
-                                  </span>
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] break-words">
-                                {stop.placeName}
-                              </div>
-                              <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                                <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
-                                {(stop.formattedAddress || stop.notes) && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="break-words sm:hidden">
-                                      {stop.formattedAddress || stop.notes}
-                                    </span>
-                                    <span className="hidden sm:inline break-words max-w-[240px]">
-                                      {stop.notes || stop.formattedAddress}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </td>
+                    let transitPrevPlace: MapStopItem | null = null;
+                    let transitNextPlace: MapStopItem | null = null;
+                    if (isTransit) {
+                      for (let i = idx - 1; i >= 0; i -= 1) {
+                        const candidate = dayStops[i];
+                        if (candidate.category !== 'transit') {
+                          transitPrevPlace = candidate;
+                          break;
+                        }
+                      }
+                      for (let i = idx + 1; i < dayStops.length; i += 1) {
+                        const candidate = dayStops[i];
+                        if (candidate.category !== 'transit') {
+                          transitNextPlace = candidate;
+                          break;
+                        }
+                      }
+                    }
+                    const isRequiredTransit = Boolean(
+                      isTransit &&
+                        transitPrevPlace &&
+                        transitNextPlace &&
+                        detectStopHighlight(
+                          transitPrevPlace.placeName,
+                          transitPrevPlace.notes
+                        )?.type !== 'start_trip' &&
+                        detectStopHighlight(
+                          transitNextPlace.placeName,
+                          transitNextPlace.notes
+                        )?.type !== 'arrive_home'
+                    );
+                    const canAdjustExistingTransit = Boolean(
+                      travelMode && canEdit && isTransit && transitPrevPlace && transitNextPlace
+                    );
+                    const isCompactTransit = isTransit && !travelMode;
 
-                      <td
-                        className={`hidden sm:table-cell ${
-                          isCompactTransit ? 'py-1 px-3' : 'py-2 px-3'
-                        } align-middle`}
-                      >
-                        <div
-                          className={`text-xs leading-[1.6] break-words max-w-[240px] ${
-                            highlight
-                              ? highlight.subTextClass
-                              : isTransit
-                                ? 'text-cyan-800'
-                                : 'text-slate-700'
-                          }`}
-                        >
-                          {isTransit
-                            ? travelMode && travelInfo
-                              ? travelInfo.mode
-                              : ''
-                            : stop.formattedAddress || '—'}
-                        </div>
-                      </td>
+                    const rowCanDrag = canDrag && !isPinnedMilestone;
 
-                      <td
-                        className={`${
-                          isCompactTransit ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
-                        } align-middle text-right whitespace-nowrap`}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {canAdjustExistingTransit && transitPrevPlace && transitNextPlace ? (
-                          <button
-                            type="button"
-                            onClick={() => {
+                    let shiftY = 0;
+                    if (
+                      sameDayShiftActive &&
+                      dragBox &&
+                      dragIdxInDay >= 0 &&
+                      targetIdxInDay >= 0 &&
+                      dragIdxInDay !== targetIdxInDay
+                    ) {
+                      if (
+                        dragIdxInDay < targetIdxInDay &&
+                        idx > dragIdxInDay &&
+                        idx <= targetIdxInDay
+                      ) {
+                        shiftY = -dragBox.height;
+                      } else if (
+                        dragIdxInDay > targetIdxInDay &&
+                        idx >= targetIdxInDay &&
+                        idx < dragIdxInDay
+                      ) {
+                        shiftY = dragBox.height;
+                      }
+                    }
+
+                    const rowStyle: React.CSSProperties = {
+                      ...(rowCanDrag ? { WebkitTouchCallout: 'none' } : {}),
+                      ...(draggingStopId
+                        ? {
+                            transform: `translate3d(0, ${shiftY}px, 0)`,
+                            transition:
+                              'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
+                          }
+                        : {}),
+                    };
+
+                    return (
+                      <React.Fragment key={stop.id}>
+                        <tr
+                          ref={(el) => {
+                            if (el) rowRefs.current.set(stop.id, el);
+                            else rowRefs.current.delete(stop.id);
+                          }}
+                          data-stop-id={isPinnedMilestone ? undefined : stop.id}
+                          onPointerDown={
+                            rowCanDrag ? (e) => startHoldWatch(e, stop.id, false) : undefined
+                          }
+                          onClick={() => {
+                            if (canAdjustExistingTransit && transitPrevPlace && transitNextPlace) {
                               setTravelMode(false);
                               onOpenTravelPair?.({
                                 dayNumber: stop.dayNumber,
@@ -675,55 +761,257 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 toStopId: transitNextPlace.id,
                                 existingTravelStopId: stop.id,
                               });
-                            }}
-                            className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg transition-colors"
-                            aria-label={`Adjust travel ${stop.placeName}`}
+                              return;
+                            }
+                            handleStopClick(stop.id);
+                          }}
+                          style={rowStyle}
+                          className={`cursor-pointer ${
+                            isDragged
+                              ? 'opacity-0 pointer-events-none relative z-0'
+                              : isCrossDayTarget
+                                ? 'relative z-10 bg-blue-50 ring-2 ring-inset ring-blue-600'
+                                : highlight
+                                  ? `relative z-10 ${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
+                                  : isSelected
+                                    ? 'relative z-10 bg-blue-50'
+                                    : isTransit
+                                      ? travelMode
+                                        ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
+                                        : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
+                                      : 'relative z-10 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <td
+                            className={`${
+                              isCompactTransit ? 'py-1 px-1.5 sm:px-3' : 'py-2 px-1.5 sm:px-3'
+                            } align-middle overflow-hidden ${
+                              highlight ? highlight.firstCellShadow : ''
+                            }`}
                           >
-                            <Edit3 className="w-3 h-3" />
-                            <span className="hidden sm:inline">Adjust</span>
-                          </button>
-                        ) : (
-                          <div className="inline-flex items-center gap-0.5 sm:gap-1">
-                            {canEdit && onEditStop && (
+                            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+                              {showDragColumn && (
+                                rowCanDrag ? (
+                                  <div
+                                    data-drag-handle="true"
+                                    onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
+                                    style={{ touchAction: 'none' }}
+                                    className={`p-0.5 cursor-grab active:cursor-grabbing shrink-0 ${
+                                      highlight
+                                        ? 'text-white/60 hover:text-white'
+                                        : 'text-slate-300 hover:text-slate-600'
+                                    }`}
+                                    aria-label="Hold and drag to reorder"
+                                  >
+                                    <GripVertical className="w-3.5 h-3.5" />
+                                  </div>
+                                ) : (
+                                  <div className="w-4.5 shrink-0" aria-hidden="true" />
+                                )
+                              )}
+                              <div className="min-w-0">
+                                {isTransit ? (
+                                  <div
+                                    className={`font-mono tabular-nums leading-tight ${
+                                      travelMode
+                                        ? 'text-xs sm:text-sm font-bold text-cyan-900'
+                                        : 'text-[10px] sm:text-[11px] font-semibold text-cyan-800'
+                                    }`}
+                                  >
+                                    {travelDuration || '—'}
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div
+                                      className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
+                                        highlight ? 'text-white' : 'text-slate-900'
+                                      }`}
+                                    >
+                                      {stop.startTime}
+                                    </div>
+                                    <div
+                                      className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
+                                        highlight ? highlight.subTextClass : 'text-slate-500'
+                                      }`}
+                                    >
+                                      {stop.endTime}
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          <td
+                            className={`${
+                              isCompactTransit ? 'py-1 px-2 sm:px-3' : 'py-2 px-2 sm:px-3'
+                            } align-middle min-w-0`}
+                          >
+                            <div className="min-w-0">
+                              {isCrossDayTarget && draggedStop && (
+                                <div className="mb-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-medium">
+                                  <ArrowLeftRight className="w-2.5 h-2.5" />
+                                  <span>
+                                    {`Swap with Day ${draggedStop.dayNumber} · ${draggedStop.placeName}`}
+                                  </span>
+                                </div>
+                              )}
+                              {isTransit && travelInfo && TravelIcon ? (
+                                isCompactTransit ? (
+                                  <div className="flex items-center gap-1.5 min-w-0 py-0.5">
+                                    <TravelIcon
+                                      className="w-3.5 h-3.5 text-cyan-700 shrink-0"
+                                      aria-label={travelInfo.mode}
+                                    />
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex items-center gap-1.5 min-w-0">
+                                      <TravelIcon
+                                        className="w-4 h-4 text-cyan-700 shrink-0"
+                                        aria-label={travelInfo.mode}
+                                      />
+                                      <span className="break-words min-w-0">{travelInfo.route}</span>
+                                    </div>
+                                    {stop.notes && (
+                                      <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
+                                        {stop.notes}
+                                      </div>
+                                    )}
+                                  </>
+                                )
+                              ) : highlight ? (
+                                <>
+                                  <div className="font-semibold text-white text-xs sm:text-sm leading-[1.65] break-words">
+                                    {stop.placeName}
+                                  </div>
+                                  {(stop.formattedAddress || stop.notes) && (
+                                    <div
+                                      className={`text-[11px] leading-[1.6] break-words ${highlight.subTextClass}`}
+                                    >
+                                      <span className="sm:hidden">
+                                        {stop.formattedAddress || stop.notes}
+                                      </span>
+                                      <span className="hidden sm:inline max-w-[240px]">
+                                        {stop.notes || stop.formattedAddress}
+                                      </span>
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] break-words">
+                                    {stop.placeName}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                                    <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
+                                    {(stop.formattedAddress || stop.notes) && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="break-words sm:hidden">
+                                          {stop.formattedAddress || stop.notes}
+                                        </span>
+                                        <span className="hidden sm:inline break-words max-w-[240px]">
+                                          {stop.notes || stop.formattedAddress}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </td>
+
+                          <td
+                            className={`hidden sm:table-cell ${
+                              isCompactTransit ? 'py-1 px-3' : 'py-2 px-3'
+                            } align-middle`}
+                          >
+                            <div
+                              className={`text-xs leading-[1.6] break-words max-w-[240px] ${
+                                highlight
+                                  ? highlight.subTextClass
+                                  : isTransit
+                                    ? 'text-cyan-800'
+                                    : 'text-slate-700'
+                              }`}
+                            >
+                              {isTransit
+                                ? travelMode && travelInfo
+                                  ? travelInfo.mode
+                                  : ''
+                                : stop.formattedAddress || '—'}
+                            </div>
+                          </td>
+
+                          <td
+                            className={`${
+                              isCompactTransit ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
+                            } align-middle text-right whitespace-nowrap`}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {canAdjustExistingTransit && transitPrevPlace && transitNextPlace ? (
                               <button
                                 type="button"
-                                onClick={() => onEditStop(stop)}
-                                className={`${
-                                  isCompactTransit ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
-                                } rounded-md transition-colors ${
-                                  highlight
-                                    ? 'text-white/80 hover:text-white hover:bg-white/15'
-                                    : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
-                                }`}
-                                aria-label={`Edit ${stop.placeName}`}
+                                onClick={() => {
+                                  setTravelMode(false);
+                                  onOpenTravelPair?.({
+                                    dayNumber: stop.dayNumber,
+                                    fromStopId: transitPrevPlace.id,
+                                    toStopId: transitNextPlace.id,
+                                    existingTravelStopId: stop.id,
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg transition-colors"
+                                aria-label={`Adjust travel ${stop.placeName}`}
                               >
-                                <Edit3 className="w-3.5 h-3.5" />
+                                <Edit3 className="w-3 h-3" />
+                                <span className="hidden sm:inline">Adjust</span>
                               </button>
+                            ) : (
+                              <div className="inline-flex items-center gap-0.5 sm:gap-1">
+                                {canEdit && onEditStop && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onEditStop(stop)}
+                                    className={`${
+                                      isCompactTransit ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
+                                    } rounded-md transition-colors ${
+                                      highlight
+                                        ? 'text-white/80 hover:text-white hover:bg-white/15'
+                                        : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
+                                    }`}
+                                    aria-label={`Edit ${stop.placeName}`}
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {canEdit && onDeleteStop && (!isTransit || !isRequiredTransit) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteStop(stop)}
+                                    className={`p-1 sm:p-1.5 rounded-md transition-colors ${
+                                      highlight
+                                        ? 'text-white/80 hover:text-white hover:bg-white/15'
+                                        : 'text-slate-500 hover:text-red-700 hover:bg-red-50'
+                                    }`}
+                                    aria-label={`Remove ${stop.placeName}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             )}
-                            {canEdit && onDeleteStop && (!isTransit || !isRequiredTransit) && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteStop(stop)}
-                                className={`p-1 sm:p-1.5 rounded-md transition-colors ${
-                                  highlight
-                                    ? 'text-white/80 hover:text-white hover:bg-white/15'
-                                    : 'text-slate-500 hover:text-red-700 hover:bg-red-50'
-                                }`}
-                                aria-label={`Remove ${stop.placeName}`}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        );
+                          </td>
+                        </tr>
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        };
 
         const renderDayHeader = (dayNumber: number, showQuickAdd: boolean) => {
           const formattedDate = formatDayHeadingDate(startDate, dayNumber);
@@ -814,7 +1102,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         )}
                       </div>
                     ) : (
-                      renderDayTable(dayStops)
+                      renderDayTable(dayStops, dayNum)
                     )}
                   </section>
                 );
@@ -849,53 +1137,140 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 )}
               </div>
             ) : (
-              renderDayTable(visibleStops)
+              renderDayTable(visibleStops, selectedDay)
             )}
           </div>
         );
       })()}
 
-      {/* Floating Drag Preview Pill (clamped inside viewport so never cut off left/right/top) */}
-      {draggedStop && dragPointer && (() => {
-        const vw = typeof window !== 'undefined' ? window.innerWidth : 375;
-        const clampedX = Math.max(132, Math.min(vw - 132, dragPointer.x));
-        const showBelow = dragPointer.y < 105;
+      {/* Floating Lifted Row Clone */}
+      {draggedStop && dragPointer && dragBox && (() => {
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+        const clampedTop = Math.max(
+          8,
+          Math.min(vh - dragBox.height - 8, dragPointer.y - dragBox.grabOffsetY)
+        );
+        const deltaX = Math.max(-14, Math.min(14, (dragPointer.x - dragBox.startX) * 0.16));
         const draggedIsTransit = draggedStop.category === 'transit';
-        const draggedTitle = draggedIsTransit
-          ? parseTravelStopTitle(draggedStop.placeName).route
-          : draggedStop.placeName;
+        const travelInfo = draggedIsTransit
+          ? parseTravelStopTitle(draggedStop.placeName)
+          : null;
+        const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
+        const highlight = !draggedIsTransit
+          ? detectStopHighlight(draggedStop.placeName, draggedStop.notes)
+          : null;
+        const catMeta = CATEGORY_META[draggedStop.category] ?? CATEGORY_META.sightseeing;
         const draggedTimeLabel = draggedIsTransit
-          ? formatTravelDuration(draggedStop.startTime, draggedStop.endTime)
-          : draggedStop.startTime === draggedStop.endTime
-            ? draggedStop.startTime
-            : `${draggedStop.startTime}–${draggedStop.endTime}`;
+          ? formatTravelDuration(draggedStop.startTime, draggedStop.endTime) || '—'
+          : draggedStop.startTime;
+
+        const isCrossDay = Boolean(
+          targetStop && targetStop.dayNumber !== draggedStop.dayNumber
+        );
+        const targetBadge = targetStop
+          ? isCrossDay
+            ? `Day ${targetStop.dayNumber}`
+            : draggedIsTransit
+              ? 'Move leg'
+              : 'Drop here'
+          : 'Hold & drag';
+
         return (
           <div
             style={{
-              left: `${clampedX}px`,
-              top: `${dragPointer.y}px`,
-              transform: showBelow ? 'translate(-50%, 24px)' : 'translate(-50%, -135%)',
+              left: `${dragBox.left}px`,
+              top: `${clampedTop}px`,
+              width: `${dragBox.width}px`,
+              transform: `translate3d(${deltaX}px, 0, 0)`,
             }}
-            className="fixed z-50 pointer-events-none w-max max-w-[240px] bg-slate-900 text-white rounded-xl px-3 py-2 shadow-xl border border-slate-700"
+            className="fixed z-50 pointer-events-none"
           >
-            <div className="text-xs font-semibold leading-[1.5] truncate">
-              {draggedTitle}
-            </div>
-            <div className="text-[10px] font-mono text-blue-300 tabular-nums flex items-center gap-1 mt-0.5">
-              {targetStop ? (
-                <>
-                  <ArrowLeftRight className="w-3 h-3 shrink-0" />
-                  <span className="truncate font-sans">
-                    {draggedIsTransit
-                      ? `Move (${draggedTimeLabel}) → ${targetStop.category === 'transit' ? parseTravelStopTitle(targetStop.placeName).route : targetStop.placeName}`
-                      : targetStop.category === 'transit'
-                        ? `Move before ${parseTravelStopTitle(targetStop.placeName).route}`
-                        : `Swap ${targetStop.startTime}${targetStop.endTime !== targetStop.startTime ? `–${targetStop.endTime}` : ''}`}
-                  </span>
-                </>
-              ) : (
-                <span>{draggedTimeLabel}</span>
-              )}
+            <div
+              style={{ minHeight: `${dragBox.height}px` }}
+              className={`animate-drag-lift rounded-xl border px-2 sm:px-3 py-1.5 flex items-center justify-between gap-2 sm:gap-3 ${
+                highlight
+                  ? `${highlight.rowClass} border-slate-600 text-white`
+                  : draggedIsTransit
+                    ? 'bg-cyan-50 border-cyan-400 text-cyan-950'
+                    : 'bg-white border-blue-400 text-slate-900 ring-2 ring-blue-500/25'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+                <GripVertical
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    highlight ? 'text-blue-300' : 'text-blue-600'
+                  }`}
+                />
+                <div className="w-[46px] sm:w-[68px] shrink-0">
+                  <div
+                    className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
+                      highlight
+                        ? 'text-white'
+                        : draggedIsTransit
+                          ? 'text-cyan-900'
+                          : 'text-slate-900'
+                    }`}
+                  >
+                    {draggedTimeLabel}
+                  </div>
+                  {!draggedIsTransit && (
+                    <div
+                      className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
+                        highlight ? highlight.subTextClass : 'text-slate-500'
+                      }`}
+                    >
+                      {draggedStop.endTime}
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  {draggedIsTransit && travelInfo && TravelIcon ? (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <TravelIcon className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                      <span className="text-xs sm:text-sm font-medium truncate">
+                        {travelInfo.route}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        className={`text-xs sm:text-sm font-semibold truncate ${
+                          highlight ? 'text-white' : 'text-slate-900'
+                        }`}
+                      >
+                        {draggedStop.placeName}
+                      </div>
+                      {!highlight && (
+                        <div className="text-[11px] text-slate-500 truncate">
+                          <span className={`font-medium ${catMeta.color}`}>
+                            {catMeta.label}
+                          </span>
+                          {draggedStop.formattedAddress && (
+                            <span className="hidden sm:inline">
+                              {' '}
+                              · {draggedStop.formattedAddress}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                  targetStop
+                    ? 'bg-blue-600 text-white'
+                    : highlight
+                      ? 'bg-white/15 text-white/90'
+                      : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {isCrossDay && <ArrowLeftRight className="w-2.5 h-2.5" />}
+                <span>{targetBadge}</span>
+              </span>
             </div>
           </div>
         );

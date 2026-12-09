@@ -1481,8 +1481,11 @@ export async function reorderTimetableStops(
   const path = `trips/${tripId}/stops/${stopA.id}`;
 
   const preferredTransitIds = new Set<string>();
-  if (stopA.category === 'transit') preferredTransitIds.add(stopA.id);
-  if (stopB.category === 'transit') preferredTransitIds.add(stopB.id);
+  if (stopA.category === 'transit') {
+    preferredTransitIds.add(stopA.id);
+  } else if (stopB.category === 'transit') {
+    preferredTransitIds.add(stopB.id);
+  }
 
   try {
     const plans: DayPlanResult[] = [];
@@ -1496,14 +1499,10 @@ export async function reorderTimetableStops(
       const anchorStartMins = parseTimeMinutes(dayList[0].startTime);
       let nextOrder = [...dayList];
 
-      if ((stopA.category === 'transit') !== (stopB.category === 'transit')) {
-        const [moved] = nextOrder.splice(idxA, 1);
-        nextOrder.splice(idxB, 0, moved);
+      const [moved] = nextOrder.splice(idxA, 1);
+      nextOrder.splice(idxB, 0, moved);
+      if (stopA.category === 'transit' || stopB.category === 'transit') {
         nextOrder = clampTransitInsidePlaces(nextOrder);
-      } else {
-        const temp = nextOrder[idxA];
-        nextOrder[idxA] = nextOrder[idxB];
-        nextOrder[idxB] = temp;
       }
 
       plans.push(
