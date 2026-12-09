@@ -1,5 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Clock, Navigation, X } from 'lucide-react';
+import { useMapsLibrary } from '@vis.gl/react-google-maps';
+import {
+  ArrowRight,
+  Clock,
+  ExternalLink,
+  MapPin,
+  Navigation,
+  RefreshCw,
+  X,
+} from 'lucide-react';
+import {
+  buildGoogleMapsDirectionsUrl,
+  computeLiveTravelRoute,
+} from '../lib/googleMaps';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   parseTravelStopTitle,
@@ -22,6 +35,7 @@ interface TravelModalProps {
   isOpen: boolean;
   dayCount: number;
   defaultDay: number;
+  tripStartDate?: string;
   existingStops: MapStopItem[];
   initialPair?: TravelPairSelection | null;
   onClose: () => void;
@@ -67,6 +81,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   isOpen,
   dayCount,
   defaultDay,
+  tripStartDate,
   existingStops,
   initialPair,
   onClose,
@@ -81,6 +96,15 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const routesLib = useMapsLibrary('routes');
+  const [isCalculatingRoute, setIsCalculatingRoute] = useState(false);
+  const [routeCalcInfo, setRouteCalcInfo] = useState<{
+    distanceLabel: string;
+    durationLabel: string;
+    usedTraffic: boolean;
+  } | null>(null);
+  const [routeCalcError, setRouteCalcError] = useState<string | null>(null);
+
   const dayPlaces = useMemo(
     () =>
       existingStops.filter(
@@ -92,6 +116,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setRouteCalcInfo(null);
+    setRouteCalcError(null);
+    setIsCalculatingRoute(false);
 
     if (initialPair) {
       setDayNumber(initialPair.dayNumber);
@@ -243,6 +270,8 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
   const handleSelectDay = (nextDay: number) => {
     setDayNumber(nextDay);
+    setRouteCalcInfo(null);
+    setRouteCalcError(null);
     const places = existingStops.filter(
       (s) => s.dayNumber === nextDay && s.category !== 'transit'
     );
@@ -264,12 +293,58 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
   const handlePickFromStop = (id: string) => {
     setFromStopId(id);
+    setRouteCalcInfo(null);
+    setRouteCalcError(null);
     const idx = dayPlaces.findIndex((s) => s.id === id);
     if (idx >= 0 && idx + 1 < dayPlaces.length) {
       const next = dayPlaces[idx + 1];
       setToStopId(next.id);
       const gap = toMinutes(next.startTime) - toMinutes(dayPlaces[idx].endTime);
       setDurationMins(gap > 0 ? gap : 30);
+    }
+  };
+
+  const handleSelectMode = (nextMode: TravelMode) => {
+    setMode(nextMode);
+    setRouteCalcInfo(null);
+    setRouteCalcError(null);
+  };
+
+  const handleCalculateFromMaps = async () => {
+    if (!routesLib || !fromPlace || !toPlace || mode === 'Flight' || isCalculatingRoute) {
+      return;
+    }
+    if (fromPlace.id === toPlace.id) {
+      setRouteCalcError('Start and destination places must be different.');
+      return;
+    }
+    setIsCalculatingRoute(true);
+    setRouteCalcError(null);
+    setRouteCalcInfo(null);
+    try {
+      const res = await computeLiveTravelRoute({
+        routesLib,
+        fromStop: fromPlace,
+        toStop: toPlace,
+        mode,
+        tripStartDate,
+        dayNumber,
+        departureTime: fromPlace.endTime,
+      });
+      setDurationMins(res.durationMins);
+      setRouteCalcInfo({
+        distanceLabel: res.distanceLabel,
+        durationLabel: res.durationLabel,
+        usedTraffic: res.usedTraffic,
+      });
+    } catch (err: unknown) {
+      setRouteCalcError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to calculate travel time from Google Maps.'
+      );
+    } finally {
+      setIsCalculatingRoute(false);
     }
   };
 
@@ -296,6 +371,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
     setIsSubmitting(true);
     try {
+      const directionsUrl = buildGoogleMapsDirectionsUrl(fromPlace, toPlace, mode) ?? '';
       await onSave(
         {
           dayNumber,
@@ -306,6 +382,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           hasCoords: false,
           lat: 0,
           lng: 0,
+          mapsUrl: directionsUrl.slice(0, 1000),
           category: 'transit',
           customPhotoUrl: '',
           hasUploadedPhoto: false,
@@ -420,7 +497,11 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                       </label>
                       <select
                         value={toStopId}
-                        onChange={(e) => setToStopId(e.target.value)}
+                        onChange={(e) => {
+                          setToStopId(e.target.value);
+                          setRouteCalcInfo(null);
+                          setRouteCalcError(null);
+                        }}
                         className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                       >
                         {dayPlaces.map((p) => (
@@ -453,7 +534,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                         <button
                           key={m}
                           type="button"
-                          onClick={() => setMode(m)}
+                          onClick={() => handleSelectMode(m)}
                           aria-label={m}
                           title={m}
                           className={`py-2.5 px-1 flex items-center justify-center rounded-lg border transition-colors ${
@@ -469,11 +550,76 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                   </div>
                 </div>
 
-                {/* Travel Duration (Presets + iOS Wheel Picker) */}
+                {/* Real-Time Google Maps Route Calculation & Duration */}
                 <div className="space-y-2">
-                  <label className="block text-xs font-medium text-slate-700">
-                    Travel Duration
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Travel Duration
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {fromPlace && toPlace && mode !== 'Flight' && routesLib && (
+                        <button
+                          type="button"
+                          disabled={isCalculatingRoute || fromPlace.id === toPlace.id}
+                          onClick={() => void handleCalculateFromMaps()}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-50 rounded-lg transition-colors"
+                        >
+                          {isCalculatingRoute ? (
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <MapPin className="w-3 h-3" />
+                          )}
+                          <span>
+                            {isCalculatingRoute
+                              ? 'Calculating…'
+                              : 'Calculate via Google Maps'}
+                          </span>
+                        </button>
+                      )}
+                      {fromPlace &&
+                        toPlace &&
+                        (() => {
+                          const dirUrl = buildGoogleMapsDirectionsUrl(
+                            fromPlace,
+                            toPlace,
+                            mode
+                          );
+                          if (!dirUrl) return null;
+                          return (
+                            <a
+                              href={dirUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors"
+                              title="Open route in Google Maps"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Maps</span>
+                            </a>
+                          );
+                        })()}
+                    </div>
+                  </div>
+
+                  {routeCalcInfo && (
+                    <div className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                      <span>
+                        Google Maps:{' '}
+                        <span className="font-semibold">{routeCalcInfo.durationLabel}</span>
+                        {routeCalcInfo.distanceLabel
+                          ? ` · ${routeCalcInfo.distanceLabel}`
+                          : ''}
+                        {routeCalcInfo.usedTraffic ? ' (traffic-aware)' : ''}
+                      </span>
+                    </div>
+                  )}
+
+                  {routeCalcError && (
+                    <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                      {routeCalcError}
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                     {DURATION_PRESETS.map((preset) => (
                       <button

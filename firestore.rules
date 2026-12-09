@@ -120,7 +120,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
-          'formattedAddress', 'hasCoords', 'lat', 'lng', 'category',
+          'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
           'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdByUid',
           'createdAt', 'updatedAt'
         ])
@@ -143,6 +143,7 @@ service cloud.firestore {
         && data.lng is number
         && data.lng >= -180
         && data.lng <= 180
+        && (!('mapsUrl' in data) || (data.mapsUrl is string && data.mapsUrl.size() <= 1000))
         && isValidCategory(data.category)
         && data.customPhotoUrl is string
         && data.customPhotoUrl.size() <= 600
@@ -212,7 +213,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
-          'formattedAddress', 'hasCoords', 'lat', 'lng', 'category',
+          'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
           'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.shareId)
@@ -234,6 +235,7 @@ service cloud.firestore {
         && data.lng is number
         && data.lng >= -180
         && data.lng <= 180
+        && (!('mapsUrl' in data) || (data.mapsUrl is string && data.mapsUrl.size() <= 1000))
         && isValidCategory(data.category)
         && data.customPhotoUrl is string
         && data.customPhotoUrl.size() <= 600
@@ -364,8 +366,8 @@ service cloud.firestore {
           && isTripEditorData(getTrip(tripId).data)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
-            'hasCoords', 'lat', 'lng', 'category', 'customPhotoUrl', 'hasUploadedPhoto',
-            'notes', 'updatedAt'
+            'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
+            'hasUploadedPhoto', 'notes', 'updatedAt'
           ]);
 
         allow delete: if isValidId(tripId)
@@ -468,8 +470,8 @@ service cloud.firestore {
           && getSharedTrip(shareId).data.ownerUid == request.auth.uid
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
-            'hasCoords', 'lat', 'lng', 'category', 'customPhotoUrl', 'hasUploadedPhoto',
-            'notes', 'updatedAt'
+            'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
+            'hasUploadedPhoto', 'notes', 'updatedAt'
           ]);
 
         allow delete: if isValidId(shareId)

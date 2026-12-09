@@ -1,5 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Trash2, Upload, X } from 'lucide-react';
+import { useMapsLibrary } from '@vis.gl/react-google-maps';
+import {
+  Camera,
+  ExternalLink,
+  Link2,
+  MapPin,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
+import {
+  buildGoogleMapsUrl,
+  dispatchQuotaExceededIfNeeded,
+  parseGoogleMapsUrl,
+} from '../lib/googleMaps';
 import { compressImageFile } from '../lib/imageUtils';
 import {
   applyHighlightToPlaceName,
@@ -158,6 +174,15 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [hasCustomTime, setHasCustomTime] = useState(false);
   const [placeName, setPlaceName] = useState('');
   const [formattedAddress, setFormattedAddress] = useState('');
+  const [hasCoords, setHasCoords] = useState(false);
+  const [lat, setLat] = useState(0);
+  const [lng, setLng] = useState(0);
+  const [mapsUrl, setMapsUrl] = useState('');
+  const [placeSearchQuery, setPlaceSearchQuery] = useState('');
+  const [isFetchingPlace, setIsFetchingPlace] = useState(false);
+  const [mapsNotice, setMapsNotice] = useState<string | null>(null);
+  const [mapsError, setMapsError] = useState<string | null>(null);
+
   const [category, setCategory] = useState<PlaceCategory>('sightseeing');
   const [customPhotoUrl, setCustomPhotoUrl] = useState('');
   const [uploadedPhotoDataUrl, setUploadedPhotoDataUrl] = useState<string | null>(null);
@@ -170,9 +195,26 @@ export const StopModal: React.FC<StopModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const placesLib = useMapsLibrary('places');
+  const {
+    suggestions: placeSuggestions,
+    isLoading: isSearchingPlaces,
+    error: autocompleteError,
+    retry: retryAutocomplete,
+    resetSession,
+  } = useAutocompleteSuggestions(
+    placeSearchQuery,
+    Boolean(isOpen && placesLib)
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     setFormError(null);
+    setMapsNotice(null);
+    setMapsError(null);
+    setPlaceSearchQuery('');
+    setIsFetchingPlace(false);
+    resetSession();
     setTimeMode('range');
 
     if (initialStop) {
@@ -182,6 +224,10 @@ export const StopModal: React.FC<StopModalProps> = ({
       setHasCustomTime(true);
       setPlaceName(initialStop.placeName);
       setFormattedAddress(initialStop.formattedAddress);
+      setHasCoords(Boolean(initialStop.hasCoords));
+      setLat(initialStop.hasCoords ? initialStop.lat : 0);
+      setLng(initialStop.hasCoords ? initialStop.lng : 0);
+      setMapsUrl(initialStop.mapsUrl ?? '');
       setCategory(initialStop.category);
       setCustomPhotoUrl(initialStop.customPhotoUrl);
       setUploadedPhotoDataUrl(
@@ -197,13 +243,17 @@ export const StopModal: React.FC<StopModalProps> = ({
       setHasCustomTime(false);
       setPlaceName('');
       setFormattedAddress('');
+      setHasCoords(false);
+      setLat(0);
+      setLng(0);
+      setMapsUrl('');
       setCategory('sightseeing');
       setCustomPhotoUrl('');
       setUploadedPhotoDataUrl(null);
       setRemoveUploadedPhoto(false);
       setNotes('');
     }
-  }, [isOpen, initialStop, initialUploadedPhoto, defaultDay, existingStops]);
+  }, [isOpen, initialStop, initialUploadedPhoto, defaultDay, existingStops, resetSession]);
 
   const activeHighlight = useMemo(
     () => detectStopHighlight(placeName, notes),
@@ -433,6 +483,86 @@ export const StopModal: React.FC<StopModalProps> = ({
     }
   };
 
+  const handleSelectSuggestion = async (
+    suggestion: google.maps.places.AutocompleteSuggestion
+  ) => {
+    if (!suggestion.placePrediction) return;
+    setIsFetchingPlace(true);
+    setMapsError(null);
+    setMapsNotice(null);
+    try {
+      const place = suggestion.placePrediction.toPlace();
+      await place.fetchFields({
+        fields: ['displayName', 'formattedAddress', 'location', 'googleMapsURI'],
+      });
+      const fetchedName =
+        place.displayName?.trim() ||
+        suggestion.placePrediction.mainText?.text?.trim() ||
+        '';
+      if (fetchedName) {
+        setPlaceName(
+          activeHighlight ? `${activeHighlight.prefix}${fetchedName}` : fetchedName
+        );
+      }
+      if (place.formattedAddress) {
+        setFormattedAddress(place.formattedAddress);
+      }
+      if (place.location) {
+        const nextLat = place.location.lat();
+        const nextLng = place.location.lng();
+        setLat(nextLat);
+        setLng(nextLng);
+        setHasCoords(true);
+      }
+      const nextUri =
+        place.googleMapsURI ||
+        (place.location
+          ? `https://www.google.com/maps/search/?api=1&query=${place.location.lat()},${place.location.lng()}`
+          : '');
+      if (nextUri) {
+        setMapsUrl(nextUri);
+      }
+      setPlaceSearchQuery('');
+      resetSession();
+      if (place.location) {
+        setMapsNotice('Place linked from Google Maps.');
+      }
+    } catch (err: unknown) {
+      dispatchQuotaExceededIfNeeded(err);
+      setMapsError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load place details from Google Maps.'
+      );
+    } finally {
+      setIsFetchingPlace(false);
+    }
+  };
+
+  const handleMapsUrlChange = (rawValue: string) => {
+    setMapsUrl(rawValue);
+    setMapsError(null);
+    setMapsNotice(null);
+    const parsed = parseGoogleMapsUrl(rawValue);
+    if (parsed.hasCoords) {
+      setHasCoords(true);
+      setLat(parsed.lat);
+      setLng(parsed.lng);
+      if (!placeName.trim() && parsed.placeName) {
+        setPlaceName(parsed.placeName);
+      }
+      setMapsNotice(
+        `Coordinates detected (${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}).`
+      );
+    } else if (parsed.isShortLink) {
+      setMapsNotice(
+        'Short link saved. Search for the place above too if you want exact live travel calculation.'
+      );
+    } else if (parsed.placeName && !placeName.trim()) {
+      setPlaceName(parsed.placeName);
+    }
+  };
+
   const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -475,9 +605,10 @@ export const StopModal: React.FC<StopModalProps> = ({
           endTime: resolvedTimes.endTime,
           placeName: placeName.trim(),
           formattedAddress: formattedAddress.trim(),
-          hasCoords: Boolean(initialStop?.hasCoords),
-          lat: initialStop?.hasCoords ? initialStop.lat : 0,
-          lng: initialStop?.hasCoords ? initialStop.lng : 0,
+          hasCoords,
+          lat: hasCoords ? lat : 0,
+          lng: hasCoords ? lng : 0,
+          mapsUrl: mapsUrl.trim(),
           category,
           customPhotoUrl: customPhotoUrl.trim(),
           hasUploadedPhoto: Boolean(uploadedPhotoDataUrl || hasExistingUpload),
@@ -812,6 +943,157 @@ export const StopModal: React.FC<StopModalProps> = ({
                     </>
                   )}
                   .
+                </p>
+              )}
+            </div>
+
+            {/* Google Maps Place Search & Link */}
+            <div className="border border-slate-200 rounded-xl p-3 sm:p-3.5 space-y-2.5 bg-slate-50/60">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <MapPin className="w-3.5 h-3.5 text-blue-700" />
+                  <span>Google Maps Place &amp; Link (Optional)</span>
+                </div>
+                {hasCoords && (
+                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-800">
+                    <span>
+                      Pinned {lat.toFixed(4)}, {lng.toFixed(4)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHasCoords(false);
+                        setLat(0);
+                        setLng(0);
+                        setMapsNotice(null);
+                      }}
+                      className="text-emerald-700 hover:text-emerald-950 font-semibold"
+                      aria-label="Clear coordinates"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {placesLib && (
+                <div className="relative">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={placeSearchQuery}
+                      onChange={(e) => {
+                        setPlaceSearchQuery(e.target.value);
+                        setMapsError(null);
+                      }}
+                      placeholder="Search Google Maps to auto-fill place, address & pin..."
+                      className="w-full pl-8 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                    {(isSearchingPlaces || isFetchingPlace) && (
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
+                        {isFetchingPlace ? 'Loading…' : 'Searching…'}
+                      </span>
+                    )}
+                  </div>
+
+                  {autocompleteError && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                      <span>Could not search Google Maps right now.</span>
+                      <button
+                        type="button"
+                        onClick={retryAutocomplete}
+                        className="font-semibold underline hover:text-red-900 shrink-0"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+
+                  {placeSuggestions.length > 0 && (
+                    <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 shadow-sm">
+                      {placeSuggestions.map((s, idx) => {
+                        const pred = s.placePrediction;
+                        if (!pred) return null;
+                        return (
+                          <li key={pred.placeId || idx}>
+                            <button
+                              type="button"
+                              disabled={isFetchingPlace}
+                              onClick={() => void handleSelectSuggestion(s)}
+                              className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors flex items-start gap-2"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                              <span className="min-w-0">
+                                <span className="block text-xs font-medium text-slate-900 truncate">
+                                  {pred.mainText?.text || pred.text.text}
+                                </span>
+                                {pred.secondaryText?.text && (
+                                  <span className="block text-[11px] text-slate-500 truncate">
+                                    {pred.secondaryText.text}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Or paste Google Maps link
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1 min-w-0">
+                    <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="url"
+                      value={mapsUrl}
+                      onChange={(e) => handleMapsUrlChange(e.target.value)}
+                      maxLength={1000}
+                      placeholder="https://maps.google.com/... or https://maps.app.goo.gl/..."
+                      className="w-full pl-8 pr-2.5 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  {(() => {
+                    const previewHref = buildGoogleMapsUrl({
+                      placeName,
+                      formattedAddress,
+                      hasCoords,
+                      lat,
+                      lng,
+                      mapsUrl,
+                      category,
+                    });
+                    if (!previewHref) return null;
+                    return (
+                      <a
+                        href={previewHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-white border border-slate-300 hover:bg-blue-50 rounded-lg transition-colors shrink-0"
+                        title="Open in Google Maps"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Open</span>
+                      </a>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              {mapsNotice && (
+                <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                  {mapsNotice}
+                </p>
+              )}
+              {mapsError && (
+                <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                  {mapsError}
                 </p>
               )}
             </div>

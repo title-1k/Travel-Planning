@@ -44,6 +44,7 @@ export interface TripStop {
   hasCoords: boolean;
   lat: number;
   lng: number;
+  mapsUrl?: string;
   category: PlaceCategory;
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
@@ -71,6 +72,7 @@ export interface MapStopItem {
   hasCoords: boolean;
   lat: number;
   lng: number;
+  mapsUrl?: string;
   category: PlaceCategory;
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
@@ -105,6 +107,7 @@ export interface SharedTripStop {
   hasCoords: boolean;
   lat: number;
   lng: number;
+  mapsUrl?: string;
   category: PlaceCategory;
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;

@@ -1,0 +1,423 @@
+import type { TravelMode } from './travelMeta';
+import type { MapStopItem } from '../types/trip';
+
+export const GMP_ATTRIBUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
+export const GMP_QUOTA_EXCEEDED_EVENT = 'gmp-quota-exceeded';
+
+export interface ParsedGoogleMapsUrl {
+  validUrl: string;
+  isGoogleMapsLink: boolean;
+  isShortLink: boolean;
+  hasCoords: boolean;
+  lat: number;
+  lng: number;
+  placeName: string;
+}
+
+export function isValidHttpUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function isQuotaError(err: unknown): boolean {
+  if (!err) return false;
+  const anyErr = err as { status?: unknown; code?: unknown; message?: unknown };
+  const statusStr = String(anyErr.status ?? '').toUpperCase();
+  const codeStr = String(anyErr.code ?? '').toUpperCase();
+  const msgStr = String(anyErr.message ?? err ?? '').toUpperCase();
+  return (
+    statusStr === '429' ||
+    statusStr === 'RESOURCE_EXHAUSTED' ||
+    statusStr === 'OVER_QUERY_LIMIT' ||
+    codeStr === '429' ||
+    codeStr === 'RESOURCE_EXHAUSTED' ||
+    codeStr === 'OVER_QUERY_LIMIT' ||
+    msgStr.includes('429') ||
+    msgStr.includes('RESOURCE_EXHAUSTED') ||
+    msgStr.includes('OVER_QUERY_LIMIT') ||
+    msgStr.includes('OVERQUOTAMAPERROR') ||
+    msgStr.includes('QUOTAEXCEEDEDERROR')
+  );
+}
+
+export function dispatchQuotaExceededIfNeeded(err: unknown): boolean {
+  if (isQuotaError(err)) {
+    window.dispatchEvent(new CustomEvent(GMP_QUOTA_EXCEEDED_EVENT));
+    return true;
+  }
+  return false;
+}
+
+function decodeMapsSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, ' ')).trim();
+  } catch {
+    return raw.replace(/\+/g, ' ').trim();
+  }
+}
+
+function parseLatLngPair(raw: string): { lat: number; lng: number } | null {
+  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return null;
+  }
+  return { lat, lng };
+}
+
+export function parseGoogleMapsUrl(rawUrl: string): ParsedGoogleMapsUrl {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || !isValidHttpUrl(trimmed)) {
+    return {
+      validUrl: '',
+      isGoogleMapsLink: false,
+      isShortLink: false,
+      hasCoords: false,
+      lat: 0,
+      lng: 0,
+      placeName: '',
+    };
+  }
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return {
+      validUrl: '',
+      isGoogleMapsLink: false,
+      isShortLink: false,
+      hasCoords: false,
+      lat: 0,
+      lng: 0,
+      placeName: '',
+    };
+  }
+
+  const host = url.hostname.toLowerCase();
+  const isShortLink =
+    host === 'maps.app.goo.gl' ||
+    (host === 'goo.gl' && url.pathname.startsWith('/maps'));
+  const isGoogleMapsLink =
+    isShortLink ||
+    host === 'maps.google.com' ||
+    host.endsWith('.google.com') && url.pathname.startsWith('/maps') ||
+    host.includes('google.') && url.pathname.startsWith('/maps');
+
+  let hasCoords = false;
+  let lat = 0;
+  let lng = 0;
+  let placeName = '';
+
+  // 1. Exact pin marker coords in data param (!3dLAT!4dLNG)
+  const pinMatches = Array.from(
+    trimmed.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g)
+  );
+  if (pinMatches.length > 0) {
+    const last = pinMatches[pinMatches.length - 1];
+    const parsedLat = Number(last[1]);
+    const parsedLng = Number(last[2]);
+    if (
+      Number.isFinite(parsedLat) &&
+      Number.isFinite(parsedLng) &&
+      parsedLat >= -90 &&
+      parsedLat <= 90 &&
+      parsedLng >= -180 &&
+      parsedLng <= 180
+    ) {
+      hasCoords = true;
+      lat = parsedLat;
+      lng = parsedLng;
+    }
+  }
+
+  // 2. Fallback to @lat,lng viewport center in path
+  if (!hasCoords) {
+    const atMatch = url.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,|\/|$)/);
+    if (atMatch) {
+      const parsedLat = Number(atMatch[1]);
+      const parsedLng = Number(atMatch[2]);
+      if (
+        Number.isFinite(parsedLat) &&
+        Number.isFinite(parsedLng) &&
+        parsedLat >= -90 &&
+        parsedLat <= 90 &&
+        parsedLng >= -180 &&
+        parsedLng <= 180
+      ) {
+        hasCoords = true;
+        lat = parsedLat;
+        lng = parsedLng;
+      }
+    }
+  }
+
+  // 3. Fallback to ?q=lat,lng / ?query=lat,lng / ?ll=lat,lng
+  for (const paramKey of ['query', 'q', 'll', 'center', 'destination', 'sll']) {
+    const val = url.searchParams.get(paramKey);
+    if (!val) continue;
+    const coords = parseLatLngPair(val);
+    if (coords) {
+      if (!hasCoords) {
+        hasCoords = true;
+        lat = coords.lat;
+        lng = coords.lng;
+      }
+    } else if (!placeName && (paramKey === 'query' || paramKey === 'q')) {
+      placeName = decodeMapsSegment(val);
+    }
+  }
+
+  // 4. Extract place title from /maps/place/<name>/...
+  const placePathMatch = url.pathname.match(/\/maps\/place\/([^/]+)/);
+  if (placePathMatch && placePathMatch[1]) {
+    const decoded = decodeMapsSegment(placePathMatch[1]);
+    if (decoded && !parseLatLngPair(decoded)) {
+      placeName = decoded;
+    }
+  }
+
+  return {
+    validUrl: trimmed,
+    isGoogleMapsLink,
+    isShortLink,
+    hasCoords,
+    lat,
+    lng,
+    placeName,
+  };
+}
+
+export function buildGoogleMapsUrl(
+  stop: Pick<
+    MapStopItem,
+    'placeName' | 'formattedAddress' | 'hasCoords' | 'lat' | 'lng' | 'mapsUrl' | 'category'
+  >
+): string | null {
+  if (stop.mapsUrl && isValidHttpUrl(stop.mapsUrl)) {
+    return stop.mapsUrl.trim();
+  }
+  if (stop.category === 'transit') return null;
+
+  if (stop.hasCoords && Number.isFinite(stop.lat) && Number.isFinite(stop.lng)) {
+    return `https://www.google.com/maps/search/?api=1&query=${stop.lat},${stop.lng}`;
+  }
+
+  const query = [stop.placeName, stop.formattedAddress]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+    .join(', ');
+  if (!query) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function mapAppTravelModeToGoogle(
+  mode: TravelMode
+): google.maps.TravelModeString | null {
+  switch (mode) {
+    case 'Car':
+      return 'DRIVING';
+    case 'Bus':
+    case 'Train':
+      return 'TRANSIT';
+    case 'Walk':
+      return 'WALKING';
+    case 'Flight':
+      return null;
+  }
+}
+
+function toWaypointValue(
+  stop: Pick<
+    MapStopItem,
+    'placeName' | 'formattedAddress' | 'hasCoords' | 'lat' | 'lng' | 'mapsUrl'
+  >
+): string | google.maps.LatLngLiteral | null {
+  if (stop.hasCoords && Number.isFinite(stop.lat) && Number.isFinite(stop.lng)) {
+    return { lat: stop.lat, lng: stop.lng };
+  }
+  if (stop.mapsUrl) {
+    const parsed = parseGoogleMapsUrl(stop.mapsUrl);
+    if (parsed.hasCoords) {
+      return { lat: parsed.lat, lng: parsed.lng };
+    }
+    if (parsed.placeName) {
+      return parsed.placeName;
+    }
+  }
+  const combined = [stop.placeName, stop.formattedAddress]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+    .join(', ');
+  return combined || null;
+}
+
+export function buildGoogleMapsDirectionsUrl(
+  fromStop: Pick<
+    MapStopItem,
+    'placeName' | 'formattedAddress' | 'hasCoords' | 'lat' | 'lng' | 'mapsUrl'
+  >,
+  toStop: Pick<
+    MapStopItem,
+    'placeName' | 'formattedAddress' | 'hasCoords' | 'lat' | 'lng' | 'mapsUrl'
+  >,
+  mode: TravelMode
+): string | null {
+  const origin = toWaypointValue(fromStop);
+  const destination = toWaypointValue(toStop);
+  if (!origin || !destination) return null;
+
+  const originParam =
+    typeof origin === 'string' ? origin : `${origin.lat},${origin.lng}`;
+  const destParam =
+    typeof destination === 'string'
+      ? destination
+      : `${destination.lat},${destination.lng}`;
+
+  const googleMode = mapAppTravelModeToGoogle(mode);
+  const modeParam =
+    googleMode === 'DRIVING'
+      ? 'driving'
+      : googleMode === 'TRANSIT'
+        ? 'transit'
+        : googleMode === 'WALKING'
+          ? 'walking'
+          : 'driving';
+
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(originParam)}&destination=${encodeURIComponent(destParam)}&travelmode=${modeParam}`;
+}
+
+function formatDistanceMeters(meters?: number): string {
+  if (typeof meters !== 'number' || !Number.isFinite(meters) || meters <= 0) {
+    return '';
+  }
+  if (meters >= 1000) {
+    return `${(meters / 1000).toFixed(1)} km`;
+  }
+  return `${Math.round(meters)} m`;
+}
+
+function resolveScheduledDepartureDate(
+  tripStartDate: string | undefined,
+  dayNumber: number,
+  hhmm: string
+): Date | undefined {
+  if (!tripStartDate) return undefined;
+  const base = new Date(`${tripStartDate}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return undefined;
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return undefined;
+  base.setDate(base.getDate() + Math.max(0, dayNumber - 1));
+  base.setHours(h, m, 0, 0);
+
+  const now = Date.now();
+  const diffMs = base.getTime() - now;
+  const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
+  // Routes API only accepts future departureTime (and transit up to ~100 days).
+  if (diffMs > 5 * 60 * 1000 && diffMs < ninetyDaysMs) {
+    return base;
+  }
+  return undefined;
+}
+
+export interface ComputedLiveRoute {
+  durationMins: number;
+  distanceMeters: number;
+  distanceLabel: string;
+  durationLabel: string;
+  usedTraffic: boolean;
+}
+
+export async function computeLiveTravelRoute(params: {
+  routesLib: google.maps.RoutesLibrary;
+  fromStop: Pick<
+    MapStopItem,
+    'placeName' | 'formattedAddress' | 'hasCoords' | 'lat' | 'lng' | 'mapsUrl'
+  >;
+  toStop: Pick<
+    MapStopItem,
+    'placeName' | 'formattedAddress' | 'hasCoords' | 'lat' | 'lng' | 'mapsUrl'
+  >;
+  mode: TravelMode;
+  tripStartDate?: string;
+  dayNumber?: number;
+  departureTime?: string;
+}): Promise<ComputedLiveRoute> {
+  const { routesLib, fromStop, toStop, mode, tripStartDate, dayNumber, departureTime } = params;
+  const googleTravelMode = mapAppTravelModeToGoogle(mode);
+  if (!googleTravelMode) {
+    throw new Error('Google Maps route timing is available for Car, Bus, Train, and Walk.');
+  }
+
+  const origin = toWaypointValue(fromStop);
+  const destination = toWaypointValue(toStop);
+  if (!origin || !destination) {
+    throw new Error('Add a place address, coordinates, or Google Maps link to both places first.');
+  }
+
+  const scheduledDeparture =
+    tripStartDate && dayNumber && departureTime
+      ? resolveScheduledDepartureDate(tripStartDate, dayNumber, departureTime)
+      : undefined;
+
+  const request: google.maps.routes.ComputeRoutesRequest = {
+    origin,
+    destination,
+    travelMode: googleTravelMode,
+    ...(googleTravelMode === 'DRIVING' ? { routingPreference: 'TRAFFIC_AWARE' } : {}),
+    ...(scheduledDeparture ? { departureTime: scheduledDeparture } : {}),
+    fields: ['durationMillis', 'distanceMeters', 'localizedValues', 'staticDurationMillis'],
+    internalUsageAttributionIds: [GMP_ATTRIBUTION_ID],
+  };
+
+  try {
+    const response = await routesLib.Route.computeRoutes(request);
+    const route = response.routes?.[0];
+    if (!route) {
+      throw new Error(
+        `No ${mode.toLowerCase()} route found between "${fromStop.placeName}" and "${toStop.placeName}".`
+      );
+    }
+
+    const millis = route.durationMillis ?? route.staticDurationMillis ?? 0;
+    if (!Number.isFinite(millis) || millis <= 0) {
+      throw new Error('Google Maps returned an empty route duration.');
+    }
+
+    const durationMins = Math.max(5, Math.round(millis / 60000));
+    const distanceMeters = route.distanceMeters ?? 0;
+    const distanceLabel =
+      route.localizedValues?.distance || formatDistanceMeters(distanceMeters);
+    const durationLabel = route.localizedValues?.duration || `${durationMins} mins`;
+
+    return {
+      durationMins,
+      distanceMeters,
+      distanceLabel,
+      durationLabel,
+      usedTraffic: googleTravelMode === 'DRIVING',
+    };
+  } catch (err: unknown) {
+    if (dispatchQuotaExceededIfNeeded(err)) {
+      throw new Error('Google Maps quota reached. Please try again later.');
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('Unable to calculate travel time from Google Maps.');
+  }
+}

@@ -171,6 +171,10 @@
         "lng": {
           "type": "number"
         },
+        "mapsUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
         "category": {
           "type": "string",
           "enum": ["sightseeing", "dining", "lodging", "transit", "activity", "shopping"],
@@ -376,6 +380,10 @@
         },
         "lng": {
           "type": "number"
+        },
+        "mapsUrl": {
+          "type": "string",
+          "maxLength": 1000
         },
         "category": {
           "type": "string",

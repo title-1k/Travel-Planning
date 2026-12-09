@@ -4,12 +4,18 @@ import {
   Check,
   Clock,
   Edit3,
+  ExternalLink,
   GripVertical,
+  MapPin,
   Navigation,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { CATEGORY_META, type MapStopItem } from '../types/trip';
+import {
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsUrl,
+} from '../lib/googleMaps';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   formatTravelDuration,
@@ -856,69 +862,138 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                   </span>
                                 </div>
                               )}
-                              {isTransit && travelInfo && TravelIcon ? (
-                                isCompactTransit ? (
-                                  <div className="flex items-center gap-1.5 min-w-0 py-0.5">
-                                    <TravelIcon
-                                      className="w-3.5 h-3.5 text-cyan-700 shrink-0"
-                                      aria-label={travelInfo.mode}
-                                    />
-                                  </div>
-                                ) : (
-                                  <>
-                                    <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex items-center gap-1.5 min-w-0">
-                                      <TravelIcon
-                                        className="w-4 h-4 text-cyan-700 shrink-0"
-                                        aria-label={travelInfo.mode}
-                                      />
-                                      <span className="break-words min-w-0">{travelInfo.route}</span>
-                                    </div>
-                                    {stop.notes && (
-                                      <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
-                                        {stop.notes}
+                              {(() => {
+                                const placeMapsHref =
+                                  !isTransit && (stop.mapsUrl || stop.hasCoords)
+                                    ? buildGoogleMapsUrl(stop)
+                                    : null;
+                                const transitMapsHref =
+                                  isTransit && travelMode
+                                    ? stop.mapsUrl ||
+                                      (transitPrevPlace && transitNextPlace && travelInfo
+                                        ? buildGoogleMapsDirectionsUrl(
+                                            transitPrevPlace,
+                                            transitNextPlace,
+                                            travelInfo.mode
+                                          )
+                                        : null)
+                                    : null;
+
+                                if (isTransit && travelInfo && TravelIcon) {
+                                  if (isCompactTransit) {
+                                    return (
+                                      <div className="flex items-center gap-1.5 min-w-0 py-0.5">
+                                        <TravelIcon
+                                          className="w-3.5 h-3.5 text-cyan-700 shrink-0"
+                                          aria-label={travelInfo.mode}
+                                        />
                                       </div>
-                                    )}
-                                  </>
-                                )
-                              ) : highlight ? (
-                                <>
-                                  <div className="font-semibold text-white text-xs sm:text-sm leading-[1.65] break-words">
-                                    {stop.placeName}
-                                  </div>
-                                  {(stop.formattedAddress || stop.notes) && (
-                                    <div
-                                      className={`text-[11px] leading-[1.6] break-words ${highlight.subTextClass}`}
-                                    >
-                                      <span className="sm:hidden">
-                                        {stop.formattedAddress || stop.notes}
-                                      </span>
-                                      <span className="hidden sm:inline max-w-[240px]">
-                                        {stop.notes || stop.formattedAddress}
-                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <>
+                                      <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5 min-w-0">
+                                        <TravelIcon
+                                          className="w-4 h-4 text-cyan-700 shrink-0"
+                                          aria-label={travelInfo.mode}
+                                        />
+                                        <span className="break-words min-w-0">{travelInfo.route}</span>
+                                        {transitMapsHref && (
+                                          <a
+                                            href={transitMapsHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-cyan-800 bg-white/90 hover:bg-white border border-cyan-200 rounded-md transition-colors shrink-0"
+                                            title="Open route in Google Maps"
+                                            aria-label={`Open ${travelInfo.route} in Google Maps`}
+                                          >
+                                            <span>Maps</span>
+                                            <ExternalLink className="w-2.5 h-2.5" />
+                                          </a>
+                                        )}
+                                      </div>
+                                      {stop.notes && (
+                                        <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
+                                          {stop.notes}
+                                        </div>
+                                      )}
+                                    </>
+                                  );
+                                }
+
+                                if (highlight) {
+                                  return (
+                                    <>
+                                      <div className="font-semibold text-white text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5">
+                                        <span className="break-words">{stop.placeName}</span>
+                                        {placeMapsHref && (
+                                          <a
+                                            href={placeMapsHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-md transition-colors shrink-0"
+                                            title="Open in Google Maps"
+                                            aria-label={`Open ${stop.placeName} in Google Maps`}
+                                          >
+                                            <MapPin className="w-2.5 h-2.5" />
+                                            <span>Maps</span>
+                                          </a>
+                                        )}
+                                      </div>
+                                      {(stop.formattedAddress || stop.notes) && (
+                                        <div
+                                          className={`text-[11px] leading-[1.6] break-words ${highlight.subTextClass}`}
+                                        >
+                                          <span className="sm:hidden">
+                                            {stop.formattedAddress || stop.notes}
+                                          </span>
+                                          <span className="hidden sm:inline max-w-[240px]">
+                                            {stop.notes || stop.formattedAddress}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </>
+                                  );
+                                }
+
+                                return (
+                                  <>
+                                    <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5">
+                                      <span className="break-words">{stop.placeName}</span>
+                                      {placeMapsHref && (
+                                        <a
+                                          href={placeMapsHref}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors shrink-0"
+                                          title="Open in Google Maps"
+                                          aria-label={`Open ${stop.placeName} in Google Maps`}
+                                        >
+                                          <MapPin className="w-2.5 h-2.5" />
+                                          <span>Maps</span>
+                                        </a>
+                                      )}
                                     </div>
-                                  )}
-                                </>
-                              ) : (
-                                <>
-                                  <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] break-words">
-                                    {stop.placeName}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                                    <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
-                                    {(stop.formattedAddress || stop.notes) && (
-                                      <>
-                                        <span aria-hidden="true">·</span>
-                                        <span className="break-words sm:hidden">
-                                          {stop.formattedAddress || stop.notes}
-                                        </span>
-                                        <span className="hidden sm:inline break-words max-w-[240px]">
-                                          {stop.notes || stop.formattedAddress}
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
-                                </>
-                              )}
+                                    <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                                      <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
+                                      {(stop.formattedAddress || stop.notes) && (
+                                        <>
+                                          <span aria-hidden="true">·</span>
+                                          <span className="break-words sm:hidden">
+                                            {stop.formattedAddress || stop.notes}
+                                          </span>
+                                          <span className="hidden sm:inline break-words max-w-[240px]">
+                                            {stop.notes || stop.formattedAddress}
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </>
+                                );
+                              })()}
                             </div>
                           </td>
 
