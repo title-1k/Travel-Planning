@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useMapsLibrary } from '@vis.gl/react-google-maps';
+import { useApiLoadingStatus, useMapsLibrary } from '@vis.gl/react-google-maps';
 import {
   ArrowRight,
   Clock,
@@ -96,7 +96,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const apiStatus = useApiLoadingStatus();
   const routesLib = useMapsLibrary('routes');
+  const hasMapsApiKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
   const [isCalculatingRoute, setIsCalculatingRoute] = useState(false);
   const [routeCalcInfo, setRouteCalcInfo] = useState<{
     distanceLabel: string;
@@ -311,7 +313,19 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   };
 
   const handleCalculateFromMaps = async () => {
-    if (!routesLib || !fromPlace || !toPlace || mode === 'Flight' || isCalculatingRoute) {
+    if (!fromPlace || !toPlace || mode === 'Flight' || isCalculatingRoute) {
+      return;
+    }
+    if (!hasMapsApiKey) {
+      setRouteCalcError('Google Maps API key is not active yet. Refresh the page or restart the app server.');
+      return;
+    }
+    if (!routesLib) {
+      setRouteCalcError(
+        apiStatus === 'FAILED'
+          ? 'Google Maps failed to load. Check your API key or network.'
+          : 'Google Maps Routes is still loading — please tap again in a second.'
+      );
       return;
     }
     if (fromPlace.id === toPlace.id) {
@@ -557,7 +571,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                       Travel Duration
                     </label>
                     <div className="flex items-center gap-1.5">
-                      {fromPlace && toPlace && mode !== 'Flight' && routesLib && (
+                      {fromPlace && toPlace && mode !== 'Flight' && (
                         <button
                           type="button"
                           disabled={isCalculatingRoute || fromPlace.id === toPlace.id}

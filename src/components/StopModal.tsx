@@ -196,6 +196,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const placesLib = useMapsLibrary('places');
+  const hasMapsApiKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
   const {
     suggestions: placeSuggestions,
     isLoading: isSearchingPlaces,
@@ -976,72 +977,77 @@ export const StopModal: React.FC<StopModalProps> = ({
                 )}
               </div>
 
-              {placesLib && (
+              <div className="relative">
                 <div className="relative">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={placeSearchQuery}
-                      onChange={(e) => {
-                        setPlaceSearchQuery(e.target.value);
-                        setMapsError(null);
-                      }}
-                      placeholder="Search Google Maps to auto-fill place, address & pin..."
-                      className="w-full pl-8 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                    {(isSearchingPlaces || isFetchingPlace) && (
-                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
-                        {isFetchingPlace ? 'Loading…' : 'Searching…'}
-                      </span>
-                    )}
-                  </div>
-
-                  {autocompleteError && (
-                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-                      <span>Could not search Google Maps right now.</span>
-                      <button
-                        type="button"
-                        onClick={retryAutocomplete}
-                        className="font-semibold underline hover:text-red-900 shrink-0"
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
-
-                  {placeSuggestions.length > 0 && (
-                    <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 shadow-sm">
-                      {placeSuggestions.map((s, idx) => {
-                        const pred = s.placePrediction;
-                        if (!pred) return null;
-                        return (
-                          <li key={pred.placeId || idx}>
-                            <button
-                              type="button"
-                              disabled={isFetchingPlace}
-                              onClick={() => void handleSelectSuggestion(s)}
-                              className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors flex items-start gap-2"
-                            >
-                              <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
-                              <span className="min-w-0">
-                                <span className="block text-xs font-medium text-slate-900 truncate">
-                                  {pred.mainText?.text || pred.text.text}
-                                </span>
-                                {pred.secondaryText?.text && (
-                                  <span className="block text-[11px] text-slate-500 truncate">
-                                    {pred.secondaryText.text}
-                                  </span>
-                                )}
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={placeSearchQuery}
+                    disabled={!placesLib}
+                    onChange={(e) => {
+                      setPlaceSearchQuery(e.target.value);
+                      setMapsError(null);
+                    }}
+                    placeholder={
+                      placesLib
+                        ? 'Search Google Maps to auto-fill place, address & pin...'
+                        : hasMapsApiKey
+                          ? 'Loading Google Maps place search…'
+                          : 'Paste a Google Maps link below (search unavailable without API key)'
+                    }
+                    className="w-full pl-8 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                  {(isSearchingPlaces || isFetchingPlace) && (
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
+                      {isFetchingPlace ? 'Loading…' : 'Searching…'}
+                    </span>
                   )}
                 </div>
-              )}
+
+                {autocompleteError && (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                    <span>Could not search Google Maps right now.</span>
+                    <button
+                      type="button"
+                      onClick={retryAutocomplete}
+                      className="font-semibold underline hover:text-red-900 shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {placeSuggestions.length > 0 && (
+                  <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 shadow-sm">
+                    {placeSuggestions.map((s, idx) => {
+                      const pred = s.placePrediction;
+                      if (!pred) return null;
+                      return (
+                        <li key={pred.placeId || idx}>
+                          <button
+                            type="button"
+                            disabled={isFetchingPlace}
+                            onClick={() => void handleSelectSuggestion(s)}
+                            className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors flex items-start gap-2"
+                          >
+                            <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                            <span className="min-w-0">
+                              <span className="block text-xs font-medium text-slate-900 truncate">
+                                {pred.mainText?.text || pred.text.text}
+                              </span>
+                              {pred.secondaryText?.text && (
+                                <span className="block text-[11px] text-slate-500 truncate">
+                                  {pred.secondaryText.text}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
 
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
