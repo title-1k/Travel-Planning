@@ -317,7 +317,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
       return;
     }
     if (!hasMapsApiKey) {
-      setRouteCalcError('Google Maps API key is not active yet. Refresh the page or restart the app server.');
+      setRouteCalcError(
+        'Google Maps API key (VITE_GOOGLE_MAPS_API_KEY) is missing in this build. Add it to your build environment or GitHub Actions secrets and redeploy.'
+      );
       return;
     }
     if (!routesLib) {

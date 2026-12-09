@@ -993,7 +993,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         ? 'Search Google Maps to auto-fill place, address & pin...'
                         : hasMapsApiKey
                           ? 'Loading Google Maps place search…'
-                          : 'Paste a Google Maps link below (search unavailable without API key)'
+                          : 'Paste a Google Maps link below (VITE_GOOGLE_MAPS_API_KEY not set in this build)'
                     }
                     className="w-full pl-8 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
