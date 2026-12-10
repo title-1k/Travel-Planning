@@ -26,7 +26,7 @@ import {
   OperationType,
   TIME_PATTERN,
 } from '../lib/firebase';
-import { isValidPhotoDataUrl } from '../lib/imageUtils';
+import { isValidAlbumPhotoDataUrl, isValidPhotoDataUrl } from '../lib/imageUtils';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   formatTravelDuration,
@@ -35,6 +35,7 @@ import {
   type TravelMode,
 } from '../lib/travelMeta';
 import type {
+  AlbumTag,
   CoverPreset,
   PlaceCategory,
   SharedTrip,
@@ -43,6 +44,7 @@ import type {
   TransitLeg,
   TransitLegKind,
   Trip,
+  TripAlbumPhoto,
   TripStop,
 } from '../types/trip';
 
@@ -194,6 +196,113 @@ export function subscribeTripPhotos(
       }
     }
   );
+}
+
+const VALID_ALBUM_TAGS = new Set<AlbumTag>(['timetable', 'map', 'ticket', 'other']);
+
+export function subscribeTripAlbum(
+  tripId: string,
+  onData: (photos: TripAlbumPhoto[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `trips/${tripId}/album`;
+  const q = query(collection(db, 'trips', tripId, 'album'), limit(60));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: TripAlbumPhoto[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<TripAlbumPhoto, 'id'>),
+      }));
+      rows.sort((a, b) => {
+        const aTime = a.createdAt?.toMillis?.() ?? 0;
+        const bTime = b.createdAt?.toMillis?.() ?? 0;
+        return bTime - aTime;
+      });
+      onData(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export interface CreateAlbumPhotoInput {
+  title: string;
+  tag: AlbumTag;
+  dayNumber: number;
+  dataUrl: string;
+}
+
+export async function uploadTripAlbumPhoto(
+  tripId: string,
+  userUid: string,
+  input: CreateAlbumPhotoInput
+): Promise<string> {
+  if (!userUid) throw new Error('You must be signed in to upload album photos.');
+  if (!isValidAlbumPhotoDataUrl(input.dataUrl)) {
+    throw new Error('Image format or size is invalid. Please try another picture.');
+  }
+
+  const photoId = generateSafeId('alb');
+  const path = `trips/${tripId}/album/${photoId}`;
+  const safeTag: AlbumTag = VALID_ALBUM_TAGS.has(input.tag) ? input.tag : 'other';
+  const safeDay = Math.min(30, Math.max(0, Math.round(input.dayNumber || 0)));
+  const safeTitle = clampString(input.title, 120) || 'Trip Photo';
+
+  try {
+    await setDoc(doc(db, 'trips', tripId, 'album', photoId), {
+      tripId,
+      title: safeTitle,
+      tag: safeTag,
+      dayNumber: safeDay,
+      dataUrl: input.dataUrl,
+      createdByUid: userUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return photoId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTripAlbumPhotoMeta(
+  tripId: string,
+  photoId: string,
+  input: { title: string; tag: AlbumTag; dayNumber: number }
+): Promise<void> {
+  const path = `trips/${tripId}/album/${photoId}`;
+  const safeTag: AlbumTag = VALID_ALBUM_TAGS.has(input.tag) ? input.tag : 'other';
+  const safeDay = Math.min(30, Math.max(0, Math.round(input.dayNumber || 0)));
+  const safeTitle = clampString(input.title, 120) || 'Trip Photo';
+
+  try {
+    await updateDoc(doc(db, 'trips', tripId, 'album', photoId), {
+      title: safeTitle,
+      tag: safeTag,
+      dayNumber: safeDay,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTripAlbumPhoto(
+  tripId: string,
+  photoId: string
+): Promise<void> {
+  const path = `trips/${tripId}/album/${photoId}`;
+  try {
+    await deleteDoc(doc(db, 'trips', tripId, 'album', photoId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export interface CreateTripInput {
@@ -598,6 +707,13 @@ export async function deleteTrip(
       const photoBatch = writeBatch(db);
       photosSnap.docs.forEach((d) => photoBatch.delete(d.ref));
       await photoBatch.commit();
+    }
+
+    const albumSnap = await getDocs(query(collection(db, 'trips', tripId, 'album'), limit(60)));
+    if (!albumSnap.empty) {
+      const albumBatch = writeBatch(db);
+      albumSnap.docs.forEach((d) => albumBatch.delete(d.ref));
+      await albumBatch.commit();
     }
 
     if (shareId && ID_PATTERN.test(shareId)) {

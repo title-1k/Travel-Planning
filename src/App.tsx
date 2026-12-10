@@ -5,6 +5,7 @@ import {
   CopyPlus,
   Edit3,
   FolderOpen,
+  Images,
   LogOut,
   MapPin,
   Menu,
@@ -24,6 +25,7 @@ import { ShareTripModal } from './components/ShareTripModal';
 import { StopModal } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
 import { TravelModal, type TravelPairSelection } from './components/TravelModal';
+import { TripAlbumView } from './components/TripAlbumView';
 import { TripModal } from './components/TripModal';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
@@ -38,6 +40,7 @@ import {
   cloneSharedTripToUser,
   createTrip,
   deleteTrip,
+  deleteTripAlbumPhoto,
   deleteTripStop,
   ensureTripStartAndEndMilestones,
   fetchSharedTripSnapshot,
@@ -45,12 +48,15 @@ import {
   reorderTimetableStops,
   subscribeOwnedTrips,
   subscribeSharedTrips,
+  subscribeTripAlbum,
   subscribeTripPhotos,
   subscribeTripStops,
   syncUserProfile,
+  updateTripAlbumPhotoMeta,
   updateTripCollaborators,
   updateTripDetails,
   updateTripStop,
+  uploadTripAlbumPhoto,
   type CreateTripInput,
   type RouteDurationResolver,
   type TravelStopShiftUpdate,
@@ -62,6 +68,7 @@ import {
   type SharedTrip,
   type SharedTripStop,
   type Trip,
+  type TripAlbumPhoto,
   type TripStop,
 } from './types/trip';
 
@@ -95,6 +102,8 @@ function WorkspaceApp() {
   const [stops, setStops] = useState<TripStop[]>([]);
   const [stopsLoadedTripId, setStopsLoadedTripId] = useState<string | null>(null);
   const [photosByStopId, setPhotosByStopId] = useState<Record<string, string>>({});
+  const [albumPhotos, setAlbumPhotos] = useState<TripAlbumPhoto[]>([]);
+  const [workspaceTab, setWorkspaceTab] = useState<'timetable' | 'album'>('timetable');
   const ensuredMilestonesRef = useRef<Set<string>>(new Set());
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
@@ -165,6 +174,8 @@ function WorkspaceApp() {
         setStops([]);
         setStopsLoadedTripId(null);
         setPhotosByStopId({});
+        setAlbumPhotos([]);
+        setWorkspaceTab('timetable');
         ensuredMilestonesRef.current.clear();
         setSelectedTripId(null);
         setSharedSnapshot(null);
@@ -356,6 +367,7 @@ function WorkspaceApp() {
       setStops([]);
       setStopsLoadedTripId(null);
       setPhotosByStopId({});
+      setAlbumPhotos([]);
       return;
     }
     setStopsLoadedTripId(null);
@@ -377,9 +389,17 @@ function WorkspaceApp() {
         setPhotosByStopId({});
       }
     );
+    const unsubAlbum = subscribeTripAlbum(
+      activeTripId,
+      (nextAlbum) => setAlbumPhotos(nextAlbum),
+      () => {
+        setAlbumPhotos([]);
+      }
+    );
     return () => {
       unsubStops();
       unsubPhotos();
+      unsubAlbum();
     };
   }, [authReady, userUid, activeTripId, canAccessActiveTrip, incomingShareId, suspendTripListeners]);
 
@@ -388,6 +408,7 @@ function WorkspaceApp() {
     setSelectedDay('all');
     setSelectedStopId(null);
     setConfirmDeleteTrip(false);
+    setWorkspaceTab('timetable');
   }, [activeTripId, incomingShareId]);
 
   const handleSignIn = async () => {
@@ -417,6 +438,7 @@ function WorkspaceApp() {
     setSharedTrips([]);
     setStops([]);
     setPhotosByStopId({});
+    setAlbumPhotos([]);
     setSelectedTripId(null);
     setSharedSnapshot(null);
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -449,6 +471,7 @@ function WorkspaceApp() {
     setSelectedTripId(null);
     setStops([]);
     setPhotosByStopId({});
+    setAlbumPhotos([]);
     await new Promise((resolve) => setTimeout(resolve, 60));
     try {
       await deleteTrip(targetTrip.id, targetStops, targetTrip.shareId);
@@ -1431,66 +1454,114 @@ function WorkspaceApp() {
                   </div>
                 </div>
 
-                {/* Full-Width Timetable Workspace */}
-                <TimetableView
-                  stops={allSourceStops}
-                  dayCount={activeTrip.dayCount}
-                  startDate={activeTrip.startDate}
-                  selectedDay={selectedDay}
-                  onSelectDay={setSelectedDay}
-                  selectedStopId={selectedStopId}
-                  onSelectStop={setSelectedStopId}
-                  canEdit={isEditor}
-                  onAddStop={(day) => {
-                    setEditingStop(null);
-                    setStopModalDefaultDay(day);
-                    setStopModalOpen(true);
-                  }}
-                  onOpenTravelPair={(pair) => {
-                    setTravelPairSelection(pair);
-                    setTravelModalDefaultDay(pair.dayNumber);
-                    setTravelModalOpen(true);
-                  }}
-                  onEditStop={(stop) => {
-                    if (stop.category === 'transit') {
-                      const dayStops = stops.filter((s) => s.dayNumber === stop.dayNumber);
-                      const idx = dayStops.findIndex((s) => s.id === stop.id);
-                      let prevPlace: TripStop | null = null;
-                      let nextPlace: TripStop | null = null;
-                      if (idx >= 0) {
-                        for (let i = idx - 1; i >= 0; i -= 1) {
-                          if (dayStops[i].category !== 'transit') {
-                            prevPlace = dayStops[i];
-                            break;
+                {/* Workspace Mode Switcher: Timetable | Trip Album */}
+                <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1 w-fit">
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceTab('timetable')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                      workspaceTab === 'timetable'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Timetable</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceTab('album')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                      workspaceTab === 'album'
+                        ? 'bg-blue-700 text-white'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Images className="w-3.5 h-3.5" />
+                    <span>
+                      Album{albumPhotos.length > 0 ? ` (${albumPhotos.length})` : ''}
+                    </span>
+                  </button>
+                </div>
+
+                {workspaceTab === 'album' ? (
+                  <TripAlbumView
+                    photos={albumPhotos}
+                    dayCount={activeTrip.dayCount}
+                    canEdit={isEditor}
+                    onUploadPhoto={async (input) => {
+                      if (!user) throw new Error('Sign in required.');
+                      return uploadTripAlbumPhoto(activeTrip.id, user.uid, input);
+                    }}
+                    onUpdatePhotoMeta={async (photoId, input) => {
+                      await updateTripAlbumPhotoMeta(activeTrip.id, photoId, input);
+                    }}
+                    onDeletePhoto={async (photoId) => {
+                      await deleteTripAlbumPhoto(activeTrip.id, photoId);
+                    }}
+                  />
+                ) : (
+                  /* Full-Width Timetable & Day Map Workspace */
+                  <TimetableView
+                    stops={allSourceStops}
+                    dayCount={activeTrip.dayCount}
+                    startDate={activeTrip.startDate}
+                    selectedDay={selectedDay}
+                    onSelectDay={setSelectedDay}
+                    selectedStopId={selectedStopId}
+                    onSelectStop={setSelectedStopId}
+                    canEdit={isEditor}
+                    onAddStop={(day) => {
+                      setEditingStop(null);
+                      setStopModalDefaultDay(day);
+                      setStopModalOpen(true);
+                    }}
+                    onOpenTravelPair={(pair) => {
+                      setTravelPairSelection(pair);
+                      setTravelModalDefaultDay(pair.dayNumber);
+                      setTravelModalOpen(true);
+                    }}
+                    onEditStop={(stop) => {
+                      if (stop.category === 'transit') {
+                        const dayStops = stops.filter((s) => s.dayNumber === stop.dayNumber);
+                        const idx = dayStops.findIndex((s) => s.id === stop.id);
+                        let prevPlace: TripStop | null = null;
+                        let nextPlace: TripStop | null = null;
+                        if (idx >= 0) {
+                          for (let i = idx - 1; i >= 0; i -= 1) {
+                            if (dayStops[i].category !== 'transit') {
+                              prevPlace = dayStops[i];
+                              break;
+                            }
+                          }
+                          for (let i = idx + 1; i < dayStops.length; i += 1) {
+                            if (dayStops[i].category !== 'transit') {
+                              nextPlace = dayStops[i];
+                              break;
+                            }
                           }
                         }
-                        for (let i = idx + 1; i < dayStops.length; i += 1) {
-                          if (dayStops[i].category !== 'transit') {
-                            nextPlace = dayStops[i];
-                            break;
-                          }
+                        if (prevPlace && nextPlace) {
+                          setTravelPairSelection({
+                            dayNumber: stop.dayNumber,
+                            fromStopId: prevPlace.id,
+                            toStopId: nextPlace.id,
+                            existingTravelStopId: stop.id,
+                          });
+                          setTravelModalDefaultDay(stop.dayNumber);
+                          setTravelModalOpen(true);
+                          return;
                         }
                       }
-                      if (prevPlace && nextPlace) {
-                        setTravelPairSelection({
-                          dayNumber: stop.dayNumber,
-                          fromStopId: prevPlace.id,
-                          toStopId: nextPlace.id,
-                          existingTravelStopId: stop.id,
-                        });
-                        setTravelModalDefaultDay(stop.dayNumber);
-                        setTravelModalOpen(true);
-                        return;
-                      }
-                    }
-                    const found = stops.find((s) => s.id === stop.id) ?? null;
-                    setEditingStop(found);
-                    setStopModalDefaultDay(stop.dayNumber);
-                    setStopModalOpen(true);
-                  }}
-                  onDeleteStop={(stop) => void handleDeleteStop(stop)}
-                  onSwapStopTimes={handleSwapStopTimes}
-                />
+                      const found = stops.find((s) => s.id === stop.id) ?? null;
+                      setEditingStop(found);
+                      setStopModalDefaultDay(stop.dayNumber);
+                      setStopModalOpen(true);
+                    }}
+                    onDeleteStop={(stop) => void handleDeleteStop(stop)}
+                    onSwapStopTimes={handleSwapStopTimes}
+                  />
+                )}
               </>
             )}
           </main>
@@ -1622,7 +1693,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       {GOOGLE_MAPS_API_KEY ? (
-        <APIProvider apiKey={GOOGLE_MAPS_API_KEY} libraries={['places', 'routes']}>
+        <APIProvider apiKey={GOOGLE_MAPS_API_KEY} libraries={['places', 'routes', 'marker']}>
           {content}
         </APIProvider>
       ) : (

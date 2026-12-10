@@ -283,6 +283,62 @@
       },
       "required": ["tripId", "stopId", "dataUrl", "updatedAt"]
     },
+    "TripAlbumPhoto": {
+      "title": "TripAlbumPhoto",
+      "description": "Readable compressed trip album image (train timetable, town map, ticket, or photo).",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "tag": {
+          "type": "string",
+          "enum": ["timetable", "map", "ticket", "other"],
+          "maxLength": 20
+        },
+        "dayNumber": {
+          "type": "integer"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 700000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tripId",
+        "title",
+        "tag",
+        "dayNumber",
+        "dataUrl",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "SharedTrip": {
       "title": "SharedTrip",
       "description": "PII-free read-only snapshot of a trip accessible via unguessable share link.",
@@ -533,6 +589,10 @@
     "/trips/{tripId}/photos/{stopId}": {
       "schema": { "$ref": "#/entities/StopPhoto" },
       "description": "Compressed user-uploaded thumbnail photos stored separately from frequently updated stop docs."
+    },
+    "/trips/{tripId}/album/{photoId}": {
+      "schema": { "$ref": "#/entities/TripAlbumPhoto" },
+      "description": "Trip album photos such as train timetables, town maps, and tickets belonging to a parent trip."
     },
     "/sharedTrips/{shareId}": {
       "schema": { "$ref": "#/entities/SharedTrip" },

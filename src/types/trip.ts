@@ -83,6 +83,42 @@ export interface StopPhoto {
   updatedAt?: Timestamp | null;
 }
 
+export type AlbumTag = 'timetable' | 'map' | 'ticket' | 'other';
+
+export interface TripAlbumPhoto {
+  id: string;
+  tripId: string;
+  title: string;
+  tag: AlbumTag;
+  dayNumber: number;
+  dataUrl: string;
+  createdByUid: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export const ALBUM_TAG_META: Record<
+  AlbumTag,
+  { label: string; badgeClass: string }
+> = {
+  timetable: {
+    label: 'Train Timetable',
+    badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+  },
+  map: {
+    label: 'Town Map',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  ticket: {
+    label: 'Ticket / Pass',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  other: {
+    label: 'Photo / Note',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+};
+
 export interface MapStopItem {
   id: string;
   dayNumber: number;

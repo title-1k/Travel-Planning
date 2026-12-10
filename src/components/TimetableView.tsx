@@ -5,6 +5,8 @@ import {
   Clock,
   Edit3,
   GripVertical,
+  List,
+  Map as MapIcon,
   Navigation,
   Plus,
   Trash2,
@@ -21,6 +23,7 @@ import {
   TRAVEL_MODE_ICONS,
   TRAVEL_MODE_LABELS,
 } from '../lib/travelMeta';
+import { DayMapView } from './DayMapView';
 import { TransitLineBadge, parseTransitLegDisplay } from './TransitLineBadge';
 import type { TravelPairSelection } from './TravelModal';
 
@@ -102,9 +105,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       : stops.filter((s) => s.dayNumber === selectedDay);
 
   const [travelMode, setTravelMode] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
 
   const showDragColumn = Boolean(canEdit && onSwapStopTimes && stops.length >= 2);
-  const canDrag = Boolean(!travelMode && showDragColumn && visibleStops.length >= 2);
+  const canDrag = Boolean(viewMode === 'list' && !travelMode && showDragColumn && visibleStops.length >= 2);
 
   // Hold-and-drag state (supports both iPhone touch long-press & desktop mouse)
   const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
@@ -550,12 +554,47 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {showDragColumn && (
+          {viewMode === 'list' && showDragColumn && (
             <span className="text-[11px] text-slate-400 hidden lg:inline mr-1">
               {travelMode ? 'Tap a travel leg to adjust' : 'Hold & drag to swap times'}
             </span>
           )}
-          {canEdit && onOpenTravelPair && (
+          <div
+            role="group"
+            aria-label="Timetable view mode"
+            className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 bg-slate-50 shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              aria-pressed={viewMode === 'list'}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                viewMode === 'list'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <List className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">List</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTravelMode(false);
+                setViewMode('map');
+              }}
+              aria-pressed={viewMode === 'map'}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                viewMode === 'map'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MapIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Map</span>
+            </button>
+          </div>
+          {viewMode === 'list' && canEdit && onOpenTravelPair && (
             <button
               type="button"
               onClick={() => setTravelMode((prev) => !prev)}
@@ -595,7 +634,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       </div>
 
       {/* Mobile Hint Strip (keeps identical height across normal & Travel mode) */}
-      {showDragColumn && (
+      {viewMode === 'list' && showDragColumn && (
         <div
           className={`sm:hidden px-2.5 py-1 border-b text-[10px] flex items-center justify-between ${
             travelMode
@@ -612,8 +651,18 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       )}
 
-      {/* Timetable Body */}
-      {(() => {
+      {/* Map View or Timetable Body */}
+      {viewMode === 'map' ? (
+        <DayMapView
+          stops={visibleStops}
+          selectedDay={selectedDay}
+          selectedStopId={selectedStopId}
+          onSelectStop={onSelectStop}
+          canEdit={canEdit}
+          onEditStop={onEditStop}
+          onAddStop={onAddStop}
+        />
+      ) : (() => {
         const renderDayTable = (dayStops: MapStopItem[], dayNumber: number) => {
           const sameDayShiftActive = Boolean(
             draggingStopId &&
