@@ -361,40 +361,120 @@ function formatDistanceMeters(meters?: number): string {
   return `${Math.round(meters)} m`;
 }
 
+export function isJapanLocation(
+  stop?: Pick<
+    MapStopItem,
+    'placeName' | 'formattedAddress' | 'hasCoords' | 'lat' | 'lng' | 'mapsUrl'
+  > | null
+): boolean {
+  if (!stop) return false;
+  let lat = stop.hasCoords && Number.isFinite(stop.lat) ? stop.lat : NaN;
+  let lng = stop.hasCoords && Number.isFinite(stop.lng) ? stop.lng : NaN;
+
+  if ((!Number.isFinite(lat) || !Number.isFinite(lng)) && stop.mapsUrl) {
+    const parsed = parseGoogleMapsUrl(stop.mapsUrl);
+    if (parsed.hasCoords) {
+      lat = parsed.lat;
+      lng = parsed.lng;
+    }
+  }
+
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    // Hokkaido: 41.4..45.6 N, 139.3..146.0 E
+    const inHokkaido = lat >= 41.4 && lat <= 45.6 && lng >= 139.3 && lng <= 146.0;
+    // Honshu / Shikoku / Kyushu (excludes South Korea west of 129.5 E)
+    const inMainIslands = lat >= 30.0 && lat < 41.6 && lng >= 129.5 && lng <= 142.5;
+    // Okinawa & Ryukyu Islands (excludes Taiwan west of 122.9 E)
+    const inRyukyu = lat >= 24.0 && lat < 30.0 && lng >= 122.9 && lng <= 131.5;
+    if (inHokkaido || inMainIslands || inRyukyu) {
+      return true;
+    }
+  }
+
+  const haystack = `${stop.formattedAddress || ''} ${stop.placeName || ''}`.toLowerCase();
+  if (
+    /\bjapan\b/.test(haystack) ||
+    haystack.includes('日本') ||
+    /\b(tokyo|kyoto|osaka|sapporo|fukuoka|nagoya|nara|hiroshima|yokohama|kobe|okinawa|sendai|kanazawa|hakone|kamakura)\b/.test(
+      haystack
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function estimateOriginOffsetMinutes(
+  waypoint: string | google.maps.LatLngLiteral
+): number | null {
+  if (typeof waypoint === 'string' || !Number.isFinite(waypoint.lng)) {
+    return null;
+  }
+  return Math.round(waypoint.lng / 15) * 60;
+}
+
 function resolveScheduledDepartureDate(
   tripStartDate: string | undefined,
   dayNumber: number | undefined,
-  hhmm: string | undefined
+  hhmm: string | undefined,
+  originOffsetMinutes: number | null
 ): Date | undefined {
   if (!hhmm) return undefined;
   const [h, m] = hhmm.split(':').map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return undefined;
 
-  const base = tripStartDate ? new Date(`${tripStartDate}T00:00:00`) : new Date();
-  if (Number.isNaN(base.getTime())) return undefined;
-  if (tripStartDate) {
-    base.setDate(base.getDate() + Math.max(0, (dayNumber ?? 1) - 1));
-  }
-  base.setHours(h, m, 0, 0);
+  const offsetMs =
+    originOffsetMinutes !== null
+      ? originOffsetMinutes * 60_000
+      : -new Date().getTimezoneOffset() * 60_000;
 
+  let year: number;
+  let month: number;
+  let day: number;
+  let weekday: number;
+
+  if (tripStartDate) {
+    const [sy, sm, sd] = tripStartDate.split('-').map(Number);
+    if (Number.isNaN(sy) || Number.isNaN(sm) || Number.isNaN(sd)) return undefined;
+    const dayUtc = new Date(Date.UTC(sy, sm - 1, sd + Math.max(0, (dayNumber ?? 1) - 1)));
+    year = dayUtc.getUTCFullYear();
+    month = dayUtc.getUTCMonth();
+    day = dayUtc.getUTCDate();
+    weekday = dayUtc.getUTCDay();
+  } else {
+    const nowShifted = new Date(Date.now() + offsetMs);
+    year = nowShifted.getUTCFullYear();
+    month = nowShifted.getUTCMonth();
+    day = nowShifted.getUTCDate();
+    weekday = nowShifted.getUTCDay();
+  }
+
+  const candidateUtcMs = Date.UTC(year, month, day, h, m, 0, 0) - offsetMs;
   const now = Date.now();
-  const diffMs = base.getTime() - now;
+  const diffMs = candidateUtcMs - now;
   const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
   // Routes API transit supports ~7d past to ~100d future; driving TRAFFIC_AWARE requires future.
   if (diffMs >= 5 * 60 * 1000 && diffMs <= ninetyDaysMs) {
-    return base;
+    return new Date(candidateUtcMs);
   }
 
-  // Project onto the nearest upcoming matching weekday & HH:mm so transit timetables match daytime/weekend service.
-  const nowDate = new Date(now);
-  const projected = new Date(nowDate);
-  const deltaDays = (base.getDay() - nowDate.getDay() + 7) % 7;
-  projected.setDate(nowDate.getDate() + deltaDays);
-  projected.setHours(h, m, 0, 0);
-  if (projected.getTime() <= now + 10 * 60 * 1000) {
-    projected.setDate(projected.getDate() + 7);
+  // Project onto the nearest upcoming matching weekday & HH:mm in origin local time.
+  const nowShifted = new Date(now + offsetMs);
+  const deltaDays = (weekday - nowShifted.getUTCDay() + 7) % 7;
+  let projMs =
+    Date.UTC(
+      nowShifted.getUTCFullYear(),
+      nowShifted.getUTCMonth(),
+      nowShifted.getUTCDate() + deltaDays,
+      h,
+      m,
+      0,
+      0
+    ) - offsetMs;
+  if (projMs <= now + 10 * 60 * 1000) {
+    projMs += 7 * 24 * 60 * 60 * 1000;
   }
-  return projected;
+  return new Date(projMs);
 }
 
 function mapVehicleToTransitKind(
@@ -452,14 +532,26 @@ function mapVehicleToTransitKind(
   return 'transit';
 }
 
-function formatTransitClock(value?: Date | null): string {
+function formatTransitClock(
+  value: Date | null | undefined,
+  originOffsetMinutes: number | null
+): string {
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) return '';
+  if (originOffsetMinutes !== null) {
+    const shifted = new Date(value.getTime() + originOffsetMinutes * 60_000);
+    const hh = String(shifted.getUTCHours()).padStart(2, '0');
+    const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
   const hh = String(value.getHours()).padStart(2, '0');
   const mm = String(value.getMinutes()).padStart(2, '0');
   return `${hh}:${mm}`;
 }
 
-function extractTransitLegsFromRoute(route: google.maps.routes.Route): TransitLeg[] {
+function extractTransitLegsFromRoute(
+  route: google.maps.routes.Route,
+  originOffsetMinutes: number | null
+): TransitLeg[] {
   const legs: TransitLeg[] = [];
   for (const routeLeg of route.legs ?? []) {
     for (const step of routeLeg.steps ?? []) {
@@ -503,8 +595,8 @@ function extractTransitLegsFromRoute(route: google.maps.routes.Route): TransitLe
         code,
         lineColor,
         lineTextColor,
-        departTime: formatTransitClock(td.departureTime).slice(0, 16),
-        arriveTime: formatTransitClock(td.arrivalTime).slice(0, 16),
+        departTime: formatTransitClock(td.departureTime, originOffsetMinutes).slice(0, 16),
+        arriveTime: formatTransitClock(td.arrivalTime, originOffsetMinutes).slice(0, 16),
         departStop: (td.departureStop?.name?.trim() || '').slice(0, 120),
         arriveStop: (td.arrivalStop?.name?.trim() || '').slice(0, 120),
       });
@@ -563,14 +655,20 @@ export async function computeLiveTravelRoute(params: {
     throw new Error('Add a place address, coordinates, or Google Maps link to both places first.');
   }
 
+  const originOffsetMinutes = estimateOriginOffsetMinutes(origin);
   const scheduledDeparture =
     googleTravelMode === 'TRANSIT' || googleTravelMode === 'DRIVING'
-      ? resolveScheduledDepartureDate(tripStartDate, dayNumber, departureTime)
+      ? resolveScheduledDepartureDate(
+          tripStartDate,
+          dayNumber,
+          departureTime,
+          originOffsetMinutes
+        )
       : undefined;
 
   const departureBucket = scheduledDeparture
-    ? `${scheduledDeparture.getDay()}:${scheduledDeparture.getHours()}:${
-        googleTravelMode === 'TRANSIT' ? scheduledDeparture.getMinutes() : '00'
+    ? `${scheduledDeparture.getUTCDay()}:${scheduledDeparture.getUTCHours()}:${
+        googleTravelMode === 'TRANSIT' ? scheduledDeparture.getUTCMinutes() : '00'
       }`
     : 'now';
 
@@ -618,6 +716,14 @@ export async function computeLiveTravelRoute(params: {
     const response = await routesLib.Route.computeRoutes(request);
     const route = response.routes?.[0];
     if (!route) {
+      if (
+        googleTravelMode === 'TRANSIT' &&
+        (isJapanLocation(fromStop) || isJapanLocation(toStop))
+      ) {
+        throw new Error(
+          'Google Maps API does not return public transit data in Japan. Open Google Maps to view combined walk + train/bus times and line numbers, then enter the duration or transit lines below.'
+        );
+      }
       throw new Error(
         `No ${mode.toLowerCase()} route found between "${fromStop.placeName}" and "${toStop.placeName}".`
       );
@@ -634,7 +740,9 @@ export async function computeLiveTravelRoute(params: {
       route.localizedValues?.distance || formatDistanceMeters(distanceMeters);
     const durationLabel = route.localizedValues?.duration || `${durationMins} mins`;
     const transitLegs =
-      googleTravelMode === 'TRANSIT' ? extractTransitLegsFromRoute(route) : [];
+      googleTravelMode === 'TRANSIT'
+        ? extractTransitLegsFromRoute(route, originOffsetMinutes)
+        : [];
 
     const result: ComputedLiveRoute = {
       durationMins,

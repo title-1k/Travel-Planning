@@ -4,13 +4,17 @@ import {
   ArrowRight,
   Clock,
   ExternalLink,
+  Footprints,
   Navigation,
+  Plus,
   RefreshCw,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
   buildGoogleMapsDirectionsUrl,
   computeLiveTravelRoute,
+  isJapanLocation,
 } from '../lib/googleMaps';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
@@ -21,7 +25,7 @@ import {
   type TravelMode,
 } from '../lib/travelMeta';
 import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
-import type { MapStopItem, TransitLeg } from '../types/trip';
+import type { MapStopItem, TransitLeg, TransitLegKind } from '../types/trip';
 import { IosDurationWheelPicker } from './IosWheelPicker';
 import { TransitLineBadge, parseTransitLegDisplay } from './TransitLineBadge';
 
@@ -55,6 +59,27 @@ const DURATION_PRESETS = [
   { label: '1.5h', mins: 90 },
   { label: '2h', mins: 120 },
 ] as const;
+
+const TRANSIT_COLOR_SWATCHES = [
+  { label: 'Auto', color: '' },
+  { label: 'Orange', color: '#FF9500' },
+  { label: 'Green', color: '#80C342' },
+  { label: 'Red', color: '#E60012' },
+  { label: 'Blue', color: '#0072BC' },
+  { label: 'Sky Bus', color: '#0284C7' },
+  { label: 'Navy', color: '#1E3A8A' },
+  { label: 'Purple', color: '#8F76D6' },
+  { label: 'Emerald', color: '#009944' },
+] as const;
+
+const TRANSIT_KIND_OPTIONS: Array<{ value: TransitLegKind; label: string }> = [
+  { value: 'subway', label: 'Subway' },
+  { value: 'train', label: 'Train' },
+  { value: 'bus', label: 'Bus' },
+  { value: 'tram', label: 'Tram' },
+  { value: 'ferry', label: 'Ferry' },
+  { value: 'transit', label: 'Transit' },
+];
 
 function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
@@ -108,6 +133,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     transitLegs: TransitLeg[];
   } | null>(null);
   const [savedTransitLegs, setSavedTransitLegs] = useState<TransitLeg[]>([]);
+  const [transitLegsCustomized, setTransitLegsCustomized] = useState(false);
+  const [showLegEditor, setShowLegEditor] = useState(false);
+  const [isEstimatingWalk, setIsEstimatingWalk] = useState(false);
+  const [walkEstimateNote, setWalkEstimateNote] = useState<string | null>(null);
   const [routeCalcError, setRouteCalcError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const lastAutoCalcKeyRef = useRef<string | null>(null);
@@ -128,6 +157,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setError(null);
     setRouteCalcInfo(null);
     setSavedTransitLegs([]);
+    setTransitLegsCustomized(false);
+    setShowLegEditor(false);
+    setIsEstimatingWalk(false);
+    setWalkEstimateNote(null);
     setRouteCalcError(null);
     setIsCalculatingRoute(false);
 
@@ -284,6 +317,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setDayNumber(nextDay);
     setRouteCalcInfo(null);
     setSavedTransitLegs([]);
+    setTransitLegsCustomized(false);
+    setShowLegEditor(false);
+    setWalkEstimateNote(null);
     setRouteCalcError(null);
     lastAutoCalcKeyRef.current = null;
     const places = existingStops.filter(
@@ -309,6 +345,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setFromStopId(id);
     setRouteCalcInfo(null);
     setSavedTransitLegs([]);
+    setTransitLegsCustomized(false);
+    setShowLegEditor(false);
+    setWalkEstimateNote(null);
     setRouteCalcError(null);
     lastAutoCalcKeyRef.current = null;
     const idx = dayPlaces.findIndex((s) => s.id === id);
@@ -324,8 +363,80 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setMode(nextMode);
     setRouteCalcInfo(null);
     setSavedTransitLegs([]);
+    setTransitLegsCustomized(false);
+    setShowLegEditor(false);
+    setWalkEstimateNote(null);
     setRouteCalcError(null);
     lastAutoCalcKeyRef.current = null;
+  };
+
+  const handleEstimateWalkTime = async () => {
+    if (!routesLib || !fromPlace || !toPlace) return;
+    setIsEstimatingWalk(true);
+    setWalkEstimateNote(null);
+    try {
+      const res = await computeLiveTravelRoute({
+        routesLib,
+        fromStop: fromPlace,
+        toStop: toPlace,
+        mode: 'Walk',
+        tripStartDate,
+        dayNumber,
+        departureTime: fromPlace.endTime,
+      });
+      setDurationMins(res.durationMins);
+      setWalkEstimateNote(
+        `Walking reference applied: ${res.durationLabel}${res.distanceLabel ? ` · ${res.distanceLabel}` : ''}`
+      );
+    } catch {
+      setWalkEstimateNote('Unable to estimate walking duration for these places.');
+    } finally {
+      setIsEstimatingWalk(false);
+    }
+  };
+
+  const handleAddManualLeg = () => {
+    const defaultKind: TransitLegKind =
+      mode === 'Bus' ? 'bus' : mode === 'Train' ? 'train' : 'subway';
+    setTransitLegsCustomized(true);
+    setShowLegEditor(true);
+    setSavedTransitLegs((prev) => {
+      const baseList =
+        prev.length > 0 ? prev : routeCalcInfo?.transitLegs ?? [];
+      if (baseList.length >= 8) return baseList;
+      return [
+        ...baseList,
+        {
+          kind: defaultKind,
+          line: '',
+          code: '',
+          lineColor: defaultKind === 'bus' ? '#0284C7' : '#0072BC',
+          lineTextColor: '#FFFFFF',
+          departTime: fromPlace?.endTime || '',
+          arriveTime: '',
+          departStop: '',
+          arriveStop: '',
+        },
+      ];
+    });
+  };
+
+  const handleUpdateManualLeg = (idx: number, patch: Partial<TransitLeg>) => {
+    setTransitLegsCustomized(true);
+    setSavedTransitLegs((prev) => {
+      const baseList =
+        prev.length > 0 ? prev : routeCalcInfo?.transitLegs ?? [];
+      return baseList.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+    });
+  };
+
+  const handleRemoveManualLeg = (idx: number) => {
+    setTransitLegsCustomized(true);
+    setSavedTransitLegs((prev) => {
+      const baseList =
+        prev.length > 0 ? prev : routeCalcInfo?.transitLegs ?? [];
+      return baseList.filter((_, i) => i !== idx);
+    });
   };
 
   useEffect(() => {
@@ -452,9 +563,23 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     try {
       const directionsUrl = buildGoogleMapsDirectionsUrl(fromPlace, toPlace, mode) ?? '';
       const isPublicTransit = mode === 'Transit' || mode === 'Bus' || mode === 'Train';
-      const transitLegsToSave = isPublicTransit
-        ? routeCalcInfo?.transitLegs ?? savedTransitLegs
+      const rawTransitLegs = isPublicTransit
+        ? transitLegsCustomized
+          ? savedTransitLegs
+          : routeCalcInfo?.transitLegs ?? savedTransitLegs
         : [];
+      const transitLegsToSave = rawTransitLegs.reduce<TransitLeg[]>((acc, leg) => {
+        const line = leg.line.trim() || (leg.code || '').trim();
+        if (!line) return acc;
+        acc.push({
+          ...leg,
+          line: line.slice(0, 80),
+          code: (leg.code || '').trim().slice(0, 24),
+          departTime: leg.departTime.trim().slice(0, 16),
+          arriveTime: leg.arriveTime.trim().slice(0, 16),
+        });
+        return acc;
+      }, []);
       await onSave(
         {
           dayNumber,
@@ -585,6 +710,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           setToStopId(e.target.value);
                           setRouteCalcInfo(null);
                           setSavedTransitLegs([]);
+                          setTransitLegsCustomized(false);
+                          setShowLegEditor(false);
+                          setWalkEstimateNote(null);
                           setRouteCalcError(null);
                           lastAutoCalcKeyRef.current = null;
                         }}
@@ -689,86 +817,324 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     const isPublicTransit =
                       mode === 'Transit' || mode === 'Bus' || mode === 'Train';
                     const activeTransitLegs = isPublicTransit
-                      ? routeCalcInfo?.transitLegs ?? savedTransitLegs
+                      ? transitLegsCustomized
+                        ? savedTransitLegs
+                        : routeCalcInfo?.transitLegs ?? savedTransitLegs
                       : [];
-                    if (
-                      mode === 'Flight' ||
-                      (!routeCalcInfo && activeTransitLegs.length === 0)
-                    ) {
-                      return null;
-                    }
+                    const isJapanCorridor =
+                      isPublicTransit &&
+                      (isJapanLocation(fromPlace) || isJapanLocation(toPlace));
+                    const mapsTransitHref =
+                      fromPlace && toPlace
+                        ? buildGoogleMapsDirectionsUrl(fromPlace, toPlace, mode)
+                        : null;
+
                     return (
-                      <div className="text-[11px] text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 space-y-1.5">
-                        {routeCalcInfo && (
-                          <div className="flex items-center justify-between gap-2">
-                            <span>
-                              Google Maps (Auto):{' '}
-                              <span className="font-semibold">
-                                {routeCalcInfo.durationLabel}
-                              </span>
-                              {routeCalcInfo.distanceLabel
-                                ? ` · ${routeCalcInfo.distanceLabel}`
-                                : ''}
-                              {routeCalcInfo.usedTraffic ? ' (traffic-aware)' : ''}
-                            </span>
-                          </div>
-                        )}
-                        {activeTransitLegs.length > 0 && (
+                      <>
+                        {mode !== 'Flight' &&
+                          (routeCalcInfo || activeTransitLegs.length > 0) && (
+                            <div className="text-[11px] text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 space-y-1.5">
+                              {routeCalcInfo && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <span>
+                                    Google Maps (Auto):{' '}
+                                    <span className="font-semibold">
+                                      {routeCalcInfo.durationLabel}
+                                    </span>
+                                    {routeCalcInfo.distanceLabel
+                                      ? ` · ${routeCalcInfo.distanceLabel}`
+                                      : ''}
+                                    {routeCalcInfo.usedTraffic ? ' (traffic-aware)' : ''}
+                                  </span>
+                                </div>
+                              )}
+                              {activeTransitLegs.length > 0 && (
+                                <div
+                                  className={`space-y-1 ${
+                                    routeCalcInfo
+                                      ? 'pt-1.5 border-t border-emerald-200/80'
+                                      : ''
+                                  }`}
+                                >
+                                  {activeTransitLegs.map((leg, idx) => {
+                                    const previewLeg: TransitLeg = {
+                                      ...leg,
+                                      line:
+                                        leg.line.trim() ||
+                                        (leg.code || '').trim() ||
+                                        'Line',
+                                    };
+                                    const { displayLine } =
+                                      parseTransitLegDisplay(previewLeg);
+                                    return (
+                                      <div
+                                        key={`${leg.line}-${leg.departTime}-${idx}`}
+                                        className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-800"
+                                      >
+                                        <TransitLineBadge leg={previewLeg} />
+                                        {displayLine && (
+                                          <span className="font-semibold text-cyan-950">
+                                            {displayLine}
+                                          </span>
+                                        )}
+                                        {(leg.departTime || leg.arriveTime) && (
+                                          <span className="font-mono tabular-nums font-medium text-emerald-900">
+                                            {leg.departTime}
+                                            {leg.arriveTime ? `–${leg.arriveTime}` : ''}
+                                          </span>
+                                        )}
+                                        {(leg.departStop || leg.arriveStop) && (
+                                          <span className="text-slate-600 truncate max-w-full">
+                                            {[leg.departStop, leg.arriveStop]
+                                              .filter(Boolean)
+                                              .join(' → ')}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                        {routeCalcError && mode !== 'Flight' && (
                           <div
-                            className={`space-y-1 ${
-                              routeCalcInfo ? 'pt-1.5 border-t border-emerald-200/80' : ''
+                            className={`text-[11px] rounded-lg px-2.5 py-2 space-y-2 border ${
+                              isJapanCorridor
+                                ? 'bg-amber-50 border-amber-200 text-amber-950'
+                                : 'bg-red-50 border-red-200 text-red-700'
                             }`}
                           >
-                            {activeTransitLegs.map((leg, idx) => {
-                              const { displayLine } = parseTransitLegDisplay(leg);
-                              return (
-                                <div
-                                  key={`${leg.line}-${leg.departTime}-${idx}`}
-                                  className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-800"
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="leading-relaxed">{routeCalcError}</span>
+                              {!isJapanCorridor && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    lastAutoCalcKeyRef.current = null;
+                                    setRetryNonce((n) => n + 1);
+                                  }}
+                                  className="font-semibold underline shrink-0 hover:text-red-900"
                                 >
-                                  <TransitLineBadge leg={leg} />
-                                  {displayLine && (
-                                    <span className="font-semibold text-cyan-950">
-                                      {displayLine}
+                                  Retry
+                                </button>
+                              )}
+                            </div>
+
+                            {isPublicTransit && (
+                              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                {mapsTransitHref && (
+                                  <a
+                                    href={mapsTransitHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-cyan-900 bg-white hover:bg-slate-50 border border-amber-300 rounded-md transition-colors"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                    <span>Open Transit in Google Maps</span>
+                                  </a>
+                                )}
+                                {routesLib && fromPlace && toPlace && (
+                                  <button
+                                    type="button"
+                                    disabled={isEstimatingWalk}
+                                    onClick={() => void handleEstimateWalkTime()}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors disabled:opacity-50"
+                                  >
+                                    <Footprints className="w-3 h-3" />
+                                    <span>
+                                      {isEstimatingWalk
+                                        ? 'Checking walk…'
+                                        : 'Use Walk Time Reference'}
                                     </span>
-                                  )}
-                                  {(leg.departTime || leg.arriveTime) && (
-                                    <span className="font-mono tabular-nums font-medium text-emerald-900">
-                                      {leg.departTime}
-                                      {leg.arriveTime ? `–${leg.arriveTime}` : ''}
-                                    </span>
-                                  )}
-                                  {(leg.departStop || leg.arriveStop) && (
-                                    <span className="text-slate-600 truncate max-w-full">
-                                      {[leg.departStop, leg.arriveStop]
-                                        .filter(Boolean)
-                                        .join(' → ')}
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {walkEstimateNote && (
+                              <div className="text-[11px] font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
+                                {walkEstimateNote}
+                              </div>
+                            )}
                           </div>
                         )}
-                      </div>
+
+                        {isPublicTransit && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!showLegEditor && activeTransitLegs.length === 0) {
+                                    handleAddManualLeg();
+                                  } else {
+                                    setShowLegEditor((v) => !v);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 hover:text-cyan-950 transition-colors"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>
+                                  {showLegEditor
+                                    ? 'Hide transit badge editor'
+                                    : activeTransitLegs.length > 0
+                                      ? `Edit transit line badges (${activeTransitLegs.length})`
+                                      : 'Add transit line badges (e.g. Ginza Line, Bus 205)'}
+                                </span>
+                              </button>
+                              {showLegEditor && activeTransitLegs.length < 8 && (
+                                <button
+                                  type="button"
+                                  onClick={handleAddManualLeg}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-cyan-900 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 rounded-md transition-colors"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>Add line</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {showLegEditor && (
+                              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+                                {activeTransitLegs.length === 0 ? (
+                                  <p className="text-[11px] text-slate-500">
+                                    No transit lines added yet. Click “Add line” above.
+                                  </p>
+                                ) : (
+                                  activeTransitLegs.map((leg, idx) => (
+                                    <div
+                                      key={`edit-leg-${idx}`}
+                                      className="rounded-md border border-slate-200 bg-white p-2 space-y-1.5"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <TransitLineBadge
+                                          leg={{
+                                            ...leg,
+                                            line:
+                                              leg.line.trim() ||
+                                              (leg.code || '').trim() ||
+                                              'Line',
+                                          }}
+                                          compact
+                                        />
+                                        <select
+                                          value={leg.kind}
+                                          onChange={(e) =>
+                                            handleUpdateManualLeg(idx, {
+                                              kind: e.target.value as TransitLegKind,
+                                            })
+                                          }
+                                          aria-label="Transit type"
+                                          className="px-1.5 py-1 text-[11px] bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                        >
+                                          {TRANSIT_KIND_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                              {opt.label}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <input
+                                          type="text"
+                                          value={leg.code || ''}
+                                          onChange={(e) =>
+                                            handleUpdateManualLeg(idx, {
+                                              code: e.target.value.slice(0, 24),
+                                            })
+                                          }
+                                          maxLength={24}
+                                          placeholder="Code (G, 205)"
+                                          aria-label="Line code or number"
+                                          className="w-20 px-1.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={leg.line}
+                                          onChange={(e) =>
+                                            handleUpdateManualLeg(idx, {
+                                              line: e.target.value.slice(0, 80),
+                                            })
+                                          }
+                                          maxLength={80}
+                                          placeholder="Line name (e.g. Ginza Line)"
+                                          aria-label="Line name"
+                                          className="flex-1 min-w-[110px] px-1.5 py-1 text-[11px] bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={leg.departTime}
+                                          onChange={(e) =>
+                                            handleUpdateManualLeg(idx, {
+                                              departTime: e.target.value.slice(0, 16),
+                                            })
+                                          }
+                                          maxLength={16}
+                                          placeholder="09:15"
+                                          aria-label="Departure time"
+                                          className="w-16 px-1.5 py-1 text-[11px] font-mono bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveManualLeg(idx)}
+                                          className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
+                                          title="Remove transit line"
+                                          aria-label="Remove transit line"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                        <span className="text-[10px] text-slate-500 mr-1">
+                                          Badge color:
+                                        </span>
+                                        {TRANSIT_COLOR_SWATCHES.map((sw) => {
+                                          const isSelected =
+                                            (leg.lineColor || '').toUpperCase() ===
+                                            sw.color.toUpperCase();
+                                          return (
+                                            <button
+                                              key={sw.label}
+                                              type="button"
+                                              onClick={() =>
+                                                handleUpdateManualLeg(idx, {
+                                                  lineColor: sw.color,
+                                                  lineTextColor: sw.color
+                                                    ? '#FFFFFF'
+                                                    : '',
+                                                })
+                                              }
+                                              title={sw.label}
+                                              aria-label={`${sw.label} badge color`}
+                                              className={`h-4 rounded border transition-all ${
+                                                sw.color ? 'w-4' : 'px-1.5 text-[10px] bg-slate-100 text-slate-700'
+                                              } ${
+                                                isSelected
+                                                  ? 'ring-2 ring-cyan-700 ring-offset-1 border-slate-900'
+                                                  : 'border-slate-300'
+                                              }`}
+                                              style={
+                                                sw.color
+                                                  ? { backgroundColor: sw.color }
+                                                  : undefined
+                                              }
+                                            >
+                                              {!sw.color && 'Auto'}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
                     );
                   })()}
-
-                  {routeCalcError && mode !== 'Flight' && (
-                    <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
-                      <span>{routeCalcError}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          lastAutoCalcKeyRef.current = null;
-                          setRetryNonce((n) => n + 1);
-                        }}
-                        className="font-semibold underline shrink-0 hover:text-red-900"
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
 
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                     {DURATION_PRESETS.map((preset) => (
