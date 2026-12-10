@@ -28,7 +28,7 @@ import {
 } from '../lib/firebase';
 import { isValidPhotoDataUrl } from '../lib/imageUtils';
 import { detectStopHighlight } from '../lib/stopHighlight';
-import { formatTravelDuration, parseTravelStopTitle } from '../lib/travelMeta';
+import { formatTravelDuration, parseTravelStopTitle, type TravelMode } from '../lib/travelMeta';
 import type {
   CoverPreset,
   PlaceCategory,
@@ -700,6 +700,112 @@ function sortDayStopsChronologically(list: TripStop[]): TripStop[] {
   });
 }
 
+export type RouteDurationResolver = (
+  fromStop: TripStop,
+  toStop: TripStop,
+  mode: TravelMode,
+  dayNumber: number
+) => Promise<{ durationMins: number; mapsUrl?: string } | null>;
+
+function didStopLocationChange(
+  orig: TripStop,
+  next: ReturnType<typeof sanitizeStopFields>
+): boolean {
+  if (orig.hasCoords !== next.hasCoords) return true;
+  if (
+    next.hasCoords &&
+    (Math.abs(orig.lat - next.lat) > 1e-6 || Math.abs(orig.lng - next.lng) > 1e-6)
+  ) {
+    return true;
+  }
+  if ((orig.formattedAddress || '').trim() !== (next.formattedAddress || '').trim()) {
+    return true;
+  }
+  if ((orig.mapsUrl || '').trim() !== (next.mapsUrl || '').trim()) {
+    return true;
+  }
+  if (orig.placeName.trim() !== next.placeName.trim()) {
+    return true;
+  }
+  return false;
+}
+
+async function resolveDurationsForDay(
+  orderedItems: TripStop[],
+  dayNumber: number,
+  forceRecalcStopIds: Set<string>,
+  resolveRouteDuration?: RouteDurationResolver,
+  preferredTransitIds?: Set<string>
+): Promise<Map<string, { durationMins: number; mapsUrl?: string }>> {
+  const resolved = new Map<string, { durationMins: number; mapsUrl?: string }>();
+  if (!resolveRouteDuration || orderedItems.length === 0) {
+    return resolved;
+  }
+
+  const placeIndices: number[] = [];
+  orderedItems.forEach((item, idx) => {
+    if (item.category !== 'transit') {
+      placeIndices.push(idx);
+    }
+  });
+
+  const tasks: Array<Promise<void>> = [];
+
+  for (let p = 0; p < placeIndices.length - 1; p += 1) {
+    const idxA = placeIndices[p];
+    const idxB = placeIndices[p + 1];
+    const placeA = orderedItems[idxA];
+    const placeB = orderedItems[idxB];
+
+    if (isSkipTravelPair(placeA, placeB)) continue;
+
+    const betweenTransits = orderedItems
+      .slice(idxA + 1, idxB)
+      .filter((s) => s.category === 'transit');
+
+    let chosen = betweenTransits[0];
+    if (betweenTransits.length > 0 && preferredTransitIds && preferredTransitIds.size > 0) {
+      const preferred = betweenTransits.find((t) => preferredTransitIds.has(t.id));
+      if (preferred) chosen = preferred;
+    }
+
+    const mode: TravelMode = chosen ? parseTravelStopTitle(chosen.placeName).mode : 'Car';
+    if (mode === 'Flight') continue;
+
+    const expectedTitle = clampString(
+      `${mode}: ${placeA.placeName} → ${placeB.placeName}`,
+      160
+    );
+    const isNewLeg = betweenTransits.length === 0;
+    const neighborsChanged = Boolean(chosen && chosen.placeName !== expectedTitle);
+    const endpointEdited =
+      forceRecalcStopIds.has(placeA.id) || forceRecalcStopIds.has(placeB.id);
+
+    if (!isNewLeg && !neighborsChanged && !endpointEdited) {
+      continue;
+    }
+
+    const pairKey = `${placeA.id}::${placeB.id}`;
+    tasks.push(
+      resolveRouteDuration(placeA, placeB, mode, dayNumber)
+        .then((result) => {
+          if (result && Number.isFinite(result.durationMins) && result.durationMins > 0) {
+            resolved.set(pairKey, {
+              durationMins: Math.max(5, Math.round(result.durationMins)),
+              mapsUrl: result.mapsUrl,
+            });
+          }
+        })
+        .catch(() => {
+          // Preserve fallback time gap / 30m default if Google Maps routing is unavailable
+        })
+    );
+  }
+
+  await Promise.all(tasks);
+  return resolved;
+}
+
 interface DayPlanResult {
   creates: TripStop[];
   updates: TripStop[];
@@ -716,6 +822,7 @@ function buildReconciledDayPlan(
     anchorStartMins?: number;
     preferredTransitIds?: Set<string>;
     existingIds: Set<string>;
+    resolvedDurationsByPair?: Map<string, { durationMins: number; mapsUrl?: string }>;
   }
 ): DayPlanResult {
   const {
@@ -726,6 +833,7 @@ function buildReconciledDayPlan(
     anchorStartMins,
     preferredTransitIds,
     existingIds,
+    resolvedDurationsByPair,
   } = options;
 
   const creates: TripStop[] = [];
@@ -773,6 +881,8 @@ function buildReconciledDayPlan(
     stop: TripStop;
     isNew: boolean;
     structuralBoundary: boolean;
+    durationUpdatedByMaps?: boolean;
+    resolvedDurationMins?: number;
   }
 
   const planned: PlannedEntry[] = [];
@@ -800,12 +910,13 @@ function buildReconciledDayPlan(
           deletes.push(t.id);
         }
       }
-      // Mark boundary on next place so preserve-edits closes any removed-travel gap
       if (betweenTransits.length > 0) {
         // Handled via structuralBoundary on the following place below
       }
       continue;
     }
+
+    const resolved = resolvedDurationsByPair?.get(`${placeA.id}::${placeB.id}`);
 
     if (betweenTransits.length > 0) {
       let chosen = betweenTransits[0];
@@ -825,17 +936,33 @@ function buildReconciledDayPlan(
         `${mode}: ${placeA.placeName} → ${placeB.placeName}`,
         160
       );
+      const chosenStartMins = parseTimeMinutes(chosen.startTime);
+      const nextEndStr = resolved
+        ? formatTimeMinutes(Math.min(23 * 60 + 59, chosenStartMins + resolved.durationMins))
+        : chosen.endTime;
+      const nextMapsUrl = resolved?.mapsUrl
+        ? clampString(resolved.mapsUrl, 1000)
+        : chosen.mapsUrl || '';
+      const nextDurationLabel = resolved
+        ? formatTravelDuration(chosen.startTime, nextEndStr) || chosen.formattedAddress
+        : chosen.formattedAddress;
+
       planned.push({
         stop: {
           ...chosen,
           placeName: routeTitle,
+          endTime: nextEndStr,
+          formattedAddress: nextDurationLabel,
+          mapsUrl: nextMapsUrl,
         },
         isNew: !existingIds.has(chosen.id),
         structuralBoundary: false,
+        durationUpdatedByMaps: Boolean(resolved),
+        resolvedDurationMins: resolved?.durationMins,
       });
     } else {
       const gap = parseTimeMinutes(placeB.startTime) - parseTimeMinutes(placeA.endTime);
-      const durMins = gap >= 5 ? gap : 30;
+      const durMins = resolved ? resolved.durationMins : gap >= 5 ? gap : 30;
       const startMins = parseTimeMinutes(placeA.endTime);
       const endMins = Math.min(23 * 60 + 59, startMins + durMins);
       const startStr = formatTimeMinutes(startMins);
@@ -847,11 +974,11 @@ function buildReconciledDayPlan(
         startTime: startStr,
         endTime: endStr,
         placeName: clampString(`Car: ${placeA.placeName} → ${placeB.placeName}`, 160),
-        formattedAddress: formatTravelDuration(startStr, endStr) || '30m',
+        formattedAddress: formatTravelDuration(startStr, endStr) || `${durMins}m`,
         hasCoords: false,
         lat: 0,
         lng: 0,
-        mapsUrl: '',
+        mapsUrl: clampString(resolved?.mapsUrl || '', 1000),
         category: 'transit',
         customPhotoUrl: '',
         hasUploadedPhoto: false,
@@ -864,6 +991,8 @@ function buildReconciledDayPlan(
         stop: newTransit,
         isNew: true,
         structuralBoundary: true,
+        durationUpdatedByMaps: Boolean(resolved),
+        resolvedDurationMins: resolved?.durationMins,
       });
     }
   }
@@ -895,10 +1024,12 @@ function buildReconciledDayPlan(
   if (flowMode === 'full') {
     let cursor = anchorStartMins ?? parseTimeMinutes(planned[0].stop.startTime);
     for (const entry of planned) {
-      const dur = Math.max(
-        entry.stop.category === 'transit' ? 5 : 0,
-        parseTimeMinutes(entry.stop.endTime) - parseTimeMinutes(entry.stop.startTime)
-      );
+      const dur =
+        entry.resolvedDurationMins ??
+        Math.max(
+          entry.stop.category === 'transit' ? 5 : 0,
+          parseTimeMinutes(entry.stop.endTime) - parseTimeMinutes(entry.stop.startTime)
+        );
       const nextStartMins = Math.min(23 * 60 + 59, cursor);
       const nextEndMins = Math.min(23 * 60 + 59, nextStartMins + dur);
       const nextStart = formatTimeMinutes(nextStartMins);
@@ -926,7 +1057,8 @@ function buildReconciledDayPlan(
           orig.startTime !== updatedStop.startTime ||
           orig.endTime !== updatedStop.endTime ||
           orig.placeName !== updatedStop.placeName ||
-          orig.formattedAddress !== updatedStop.formattedAddress
+          orig.formattedAddress !== updatedStop.formattedAddress ||
+          (orig.mapsUrl || '') !== (updatedStop.mapsUrl || '')
         ) {
           updates.push(updatedStop);
         }
@@ -949,14 +1081,27 @@ function buildReconciledDayPlan(
         const nextEntry = i + 1 < planned.length ? planned[i + 1] : null;
         const nextStartMins = nextEntry ? parseTimeMinutes(nextEntry.stop.startTime) : prevEndMins;
         const gap = nextStartMins - prevEndMins;
-        const durMins = gap >= 5 ? gap : 30;
+        const durMins = entry.resolvedDurationMins ?? (gap >= 5 ? gap : 30);
         const tStartMins = Math.min(23 * 60 + 59, prevEndMins);
         const tEndMins = Math.min(23 * 60 + 59, tStartMins + durMins);
         nextStart = formatTimeMinutes(tStartMins);
         nextEnd = formatTimeMinutes(tEndMins);
-        if (gap < 5) {
+        if (entry.durationUpdatedByMaps || gap < 5) {
           pushedCursor = tEndMins;
         }
+      } else if (entry.stop.category === 'transit' && entry.durationUpdatedByMaps && prevEntry) {
+        const durMins =
+          entry.resolvedDurationMins ??
+          Math.max(
+            5,
+            parseTimeMinutes(entry.stop.endTime) - parseTimeMinutes(entry.stop.startTime)
+          );
+        const prevEndMins = parseTimeMinutes(prevEntry.stop.endTime);
+        const tStartMins = Math.min(23 * 60 + 59, prevEndMins);
+        const tEndMins = Math.min(23 * 60 + 59, tStartMins + durMins);
+        nextStart = formatTimeMinutes(tStartMins);
+        nextEnd = formatTimeMinutes(tEndMins);
+        pushedCursor = tEndMins;
       } else if (entryHl?.type === 'arrive_home' && prevEntry) {
         const dur = Math.max(
           0,
@@ -1013,7 +1158,8 @@ function buildReconciledDayPlan(
           orig.startTime !== updatedStop.startTime ||
           orig.endTime !== updatedStop.endTime ||
           orig.placeName !== updatedStop.placeName ||
-          orig.formattedAddress !== updatedStop.formattedAddress
+          orig.formattedAddress !== updatedStop.formattedAddress ||
+          (orig.mapsUrl || '') !== (updatedStop.mapsUrl || '')
         ) {
           updates.push(updatedStop);
         }
@@ -1028,7 +1174,8 @@ export async function addTripStop(
   tripId: string,
   userUid: string,
   input: UpsertStopInput,
-  existingStops: TripStop[] = []
+  existingStops: TripStop[] = [],
+  resolveRouteDuration?: RouteDurationResolver
 ): Promise<string> {
   const stopId = generateSafeId('stp');
   const path = `trips/${tripId}/stops/${stopId}`;
@@ -1048,12 +1195,19 @@ export async function addTripStop(
     const existingIds = new Set(sameDayExisting.map((s) => s.id));
 
     const combinedDay = sortDayStopsChronologically([...sameDayExisting, newStop]);
+    const resolvedDurationsByPair = await resolveDurationsForDay(
+      combinedDay,
+      clean.dayNumber,
+      new Set([stopId]),
+      resolveRouteDuration
+    );
     const plan = buildReconciledDayPlan(combinedDay, {
       tripId,
       dayNumber: clean.dayNumber,
       userUid,
       flowMode: 'preserve-edits',
       existingIds,
+      resolvedDurationsByPair,
     });
 
     const createdNew = plan.creates.find((s) => s.id === stopId) ?? newStop;
@@ -1103,6 +1257,7 @@ export async function addTripStop(
           endTime: u.endTime,
           placeName: clampString(u.placeName, 160) || 'Unnamed Place',
           formattedAddress: clampString(u.formattedAddress, 300),
+          mapsUrl: clampString(u.mapsUrl || '', 1000),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1133,7 +1288,8 @@ export async function updateTripStop(
   input: UpsertStopInput,
   shifts: TravelStopShiftUpdate[] = [],
   existingStops: TripStop[] = [],
-  userUid = ''
+  userUid = '',
+  resolveRouteDuration?: RouteDurationResolver
 ): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
   const validUpload =
@@ -1178,6 +1334,8 @@ export async function updateTripStop(
       const affectedDays = Array.from(
         new Set([orig.dayNumber, clean.dayNumber])
       );
+      const locationChanged = didStopLocationChange(orig, clean);
+      const forceRecalcStopIds = locationChanged ? new Set([stopId]) : new Set<string>();
 
       const batch = writeBatch(db);
       let editedStopHandledInPlan = false;
@@ -1191,6 +1349,12 @@ export async function updateTripStop(
         );
         const existingIds = new Set(dayItems.map((s) => s.id));
         const movedOutOfThisDay = d !== clean.dayNumber;
+        const resolvedDurationsByPair = await resolveDurationsForDay(
+          dayItems,
+          d,
+          forceRecalcStopIds,
+          resolveRouteDuration
+        );
         const plan = buildReconciledDayPlan(dayItems, {
           tripId,
           dayNumber: d,
@@ -1201,6 +1365,7 @@ export async function updateTripStop(
               ? parseTimeMinutes(dayBefore[0].startTime)
               : undefined,
           existingIds,
+          resolvedDurationsByPair,
         });
 
         for (const c of plan.creates) {
@@ -1243,6 +1408,7 @@ export async function updateTripStop(
               endTime: u.endTime,
               placeName: clampString(u.placeName, 160) || 'Unnamed Place',
               formattedAddress: clampString(u.formattedAddress, 300),
+              mapsUrl: clampString(u.mapsUrl || '', 1000),
               updatedAt: serverTimestamp(),
             });
           }
@@ -1324,18 +1490,27 @@ export async function deleteTripStop(
   tripId: string,
   stopId: string,
   existingStops: TripStop[] = [],
-  userUid = ''
+  userUid = '',
+  resolveRouteDuration?: RouteDurationResolver
 ): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
   try {
     const target = existingStops.find((s) => s.id === stopId) ?? null;
 
     if (target && target.category !== 'transit' && userUid) {
-      const remainingDay = existingStops.filter(
-        (s) => s.dayNumber === target.dayNumber && s.id !== stopId
+      const remainingDay = sortDayStopsChronologically(
+        existingStops.filter(
+          (s) => s.dayNumber === target.dayNumber && s.id !== stopId
+        )
       );
       const remainingPlaces = remainingDay.filter((s) => s.category !== 'transit');
       const existingIds = new Set(remainingDay.map((s) => s.id));
+      const resolvedDurationsByPair = await resolveDurationsForDay(
+        remainingDay,
+        target.dayNumber,
+        new Set<string>(),
+        resolveRouteDuration
+      );
       const plan = buildReconciledDayPlan(remainingDay, {
         tripId,
         dayNumber: target.dayNumber,
@@ -1346,6 +1521,7 @@ export async function deleteTripStop(
             ? parseTimeMinutes(remainingPlaces[0].startTime)
             : undefined,
         existingIds,
+        resolvedDurationsByPair,
       });
 
       const batch = writeBatch(db);
@@ -1380,6 +1556,7 @@ export async function deleteTripStop(
           endTime: u.endTime,
           placeName: clampString(u.placeName, 160) || 'Unnamed Place',
           formattedAddress: clampString(u.formattedAddress, 300),
+          mapsUrl: clampString(u.mapsUrl || '', 1000),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1483,7 +1660,8 @@ export async function reorderTimetableStops(
   allStops: TripStop[],
   stopA: TripStop,
   stopB: TripStop,
-  userUid = ''
+  userUid = '',
+  resolveRouteDuration?: RouteDurationResolver
 ): Promise<void> {
   if (stopA.id === stopB.id) return;
 
@@ -1516,6 +1694,14 @@ export async function reorderTimetableStops(
         nextOrder = clampTransitInsidePlaces(nextOrder);
       }
 
+      const resolvedDurationsByPair = await resolveDurationsForDay(
+        nextOrder,
+        dayA,
+        new Set<string>(),
+        resolveRouteDuration,
+        preferredTransitIds
+      );
+
       plans.push(
         buildReconciledDayPlan(nextOrder, {
           tripId,
@@ -1525,6 +1711,7 @@ export async function reorderTimetableStops(
           anchorStartMins,
           preferredTransitIds,
           existingIds: new Set(dayList.map((s) => s.id)),
+          resolvedDurationsByPair,
         })
       );
     } else {
@@ -1544,6 +1731,23 @@ export async function reorderTimetableStops(
       nextA = clampTransitInsidePlaces(nextA);
       nextB = clampTransitInsidePlaces(nextB);
 
+      const [resolvedA, resolvedB] = await Promise.all([
+        resolveDurationsForDay(
+          nextA,
+          dayA,
+          new Set<string>(),
+          resolveRouteDuration,
+          preferredTransitIds
+        ),
+        resolveDurationsForDay(
+          nextB,
+          dayB,
+          new Set<string>(),
+          resolveRouteDuration,
+          preferredTransitIds
+        ),
+      ]);
+
       plans.push(
         buildReconciledDayPlan(nextA, {
           tripId,
@@ -1553,6 +1757,7 @@ export async function reorderTimetableStops(
           anchorStartMins: anchorA,
           preferredTransitIds,
           existingIds: new Set(nextA.map((s) => s.id)),
+          resolvedDurationsByPair: resolvedA,
         }),
         buildReconciledDayPlan(nextB, {
           tripId,
@@ -1562,6 +1767,7 @@ export async function reorderTimetableStops(
           anchorStartMins: anchorB,
           preferredTransitIds,
           existingIds: new Set(nextB.map((s) => s.id)),
+          resolvedDurationsByPair: resolvedB,
         })
       );
     }
@@ -1602,6 +1808,7 @@ export async function reorderTimetableStops(
           endTime: u.endTime,
           placeName: clampString(u.placeName, 160) || 'Unnamed Place',
           formattedAddress: clampString(u.formattedAddress, 300),
+          mapsUrl: clampString(u.mapsUrl || '', 1000),
           updatedAt: serverTimestamp(),
         });
       }

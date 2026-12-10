@@ -13,7 +13,9 @@ import {
 import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
 import {
   buildGoogleMapsUrl,
+  detectSearchLanguage,
   dispatchQuotaExceededIfNeeded,
+  matchesLanguageScript,
   parseGoogleMapsUrl,
 } from '../lib/googleMaps';
 import { compressImageFile } from '../lib/imageUtils';
@@ -491,22 +493,34 @@ export const StopModal: React.FC<StopModalProps> = ({
     setIsFetchingPlace(true);
     setMapsError(null);
     setMapsNotice(null);
+    const queryLang = detectSearchLanguage(placeSearchQuery);
+    const predictionMainText =
+      suggestion.placePrediction.mainText?.text?.trim() || '';
+    const predictionSecondaryText =
+      suggestion.placePrediction.secondaryText?.text?.trim() || '';
     try {
       const place = suggestion.placePrediction.toPlace();
       await place.fetchFields({
         fields: ['displayName', 'formattedAddress', 'location', 'googleMapsURI'],
       });
-      const fetchedName =
-        place.displayName?.trim() ||
-        suggestion.placePrediction.mainText?.text?.trim() ||
-        '';
+      const fetchedName = predictionMainText || place.displayName?.trim() || '';
       if (fetchedName) {
         setPlaceName(
           activeHighlight ? `${activeHighlight.prefix}${fetchedName}` : fetchedName
         );
       }
-      if (place.formattedAddress) {
-        setFormattedAddress(place.formattedAddress);
+      const fetchedAddress = place.formattedAddress?.trim() || '';
+      if (
+        queryLang &&
+        predictionSecondaryText &&
+        matchesLanguageScript(predictionSecondaryText, queryLang) &&
+        !matchesLanguageScript(fetchedAddress, queryLang)
+      ) {
+        setFormattedAddress(predictionSecondaryText);
+      } else if (fetchedAddress) {
+        setFormattedAddress(fetchedAddress);
+      } else if (predictionSecondaryText) {
+        setFormattedAddress(predictionSecondaryText);
       }
       if (place.location) {
         const nextLat = place.location.lat();

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Calendar,
@@ -13,7 +13,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { APIProvider } from '@vis.gl/react-google-maps';
+import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { ShareTripModal } from './components/ShareTripModal';
@@ -22,7 +22,12 @@ import { TimetableView } from './components/TimetableView';
 import { TravelModal, type TravelPairSelection } from './components/TravelModal';
 import { TripModal } from './components/TripModal';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
-import { GMP_QUOTA_EXCEEDED_EVENT } from './lib/googleMaps';
+import {
+  buildGoogleMapsDirectionsUrl,
+  computeLiveTravelRoute,
+  GMP_QUOTA_EXCEEDED_EVENT,
+  hasRoutableLocation,
+} from './lib/googleMaps';
 import {
   addTravelBetweenStops,
   addTripStop,
@@ -43,6 +48,7 @@ import {
   updateTripDetails,
   updateTripStop,
   type CreateTripInput,
+  type RouteDurationResolver,
   type TravelStopShiftUpdate,
   type UpsertStopInput,
 } from './services/tripService';
@@ -279,6 +285,35 @@ function WorkspaceApp() {
     );
   }, [selectedTripId, visibleOwnedTrips, visibleSharedTrips]);
 
+  const routesLib = useMapsLibrary('routes');
+  const resolveRouteDuration = useCallback<RouteDurationResolver>(
+    async (fromStop, toStop, travelMode, dayNum) => {
+      if (!routesLib) return null;
+      if (!hasRoutableLocation(fromStop) || !hasRoutableLocation(toStop)) {
+        return null;
+      }
+      try {
+        const res = await computeLiveTravelRoute({
+          routesLib,
+          fromStop,
+          toStop,
+          mode: travelMode,
+          tripStartDate: activeTrip?.startDate,
+          dayNumber: dayNum,
+          departureTime: fromStop.endTime,
+        });
+        const mapsUrl = buildGoogleMapsDirectionsUrl(fromStop, toStop, travelMode) ?? '';
+        return {
+          durationMins: res.durationMins,
+          mapsUrl,
+        };
+      } catch {
+        return null;
+      }
+    },
+    [routesLib, activeTrip?.startDate]
+  );
+
   const canAccessActiveTrip = Boolean(
     activeTrip &&
       userUid &&
@@ -414,10 +449,17 @@ function WorkspaceApp() {
         input,
         shifts,
         stops,
-        user.uid
+        user.uid,
+        resolveRouteDuration
       );
     } else {
-      const stopId = await addTripStop(activeTrip.id, user.uid, input, stops);
+      const stopId = await addTripStop(
+        activeTrip.id,
+        user.uid,
+        input,
+        stops,
+        resolveRouteDuration
+      );
       setSelectedDay(input.dayNumber);
       setSelectedStopId(stopId);
     }
@@ -425,7 +467,13 @@ function WorkspaceApp() {
 
   const handleDeleteStop = async (stop: MapStopItem) => {
     if (!activeTrip) return;
-    await deleteTripStop(activeTrip.id, stop.id, stops, user?.uid ?? '');
+    await deleteTripStop(
+      activeTrip.id,
+      stop.id,
+      stops,
+      user?.uid ?? '',
+      resolveRouteDuration
+    );
     if (selectedStopId === stop.id) {
       setSelectedStopId(null);
     }
@@ -436,7 +484,14 @@ function WorkspaceApp() {
     const fullA = stops.find((s) => s.id === stopA.id);
     const fullB = stops.find((s) => s.id === stopB.id);
     if (!fullA || !fullB) return;
-    await reorderTimetableStops(activeTrip.id, stops, fullA, fullB, user?.uid ?? '');
+    await reorderTimetableStops(
+      activeTrip.id,
+      stops,
+      fullA,
+      fullB,
+      user?.uid ?? '',
+      resolveRouteDuration
+    );
     setSelectedStopId(stopA.id);
   };
 

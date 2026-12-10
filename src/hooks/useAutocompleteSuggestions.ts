@@ -2,7 +2,11 @@
 // Reference: https://developers.google.com/maps/documentation/javascript/place-autocomplete-data?utm_campaign=gmp_mcp_codeassist_v1_aistudio
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
-import { dispatchQuotaExceededIfNeeded, GMP_ATTRIBUTION_ID } from '../lib/googleMaps';
+import {
+  detectSearchLanguage,
+  dispatchQuotaExceededIfNeeded,
+  GMP_ATTRIBUTION_ID,
+} from '../lib/googleMaps';
 
 export type UseAutocompleteSuggestionsReturn = {
   suggestions: google.maps.places.AutocompleteSuggestion[];
@@ -61,8 +65,10 @@ export function useAutocompleteSuggestions(
         sessionTokenRef.current = new AutocompleteSessionToken();
       }
 
+      const detectedLanguage = detectSearchLanguage(trimmed);
       const request = {
         input: trimmed,
+        ...(detectedLanguage ? { language: detectedLanguage } : {}),
         sessionToken: sessionTokenRef.current,
         internalUsageAttributionIds: [GMP_ATTRIBUTION_ID],
       } as google.maps.places.AutocompleteRequest;

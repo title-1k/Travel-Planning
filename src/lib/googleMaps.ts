@@ -25,6 +25,36 @@ export function isValidHttpUrl(raw: string): boolean {
   }
 }
 
+export function detectSearchLanguage(input: string): string | undefined {
+  if (/[\u0E00-\u0E7F]/.test(input)) return 'th';
+  if (/[\u3040-\u30FF]/.test(input)) return 'ja';
+  if (/[\uAC00-\uD7AF\u1100-\u11FF]/.test(input)) return 'ko';
+  if (/[\u4E00-\u9FFF]/.test(input)) return 'zh';
+  if (/[\u0600-\u06FF]/.test(input)) return 'ar';
+  if (/[\u0400-\u04FF]/.test(input)) return 'ru';
+  return undefined;
+}
+
+export function matchesLanguageScript(text: string, lang?: string): boolean {
+  if (!text || !lang) return false;
+  switch (lang) {
+    case 'th':
+      return /[\u0E00-\u0E7F]/.test(text);
+    case 'ja':
+      return /[\u3040-\u30FF\u4E00-\u9FFF]/.test(text);
+    case 'ko':
+      return /[\uAC00-\uD7AF\u1100-\u11FF]/.test(text);
+    case 'zh':
+      return /[\u4E00-\u9FFF]/.test(text);
+    case 'ar':
+      return /[\u0600-\u06FF]/.test(text);
+    case 'ru':
+      return /[\u0400-\u04FF]/.test(text);
+    default:
+      return false;
+  }
+}
+
 export function isQuotaError(err: unknown): boolean {
   if (!err) return false;
   const anyErr = err as { status?: unknown; code?: unknown; message?: unknown };
@@ -242,6 +272,24 @@ export function mapAppTravelModeToGoogle(
   }
 }
 
+export function hasRoutableLocation(
+  stop: Pick<MapStopItem, 'hasCoords' | 'lat' | 'lng' | 'formattedAddress' | 'mapsUrl'>
+): boolean {
+  if (stop.hasCoords && Number.isFinite(stop.lat) && Number.isFinite(stop.lng)) {
+    return true;
+  }
+  if (stop.formattedAddress && stop.formattedAddress.trim().length > 0) {
+    return true;
+  }
+  if (stop.mapsUrl) {
+    const parsed = parseGoogleMapsUrl(stop.mapsUrl);
+    if (parsed.hasCoords || parsed.placeName.length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function toWaypointValue(
   stop: Pick<
     MapStopItem,
@@ -343,6 +391,14 @@ export interface ComputedLiveRoute {
   usedTraffic: boolean;
 }
 
+const routeResultCache = new Map<string, ComputedLiveRoute>();
+
+function waypointCacheKey(wp: string | google.maps.LatLngLiteral): string {
+  return typeof wp === 'string'
+    ? `str:${wp.toLowerCase()}`
+    : `ll:${wp.lat.toFixed(5)},${wp.lng.toFixed(5)}`;
+}
+
 export async function computeLiveTravelRoute(params: {
   routesLib: google.maps.RoutesLibrary;
   fromStop: Pick<
@@ -375,6 +431,18 @@ export async function computeLiveTravelRoute(params: {
       ? resolveScheduledDepartureDate(tripStartDate, dayNumber, departureTime)
       : undefined;
 
+  const cacheKey = [
+    waypointCacheKey(origin),
+    waypointCacheKey(destination),
+    googleTravelMode,
+    scheduledDeparture ? `${scheduledDeparture.getDay()}:${scheduledDeparture.getHours()}` : 'now',
+  ].join('|');
+
+  const cached = routeResultCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const request: google.maps.routes.ComputeRoutesRequest = {
     origin,
     destination,
@@ -405,13 +473,23 @@ export async function computeLiveTravelRoute(params: {
       route.localizedValues?.distance || formatDistanceMeters(distanceMeters);
     const durationLabel = route.localizedValues?.duration || `${durationMins} mins`;
 
-    return {
+    const result: ComputedLiveRoute = {
       durationMins,
       distanceMeters,
       distanceLabel,
       durationLabel,
       usedTraffic: googleTravelMode === 'DRIVING',
     };
+
+    if (routeResultCache.size >= 200) {
+      const oldestKey = routeResultCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        routeResultCache.delete(oldestKey);
+      }
+    }
+    routeResultCache.set(cacheKey, result);
+
+    return result;
   } catch (err: unknown) {
     if (dispatchQuotaExceededIfNeeded(err)) {
       throw new Error('Google Maps quota reached. Please try again later.');
