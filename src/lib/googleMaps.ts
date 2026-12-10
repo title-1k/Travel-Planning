@@ -1,4 +1,4 @@
-import type { TravelMode } from './travelMeta';
+import { normalizeTransitHexColor, type TravelMode } from './travelMeta';
 import type { MapStopItem, TransitLeg, TransitLegKind } from '../types/trip';
 
 export const GMP_ATTRIBUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
@@ -473,28 +473,36 @@ function extractTransitLegsFromRoute(route: google.maps.routes.Route): TransitLe
       const tripShort = td.tripShortText?.trim() || '';
       const vehicleName = tl?.vehicle?.name?.trim() || '';
 
-      let line = '';
-      if (shortName && fullName) {
-        line = fullName.toLowerCase().includes(shortName.toLowerCase())
-          ? fullName
-          : `${shortName} · ${fullName}`;
-      } else {
-        line = shortName || fullName || tripShort || vehicleName || 'Transit';
-      }
-
+      const code = (shortName || (tripShort.length <= 24 ? tripShort : '')).slice(0, 24);
+      let line = fullName || shortName || tripShort || vehicleName || 'Transit';
       if (
+        !fullName &&
+        shortName &&
+        tripShort &&
+        tripShort.toLowerCase() !== shortName.toLowerCase()
+      ) {
+        line = `${shortName} · ${tripShort}`;
+      } else if (
+        fullName &&
         !shortName &&
         tripShort &&
-        !line.toLowerCase().includes(tripShort.toLowerCase()) &&
-        line.length + tripShort.length + 3 <= 80
+        tripShort.length > 24 &&
+        !fullName.toLowerCase().includes(tripShort.toLowerCase()) &&
+        fullName.length + tripShort.length + 3 <= 80
       ) {
-        line = `${line} (${tripShort})`;
+        line = `${fullName} (${tripShort})`;
       }
 
       const kind = mapVehicleToTransitKind(tl?.vehicle?.vehicleType, vehicleName);
+      const lineColor = normalizeTransitHexColor(tl?.color);
+      const lineTextColor = normalizeTransitHexColor(tl?.textColor);
+
       legs.push({
         kind,
         line: line.slice(0, 80),
+        code,
+        lineColor,
+        lineTextColor,
         departTime: formatTransitClock(td.departureTime).slice(0, 16),
         arriveTime: formatTransitClock(td.arrivalTime).slice(0, 16),
         departStop: (td.departureStop?.name?.trim() || '').slice(0, 120),

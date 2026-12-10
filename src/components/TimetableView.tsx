@@ -17,11 +17,11 @@ import {
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   formatTravelDuration,
-  getTransitLegIcon,
   parseTravelStopTitle,
   TRAVEL_MODE_ICONS,
   TRAVEL_MODE_LABELS,
 } from '../lib/travelMeta';
+import { TransitLineBadge, parseTransitLegDisplay } from './TransitLineBadge';
 import type { TravelPairSelection } from './TravelModal';
 
 interface TimetableViewProps {
@@ -923,7 +923,19 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                         />
                                         {showTransitDetails &&
                                           transitLegs.map((leg, legIdx) => {
-                                            const LegIcon = getTransitLegIcon(leg.kind);
+                                            const { badgeCode, displayLine } =
+                                              parseTransitLegDisplay(leg);
+                                            const tooltipParts = [
+                                              [badgeCode, displayLine]
+                                                .filter(Boolean)
+                                                .join(' · ') || leg.line,
+                                              leg.departTime && leg.arriveTime
+                                                ? `${leg.departTime}–${leg.arriveTime}`
+                                                : leg.departTime,
+                                              [leg.departStop, leg.arriveStop]
+                                                .filter(Boolean)
+                                                .join(' → '),
+                                            ].filter(Boolean);
                                             return (
                                               <React.Fragment
                                                 key={`${leg.line}-${leg.departTime}-${legIdx}`}
@@ -937,25 +949,17 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                                   </span>
                                                 )}
                                                 <span
-                                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-cyan-200/90 text-[10px] sm:text-[11px] leading-tight text-cyan-950 max-w-full"
-                                                  title={[
-                                                    leg.line,
-                                                    leg.departTime && leg.arriveTime
-                                                      ? `${leg.departTime}–${leg.arriveTime}`
-                                                      : leg.departTime,
-                                                    [leg.departStop, leg.arriveStop]
-                                                      .filter(Boolean)
-                                                      .join(' → '),
-                                                  ]
-                                                    .filter(Boolean)
-                                                    .join(' · ')}
+                                                  className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-white border border-cyan-200/90 text-[10px] sm:text-[11px] leading-tight text-cyan-950 max-w-full shadow-2xs"
+                                                  title={tooltipParts.join(' · ')}
                                                 >
-                                                  <LegIcon className="w-3 h-3 text-cyan-700 shrink-0" />
-                                                  <span className="font-semibold truncate max-w-[115px] sm:max-w-[180px]">
-                                                    {leg.line}
-                                                  </span>
+                                                  <TransitLineBadge leg={leg} compact />
+                                                  {displayLine && (
+                                                    <span className="font-semibold truncate max-w-[100px] sm:max-w-[160px]">
+                                                      {displayLine}
+                                                    </span>
+                                                  )}
                                                   {leg.departTime && (
-                                                    <span className="font-mono tabular-nums font-medium text-cyan-700 shrink-0">
+                                                    <span className="font-mono tabular-nums font-semibold text-cyan-700 shrink-0">
                                                       {leg.departTime}
                                                     </span>
                                                   )}
@@ -991,16 +995,19 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                       {showTransitDetails && (
                                         <div className="mt-1 space-y-1">
                                           {transitLegs.map((leg, legIdx) => {
-                                            const LegIcon = getTransitLegIcon(leg.kind);
+                                            const { displayLine } =
+                                              parseTransitLegDisplay(leg);
                                             return (
                                               <div
                                                 key={`${leg.line}-${leg.departTime}-${legIdx}`}
-                                                className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-cyan-950"
+                                                className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-cyan-950"
                                               >
-                                                <span className="inline-flex items-center gap-1 font-semibold">
-                                                  <LegIcon className="w-3 h-3 text-cyan-700 shrink-0" />
-                                                  <span>{leg.line}</span>
-                                                </span>
+                                                <TransitLineBadge leg={leg} />
+                                                {displayLine && (
+                                                  <span className="font-semibold">
+                                                    {displayLine}
+                                                  </span>
+                                                )}
                                                 {(leg.departTime || leg.arriveTime) && (
                                                   <span className="font-mono tabular-nums font-medium text-cyan-800">
                                                     {leg.departTime}

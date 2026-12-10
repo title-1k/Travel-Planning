@@ -14,7 +14,6 @@ import {
 } from '../lib/googleMaps';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
-  getTransitLegIcon,
   parseTravelStopTitle,
   TRAVEL_MODE_ICONS,
   TRAVEL_MODE_LABELS,
@@ -24,6 +23,7 @@ import {
 import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
 import type { MapStopItem, TransitLeg } from '../types/trip';
 import { IosDurationWheelPicker } from './IosWheelPicker';
+import { TransitLineBadge, parseTransitLegDisplay } from './TransitLineBadge';
 
 export interface TravelPairSelection {
   dayNumber: number;
@@ -720,16 +720,18 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                             }`}
                           >
                             {activeTransitLegs.map((leg, idx) => {
-                              const LegIcon = getTransitLegIcon(leg.kind);
+                              const { displayLine } = parseTransitLegDisplay(leg);
                               return (
                                 <div
                                   key={`${leg.line}-${leg.departTime}-${idx}`}
-                                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-800"
+                                  className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-800"
                                 >
-                                  <span className="inline-flex items-center gap-1 font-semibold text-cyan-900">
-                                    <LegIcon className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
-                                    <span>{leg.line}</span>
-                                  </span>
+                                  <TransitLineBadge leg={leg} />
+                                  {displayLine && (
+                                    <span className="font-semibold text-cyan-950">
+                                      {displayLine}
+                                    </span>
+                                  )}
                                   {(leg.departTime || leg.arriveTime) && (
                                     <span className="font-mono tabular-nums font-medium text-emerald-900">
                                       {leg.departTime}

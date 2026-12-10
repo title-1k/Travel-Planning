@@ -57,11 +57,17 @@ service cloud.firestore {
     function isValidTransitLeg(item) {
       return item is map
         && item.keys().hasAll(['kind', 'line', 'departTime', 'arriveTime', 'departStop', 'arriveStop'])
-        && item.keys().hasOnly(['kind', 'line', 'departTime', 'arriveTime', 'departStop', 'arriveStop'])
+        && item.keys().hasOnly([
+          'kind', 'line', 'code', 'lineColor', 'lineTextColor',
+          'departTime', 'arriveTime', 'departStop', 'arriveStop'
+        ])
         && item.kind in ['bus', 'train', 'subway', 'tram', 'ferry', 'transit']
         && item.line is string
         && item.line.size() >= 1
         && item.line.size() <= 80
+        && (!('code' in item) || (item.code is string && item.code.size() <= 24))
+        && (!('lineColor' in item) || (item.lineColor is string && item.lineColor.size() <= 16 && item.lineColor.matches('^(#[0-9A-Fa-f]{6})?$')))
+        && (!('lineTextColor' in item) || (item.lineTextColor is string && item.lineTextColor.size() <= 16 && item.lineTextColor.matches('^(#[0-9A-Fa-f]{6})?$')))
         && item.departTime is string
         && item.departTime.size() <= 16
         && item.arriveTime is string

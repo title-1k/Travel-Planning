@@ -25,6 +25,9 @@ export type TransitLegKind =
 export interface TransitLeg {
   kind: TransitLegKind;
   line: string;
+  code?: string;
+  lineColor?: string;
+  lineTextColor?: string;
   departTime: string;
   arriveTime: string;
   departStop: string;

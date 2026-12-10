@@ -202,6 +202,17 @@
                 "enum": ["bus", "train", "subway", "tram", "ferry", "transit"]
               },
               "line": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "code": { "type": "string", "maxLength": 24 },
+              "lineColor": {
+                "type": "string",
+                "maxLength": 16,
+                "pattern": "^(#[0-9A-Fa-f]{6})?$"
+              },
+              "lineTextColor": {
+                "type": "string",
+                "maxLength": 16,
+                "pattern": "^(#[0-9A-Fa-f]{6})?$"
+              },
               "departTime": { "type": "string", "maxLength": 16 },
               "arriveTime": { "type": "string", "maxLength": 16 },
               "departStop": { "type": "string", "maxLength": 120 },
@@ -431,6 +442,17 @@
                 "enum": ["bus", "train", "subway", "tram", "ferry", "transit"]
               },
               "line": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "code": { "type": "string", "maxLength": 24 },
+              "lineColor": {
+                "type": "string",
+                "maxLength": 16,
+                "pattern": "^(#[0-9A-Fa-f]{6})?$"
+              },
+              "lineTextColor": {
+                "type": "string",
+                "maxLength": 16,
+                "pattern": "^(#[0-9A-Fa-f]{6})?$"
+              },
               "departTime": { "type": "string", "maxLength": 16 },
               "arriveTime": { "type": "string", "maxLength": 16 },
               "departStop": { "type": "string", "maxLength": 120 },

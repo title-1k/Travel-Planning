@@ -28,7 +28,12 @@ import {
 } from '../lib/firebase';
 import { isValidPhotoDataUrl } from '../lib/imageUtils';
 import { detectStopHighlight } from '../lib/stopHighlight';
-import { formatTravelDuration, parseTravelStopTitle, type TravelMode } from '../lib/travelMeta';
+import {
+  formatTravelDuration,
+  normalizeTransitHexColor,
+  parseTravelStopTitle,
+  type TravelMode,
+} from '../lib/travelMeta';
 import type {
   CoverPreset,
   PlaceCategory,
@@ -660,6 +665,9 @@ export function sanitizeTransitLegs(legs?: TransitLeg[] | null): TransitLeg[] {
     clean.push({
       kind,
       line,
+      code: clampString(String(raw.code || ''), 24),
+      lineColor: normalizeTransitHexColor(raw.lineColor),
+      lineTextColor: normalizeTransitHexColor(raw.lineTextColor),
       departTime: clampString(String(raw.departTime || ''), 16),
       arriveTime: clampString(String(raw.arriveTime || ''), 16),
       departStop: clampString(String(raw.departStop || ''), 120),
@@ -680,6 +688,9 @@ function areTransitLegsEqual(a?: TransitLeg[] | null, b?: TransitLeg[] | null): 
     if (
       x.kind !== y.kind ||
       x.line !== y.line ||
+      (x.code || '') !== (y.code || '') ||
+      (x.lineColor || '') !== (y.lineColor || '') ||
+      (x.lineTextColor || '') !== (y.lineTextColor || '') ||
       x.departTime !== y.departTime ||
       x.arriveTime !== y.arriveTime ||
       x.departStop !== y.departStop ||
