@@ -1,5 +1,5 @@
 import type { TravelMode } from './travelMeta';
-import type { MapStopItem } from '../types/trip';
+import type { MapStopItem, TransitLeg, TransitLegKind } from '../types/trip';
 
 export const GMP_ATTRIBUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
 export const GMP_QUOTA_EXCEEDED_EVENT = 'gmp-quota-exceeded';
@@ -262,6 +262,7 @@ export function mapAppTravelModeToGoogle(
   switch (mode) {
     case 'Car':
       return 'DRIVING';
+    case 'Transit':
     case 'Bus':
     case 'Train':
       return 'TRANSIT';
@@ -362,25 +363,150 @@ function formatDistanceMeters(meters?: number): string {
 
 function resolveScheduledDepartureDate(
   tripStartDate: string | undefined,
-  dayNumber: number,
-  hhmm: string
+  dayNumber: number | undefined,
+  hhmm: string | undefined
 ): Date | undefined {
-  if (!tripStartDate) return undefined;
-  const base = new Date(`${tripStartDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return undefined;
+  if (!hhmm) return undefined;
   const [h, m] = hhmm.split(':').map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return undefined;
-  base.setDate(base.getDate() + Math.max(0, dayNumber - 1));
+
+  const base = tripStartDate ? new Date(`${tripStartDate}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return undefined;
+  if (tripStartDate) {
+    base.setDate(base.getDate() + Math.max(0, (dayNumber ?? 1) - 1));
+  }
   base.setHours(h, m, 0, 0);
 
   const now = Date.now();
   const diffMs = base.getTime() - now;
   const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
-  // Routes API only accepts future departureTime (and transit up to ~100 days).
-  if (diffMs > 5 * 60 * 1000 && diffMs < ninetyDaysMs) {
+  // Routes API transit supports ~7d past to ~100d future; driving TRAFFIC_AWARE requires future.
+  if (diffMs >= 5 * 60 * 1000 && diffMs <= ninetyDaysMs) {
     return base;
   }
-  return undefined;
+
+  // Project onto the nearest upcoming matching weekday & HH:mm so transit timetables match daytime/weekend service.
+  const nowDate = new Date(now);
+  const projected = new Date(nowDate);
+  const deltaDays = (base.getDay() - nowDate.getDay() + 7) % 7;
+  projected.setDate(nowDate.getDate() + deltaDays);
+  projected.setHours(h, m, 0, 0);
+  if (projected.getTime() <= now + 10 * 60 * 1000) {
+    projected.setDate(projected.getDate() + 7);
+  }
+  return projected;
+}
+
+function mapVehicleToTransitKind(
+  vehicleType?: string | null,
+  vehicleName?: string | null
+): TransitLegKind {
+  const vt = (vehicleType || '').toUpperCase();
+  if (
+    vt === 'BUS' ||
+    vt === 'INTERCITY_BUS' ||
+    vt === 'TROLLEYBUS' ||
+    vt === 'SHARE_TAXI'
+  ) {
+    return 'bus';
+  }
+  if (vt === 'SUBWAY' || vt === 'METRO_RAIL') {
+    return 'subway';
+  }
+  if (
+    vt === 'TRAM' ||
+    vt === 'MONORAIL' ||
+    vt === 'CABLE_CAR' ||
+    vt === 'GONDOLA_LIFT' ||
+    vt === 'FUNICULAR' ||
+    vt === 'LIGHT_RAIL'
+  ) {
+    return 'tram';
+  }
+  if (vt === 'FERRY') {
+    return 'ferry';
+  }
+  if (
+    vt === 'TRAIN' ||
+    vt === 'HEAVY_RAIL' ||
+    vt === 'COMMUTER_TRAIN' ||
+    vt === 'HIGH_SPEED_TRAIN' ||
+    vt === 'LONG_DISTANCE_TRAIN' ||
+    vt === 'RAIL'
+  ) {
+    return 'train';
+  }
+
+  const vn = (vehicleName || '').toLowerCase();
+  if (vn.includes('bus')) return 'bus';
+  if (vn.includes('subway') || vn.includes('metro') || vn.includes('underground')) {
+    return 'subway';
+  }
+  if (vn.includes('tram') || vn.includes('streetcar') || vn.includes('light rail')) {
+    return 'tram';
+  }
+  if (vn.includes('ferry') || vn.includes('boat')) return 'ferry';
+  if (vn.includes('train') || vn.includes('rail') || vn.includes('shinkansen')) {
+    return 'train';
+  }
+  return 'transit';
+}
+
+function formatTransitClock(value?: Date | null): string {
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) return '';
+  const hh = String(value.getHours()).padStart(2, '0');
+  const mm = String(value.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function extractTransitLegsFromRoute(route: google.maps.routes.Route): TransitLeg[] {
+  const legs: TransitLeg[] = [];
+  for (const routeLeg of route.legs ?? []) {
+    for (const step of routeLeg.steps ?? []) {
+      const td = step.transitDetails;
+      if (!td) continue;
+      if (step.travelMode && step.travelMode !== 'TRANSIT') continue;
+
+      const tl = td.transitLine;
+      const shortName = tl?.shortName?.trim() || '';
+      const fullName = tl?.name?.trim() || '';
+      const tripShort = td.tripShortText?.trim() || '';
+      const vehicleName = tl?.vehicle?.name?.trim() || '';
+
+      let line = '';
+      if (shortName && fullName) {
+        line = fullName.toLowerCase().includes(shortName.toLowerCase())
+          ? fullName
+          : `${shortName} · ${fullName}`;
+      } else {
+        line = shortName || fullName || tripShort || vehicleName || 'Transit';
+      }
+
+      if (
+        !shortName &&
+        tripShort &&
+        !line.toLowerCase().includes(tripShort.toLowerCase()) &&
+        line.length + tripShort.length + 3 <= 80
+      ) {
+        line = `${line} (${tripShort})`;
+      }
+
+      const kind = mapVehicleToTransitKind(tl?.vehicle?.vehicleType, vehicleName);
+      legs.push({
+        kind,
+        line: line.slice(0, 80),
+        departTime: formatTransitClock(td.departureTime).slice(0, 16),
+        arriveTime: formatTransitClock(td.arrivalTime).slice(0, 16),
+        departStop: (td.departureStop?.name?.trim() || '').slice(0, 120),
+        arriveStop: (td.arrivalStop?.name?.trim() || '').slice(0, 120),
+      });
+
+      if (legs.length >= 8) {
+        return legs;
+      }
+    }
+  }
+  return legs;
 }
 
 export interface ComputedLiveRoute {
@@ -389,6 +515,7 @@ export interface ComputedLiveRoute {
   distanceLabel: string;
   durationLabel: string;
   usedTraffic: boolean;
+  transitLegs: TransitLeg[];
 }
 
 const routeResultCache = new Map<string, ComputedLiveRoute>();
@@ -417,7 +544,9 @@ export async function computeLiveTravelRoute(params: {
   const { routesLib, fromStop, toStop, mode, tripStartDate, dayNumber, departureTime } = params;
   const googleTravelMode = mapAppTravelModeToGoogle(mode);
   if (!googleTravelMode) {
-    throw new Error('Google Maps route timing is available for Car, Bus, Train, and Walk.');
+    throw new Error(
+      'Google Maps route timing is available for Car, Transit, Bus, Train, and Walk.'
+    );
   }
 
   const origin = toWaypointValue(fromStop);
@@ -427,15 +556,21 @@ export async function computeLiveTravelRoute(params: {
   }
 
   const scheduledDeparture =
-    tripStartDate && dayNumber && departureTime
+    googleTravelMode === 'TRANSIT' || googleTravelMode === 'DRIVING'
       ? resolveScheduledDepartureDate(tripStartDate, dayNumber, departureTime)
       : undefined;
+
+  const departureBucket = scheduledDeparture
+    ? `${scheduledDeparture.getDay()}:${scheduledDeparture.getHours()}:${
+        googleTravelMode === 'TRANSIT' ? scheduledDeparture.getMinutes() : '00'
+      }`
+    : 'now';
 
   const cacheKey = [
     waypointCacheKey(origin),
     waypointCacheKey(destination),
-    googleTravelMode,
-    scheduledDeparture ? `${scheduledDeparture.getDay()}:${scheduledDeparture.getHours()}` : 'now',
+    mode,
+    departureBucket,
   ].join('|');
 
   const cached = routeResultCache.get(cacheKey);
@@ -443,13 +578,31 @@ export async function computeLiveTravelRoute(params: {
     return cached;
   }
 
+  const transitPreference: google.maps.routes.TransitPreference | undefined =
+    mode === 'Bus'
+      ? { allowedTransitModes: ['BUS'] }
+      : mode === 'Train'
+        ? { allowedTransitModes: ['TRAIN', 'SUBWAY', 'RAIL', 'TRAM'] }
+        : undefined;
+
+  const fields = [
+    'durationMillis',
+    'distanceMeters',
+    'localizedValues',
+    'staticDurationMillis',
+  ];
+  if (googleTravelMode === 'TRANSIT') {
+    fields.push('legs');
+  }
+
   const request: google.maps.routes.ComputeRoutesRequest = {
     origin,
     destination,
     travelMode: googleTravelMode,
     ...(googleTravelMode === 'DRIVING' ? { routingPreference: 'TRAFFIC_AWARE' } : {}),
+    ...(transitPreference ? { transitPreference } : {}),
     ...(scheduledDeparture ? { departureTime: scheduledDeparture } : {}),
-    fields: ['durationMillis', 'distanceMeters', 'localizedValues', 'staticDurationMillis'],
+    fields,
     internalUsageAttributionIds: [GMP_ATTRIBUTION_ID],
   };
 
@@ -472,6 +625,8 @@ export async function computeLiveTravelRoute(params: {
     const distanceLabel =
       route.localizedValues?.distance || formatDistanceMeters(distanceMeters);
     const durationLabel = route.localizedValues?.duration || `${durationMins} mins`;
+    const transitLegs =
+      googleTravelMode === 'TRANSIT' ? extractTransitLegsFromRoute(route) : [];
 
     const result: ComputedLiveRoute = {
       durationMins,
@@ -479,6 +634,7 @@ export async function computeLiveTravelRoute(params: {
       distanceLabel,
       durationLabel,
       usedTraffic: googleTravelMode === 'DRIVING',
+      transitLegs,
     };
 
     if (routeResultCache.size >= 200) {

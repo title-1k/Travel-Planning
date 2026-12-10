@@ -14,6 +14,23 @@ export type PlaceCategory =
   | 'activity'
   | 'shopping';
 
+export type TransitLegKind =
+  | 'bus'
+  | 'train'
+  | 'subway'
+  | 'tram'
+  | 'ferry'
+  | 'transit';
+
+export interface TransitLeg {
+  kind: TransitLegKind;
+  line: string;
+  departTime: string;
+  arriveTime: string;
+  departStop: string;
+  arriveStop: string;
+}
+
 export interface Trip {
   id: string;
   ownerUid: string;
@@ -49,6 +66,7 @@ export interface TripStop {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  transitLegs?: TransitLeg[];
   createdByUid: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -77,6 +95,7 @@ export interface MapStopItem {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  transitLegs?: TransitLeg[];
 }
 
 export interface SharedTrip {
@@ -112,6 +131,7 @@ export interface SharedTripStop {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  transitLegs?: TransitLeg[];
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

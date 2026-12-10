@@ -14,13 +14,15 @@ import {
 } from '../lib/googleMaps';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
+  getTransitLegIcon,
   parseTravelStopTitle,
   TRAVEL_MODE_ICONS,
+  TRAVEL_MODE_LABELS,
   TRAVEL_MODES,
   type TravelMode,
 } from '../lib/travelMeta';
 import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
-import type { MapStopItem } from '../types/trip';
+import type { MapStopItem, TransitLeg } from '../types/trip';
 import { IosDurationWheelPicker } from './IosWheelPicker';
 
 export interface TravelPairSelection {
@@ -103,7 +105,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     distanceLabel: string;
     durationLabel: string;
     usedTraffic: boolean;
+    transitLegs: TransitLeg[];
   } | null>(null);
+  const [savedTransitLegs, setSavedTransitLegs] = useState<TransitLeg[]>([]);
   const [routeCalcError, setRouteCalcError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const lastAutoCalcKeyRef = useRef<string | null>(null);
@@ -123,6 +127,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     }
     setError(null);
     setRouteCalcInfo(null);
+    setSavedTransitLegs([]);
     setRouteCalcError(null);
     setIsCalculatingRoute(false);
 
@@ -145,6 +150,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
         setMode(parseTravelStopTitle(existingTravel.placeName).mode);
         setDurationMins(dur);
         setNotes(existingTravel.notes || '');
+        setSavedTransitLegs(existingTravel.transitLegs ?? []);
       } else {
         setMode('Car');
         setNotes('');
@@ -277,6 +283,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const handleSelectDay = (nextDay: number) => {
     setDayNumber(nextDay);
     setRouteCalcInfo(null);
+    setSavedTransitLegs([]);
     setRouteCalcError(null);
     lastAutoCalcKeyRef.current = null;
     const places = existingStops.filter(
@@ -301,6 +308,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const handlePickFromStop = (id: string) => {
     setFromStopId(id);
     setRouteCalcInfo(null);
+    setSavedTransitLegs([]);
     setRouteCalcError(null);
     lastAutoCalcKeyRef.current = null;
     const idx = dayPlaces.findIndex((s) => s.id === id);
@@ -315,6 +323,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const handleSelectMode = (nextMode: TravelMode) => {
     setMode(nextMode);
     setRouteCalcInfo(null);
+    setSavedTransitLegs([]);
     setRouteCalcError(null);
     lastAutoCalcKeyRef.current = null;
   };
@@ -381,6 +390,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           distanceLabel: res.distanceLabel,
           durationLabel: res.durationLabel,
           usedTraffic: res.usedTraffic,
+          transitLegs: res.transitLegs,
         });
       })
       .catch((err: unknown) => {
@@ -441,6 +451,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setIsSubmitting(true);
     try {
       const directionsUrl = buildGoogleMapsDirectionsUrl(fromPlace, toPlace, mode) ?? '';
+      const isPublicTransit = mode === 'Transit' || mode === 'Bus' || mode === 'Train';
+      const transitLegsToSave = isPublicTransit
+        ? routeCalcInfo?.transitLegs ?? savedTransitLegs
+        : [];
       await onSave(
         {
           dayNumber,
@@ -458,6 +472,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           uploadedPhotoDataUrl: null,
           removeUploadedPhoto: false,
           notes: notes.trim(),
+          transitLegs: transitLegsToSave,
         },
         schedulePreview.shifts,
         resolvedExistingTravelId
@@ -569,6 +584,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                         onChange={(e) => {
                           setToStopId(e.target.value);
                           setRouteCalcInfo(null);
+                          setSavedTransitLegs([]);
                           setRouteCalcError(null);
                           lastAutoCalcKeyRef.current = null;
                         }}
@@ -592,21 +608,27 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               </div>
             ) : (
               <>
-                {/* Transport Icons Only (no words) */}
+                {/* Transport Mode Selector */}
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Transportation
-                  </label>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Transportation
+                    </label>
+                    <span className="text-[11px] font-medium text-cyan-800">
+                      {TRAVEL_MODE_LABELS[mode]}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
                     {TRAVEL_MODES.map((m) => {
                       const ModeIcon = TRAVEL_MODE_ICONS[m];
+                      const label = TRAVEL_MODE_LABELS[m];
                       return (
                         <button
                           key={m}
                           type="button"
                           onClick={() => handleSelectMode(m)}
-                          aria-label={m}
-                          title={m}
+                          aria-label={label}
+                          title={label}
                           className={`py-2.5 px-1 flex items-center justify-center rounded-lg border transition-colors ${
                             mode === m
                               ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
@@ -663,18 +685,72 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     </div>
                   </div>
 
-                  {routeCalcInfo && mode !== 'Flight' && (
-                    <div className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
-                      <span>
-                        Google Maps (Auto):{' '}
-                        <span className="font-semibold">{routeCalcInfo.durationLabel}</span>
-                        {routeCalcInfo.distanceLabel
-                          ? ` · ${routeCalcInfo.distanceLabel}`
-                          : ''}
-                        {routeCalcInfo.usedTraffic ? ' (traffic-aware)' : ''}
-                      </span>
-                    </div>
-                  )}
+                  {(() => {
+                    const isPublicTransit =
+                      mode === 'Transit' || mode === 'Bus' || mode === 'Train';
+                    const activeTransitLegs = isPublicTransit
+                      ? routeCalcInfo?.transitLegs ?? savedTransitLegs
+                      : [];
+                    if (
+                      mode === 'Flight' ||
+                      (!routeCalcInfo && activeTransitLegs.length === 0)
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <div className="text-[11px] text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 space-y-1.5">
+                        {routeCalcInfo && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span>
+                              Google Maps (Auto):{' '}
+                              <span className="font-semibold">
+                                {routeCalcInfo.durationLabel}
+                              </span>
+                              {routeCalcInfo.distanceLabel
+                                ? ` · ${routeCalcInfo.distanceLabel}`
+                                : ''}
+                              {routeCalcInfo.usedTraffic ? ' (traffic-aware)' : ''}
+                            </span>
+                          </div>
+                        )}
+                        {activeTransitLegs.length > 0 && (
+                          <div
+                            className={`space-y-1 ${
+                              routeCalcInfo ? 'pt-1.5 border-t border-emerald-200/80' : ''
+                            }`}
+                          >
+                            {activeTransitLegs.map((leg, idx) => {
+                              const LegIcon = getTransitLegIcon(leg.kind);
+                              return (
+                                <div
+                                  key={`${leg.line}-${leg.departTime}-${idx}`}
+                                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-800"
+                                >
+                                  <span className="inline-flex items-center gap-1 font-semibold text-cyan-900">
+                                    <LegIcon className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                                    <span>{leg.line}</span>
+                                  </span>
+                                  {(leg.departTime || leg.arriveTime) && (
+                                    <span className="font-mono tabular-nums font-medium text-emerald-900">
+                                      {leg.departTime}
+                                      {leg.arriveTime ? `–${leg.arriveTime}` : ''}
+                                    </span>
+                                  )}
+                                  {(leg.departStop || leg.arriveStop) && (
+                                    <span className="text-slate-600 truncate max-w-full">
+                                      {[leg.departStop, leg.arriveStop]
+                                        .filter(Boolean)
+                                        .join(' → ')}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {routeCalcError && mode !== 'Flight' && (
                     <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">

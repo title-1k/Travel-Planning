@@ -17,8 +17,10 @@ import {
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   formatTravelDuration,
+  getTransitLegIcon,
   parseTravelStopTitle,
   TRAVEL_MODE_ICONS,
+  TRAVEL_MODE_LABELS,
 } from '../lib/travelMeta';
 import type { TravelPairSelection } from './TravelModal';
 
@@ -905,13 +907,62 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                     : null;
 
                                 if (isTransit && travelInfo && TravelIcon) {
+                                  const transitLegs = stop.transitLegs ?? [];
+                                  const showTransitDetails =
+                                    (travelInfo.mode === 'Transit' ||
+                                      travelInfo.mode === 'Bus' ||
+                                      travelInfo.mode === 'Train') &&
+                                    transitLegs.length > 0;
+
                                   if (isCompactTransit) {
                                     return (
-                                      <div className="flex items-center gap-1.5 min-w-0 py-0.5">
+                                      <div className="flex flex-wrap items-center gap-1.5 min-w-0 py-0.5">
                                         <TravelIcon
                                           className="w-3.5 h-3.5 text-cyan-700 shrink-0"
-                                          aria-label={travelInfo.mode}
+                                          aria-label={TRAVEL_MODE_LABELS[travelInfo.mode]}
                                         />
+                                        {showTransitDetails &&
+                                          transitLegs.map((leg, legIdx) => {
+                                            const LegIcon = getTransitLegIcon(leg.kind);
+                                            return (
+                                              <React.Fragment
+                                                key={`${leg.line}-${leg.departTime}-${legIdx}`}
+                                              >
+                                                {legIdx > 0 && (
+                                                  <span
+                                                    aria-hidden="true"
+                                                    className="text-[10px] text-cyan-400 font-medium"
+                                                  >
+                                                    →
+                                                  </span>
+                                                )}
+                                                <span
+                                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-cyan-200/90 text-[10px] sm:text-[11px] leading-tight text-cyan-950 max-w-full"
+                                                  title={[
+                                                    leg.line,
+                                                    leg.departTime && leg.arriveTime
+                                                      ? `${leg.departTime}–${leg.arriveTime}`
+                                                      : leg.departTime,
+                                                    [leg.departStop, leg.arriveStop]
+                                                      .filter(Boolean)
+                                                      .join(' → '),
+                                                  ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
+                                                >
+                                                  <LegIcon className="w-3 h-3 text-cyan-700 shrink-0" />
+                                                  <span className="font-semibold truncate max-w-[115px] sm:max-w-[180px]">
+                                                    {leg.line}
+                                                  </span>
+                                                  {leg.departTime && (
+                                                    <span className="font-mono tabular-nums font-medium text-cyan-700 shrink-0">
+                                                      {leg.departTime}
+                                                    </span>
+                                                  )}
+                                                </span>
+                                              </React.Fragment>
+                                            );
+                                          })}
                                       </div>
                                     );
                                   }
@@ -920,7 +971,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                       <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5 min-w-0">
                                         <TravelIcon
                                           className="w-4 h-4 text-cyan-700 shrink-0"
-                                          aria-label={travelInfo.mode}
+                                          aria-label={TRAVEL_MODE_LABELS[travelInfo.mode]}
                                         />
                                         <span className="break-words min-w-0">{travelInfo.route}</span>
                                         {transitMapsHref && (
@@ -937,6 +988,37 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                           </a>
                                         )}
                                       </div>
+                                      {showTransitDetails && (
+                                        <div className="mt-1 space-y-1">
+                                          {transitLegs.map((leg, legIdx) => {
+                                            const LegIcon = getTransitLegIcon(leg.kind);
+                                            return (
+                                              <div
+                                                key={`${leg.line}-${leg.departTime}-${legIdx}`}
+                                                className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-cyan-950"
+                                              >
+                                                <span className="inline-flex items-center gap-1 font-semibold">
+                                                  <LegIcon className="w-3 h-3 text-cyan-700 shrink-0" />
+                                                  <span>{leg.line}</span>
+                                                </span>
+                                                {(leg.departTime || leg.arriveTime) && (
+                                                  <span className="font-mono tabular-nums font-medium text-cyan-800">
+                                                    {leg.departTime}
+                                                    {leg.arriveTime ? `–${leg.arriveTime}` : ''}
+                                                  </span>
+                                                )}
+                                                {(leg.departStop || leg.arriveStop) && (
+                                                  <span className="text-slate-600 truncate max-w-[240px]">
+                                                    {[leg.departStop, leg.arriveStop]
+                                                      .filter(Boolean)
+                                                      .join(' → ')}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
                                       {stop.notes && (
                                         <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
                                           {stop.notes}
@@ -1035,8 +1117,18 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             >
                               {isTransit
                                 ? travelMode && travelInfo
-                                  ? travelInfo.mode
-                                  : ''
+                                  ? TRAVEL_MODE_LABELS[travelInfo.mode]
+                                  : stop.transitLegs && stop.transitLegs.length > 0
+                                    ? (() => {
+                                        const firstDepart = stop.transitLegs[0]?.departStop;
+                                        const lastArrive =
+                                          stop.transitLegs[stop.transitLegs.length - 1]
+                                            ?.arriveStop;
+                                        return [firstDepart, lastArrive]
+                                          .filter(Boolean)
+                                          .join(' → ');
+                                      })()
+                                    : ''
                                 : stop.formattedAddress || '—'}
                             </div>
                           </td>

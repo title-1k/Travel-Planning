@@ -35,6 +35,8 @@ import type {
   SharedTrip,
   SharedTripStop,
   StopPhoto,
+  TransitLeg,
+  TransitLegKind,
   Trip,
   TripStop,
 } from '../types/trip';
@@ -368,6 +370,7 @@ export async function updateTripDetails(
               customPhotoUrl: clampString(c.customPhotoUrl, 600),
               hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
               notes: clampString(c.notes, 600),
+              transitLegs: sanitizeTransitLegs(c.transitLegs),
               createdByUid: userUid,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -381,6 +384,7 @@ export async function updateTripDetails(
               endTime: u.endTime,
               placeName: clampString(u.placeName, 160) || 'Unnamed Place',
               formattedAddress: clampString(u.formattedAddress, 300),
+              transitLegs: sanitizeTransitLegs(u.transitLegs),
               updatedAt: serverTimestamp(),
             });
           }
@@ -633,6 +637,58 @@ export interface UpsertStopInput {
   uploadedPhotoDataUrl?: string | null;
   removeUploadedPhoto?: boolean;
   notes: string;
+  transitLegs?: TransitLeg[];
+}
+
+const VALID_TRANSIT_KINDS = new Set<TransitLegKind>([
+  'bus',
+  'train',
+  'subway',
+  'tram',
+  'ferry',
+  'transit',
+]);
+
+export function sanitizeTransitLegs(legs?: TransitLeg[] | null): TransitLeg[] {
+  if (!Array.isArray(legs) || legs.length === 0) return [];
+  const clean: TransitLeg[] = [];
+  for (const raw of legs) {
+    if (!raw || typeof raw !== 'object') continue;
+    const line = clampString(String(raw.line || ''), 80);
+    if (!line) continue;
+    const kind = VALID_TRANSIT_KINDS.has(raw.kind) ? raw.kind : 'transit';
+    clean.push({
+      kind,
+      line,
+      departTime: clampString(String(raw.departTime || ''), 16),
+      arriveTime: clampString(String(raw.arriveTime || ''), 16),
+      departStop: clampString(String(raw.departStop || ''), 120),
+      arriveStop: clampString(String(raw.arriveStop || ''), 120),
+    });
+    if (clean.length >= 8) break;
+  }
+  return clean;
+}
+
+function areTransitLegsEqual(a?: TransitLeg[] | null, b?: TransitLeg[] | null): boolean {
+  const listA = sanitizeTransitLegs(a);
+  const listB = sanitizeTransitLegs(b);
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i += 1) {
+    const x = listA[i];
+    const y = listB[i];
+    if (
+      x.kind !== y.kind ||
+      x.line !== y.line ||
+      x.departTime !== y.departTime ||
+      x.arriveTime !== y.arriveTime ||
+      x.departStop !== y.departStop ||
+      x.arriveStop !== y.arriveStop
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function sanitizeStopFields(input: UpsertStopInput) {
@@ -657,6 +713,7 @@ function sanitizeStopFields(input: UpsertStopInput) {
     customPhotoUrl: clampString(input.customPhotoUrl, 600),
     hasUploadedPhoto: Boolean(input.hasUploadedPhoto),
     notes: clampString(input.notes, 600),
+    transitLegs: sanitizeTransitLegs(input.transitLegs),
   };
 }
 
@@ -700,12 +757,18 @@ function sortDayStopsChronologically(list: TripStop[]): TripStop[] {
   });
 }
 
+export interface ResolvedRouteMeta {
+  durationMins: number;
+  mapsUrl?: string;
+  transitLegs?: TransitLeg[];
+}
+
 export type RouteDurationResolver = (
   fromStop: TripStop,
   toStop: TripStop,
   mode: TravelMode,
   dayNumber: number
-) => Promise<{ durationMins: number; mapsUrl?: string } | null>;
+) => Promise<ResolvedRouteMeta | null>;
 
 function didStopLocationChange(
   orig: TripStop,
@@ -730,14 +793,19 @@ function didStopLocationChange(
   return false;
 }
 
+function isPublicTransitTravelMode(mode: TravelMode): boolean {
+  return mode === 'Transit' || mode === 'Bus' || mode === 'Train';
+}
+
 async function resolveDurationsForDay(
   orderedItems: TripStop[],
   dayNumber: number,
   forceRecalcStopIds: Set<string>,
   resolveRouteDuration?: RouteDurationResolver,
-  preferredTransitIds?: Set<string>
-): Promise<Map<string, { durationMins: number; mapsUrl?: string }>> {
-  const resolved = new Map<string, { durationMins: number; mapsUrl?: string }>();
+  preferredTransitIds?: Set<string>,
+  timeChangedStopIds?: Set<string>
+): Promise<Map<string, ResolvedRouteMeta>> {
+  const resolved = new Map<string, ResolvedRouteMeta>();
   if (!resolveRouteDuration || orderedItems.length === 0) {
     return resolved;
   }
@@ -780,8 +848,10 @@ async function resolveDurationsForDay(
     const neighborsChanged = Boolean(chosen && chosen.placeName !== expectedTitle);
     const endpointEdited =
       forceRecalcStopIds.has(placeA.id) || forceRecalcStopIds.has(placeB.id);
+    const departureTimeChanged =
+      isPublicTransitTravelMode(mode) && Boolean(timeChangedStopIds?.has(placeA.id));
 
-    if (!isNewLeg && !neighborsChanged && !endpointEdited) {
+    if (!isNewLeg && !neighborsChanged && !endpointEdited && !departureTimeChanged) {
       continue;
     }
 
@@ -793,6 +863,9 @@ async function resolveDurationsForDay(
             resolved.set(pairKey, {
               durationMins: Math.max(5, Math.round(result.durationMins)),
               mapsUrl: result.mapsUrl,
+              transitLegs: isPublicTransitTravelMode(mode)
+                ? sanitizeTransitLegs(result.transitLegs)
+                : [],
             });
           }
         })
@@ -822,7 +895,7 @@ function buildReconciledDayPlan(
     anchorStartMins?: number;
     preferredTransitIds?: Set<string>;
     existingIds: Set<string>;
-    resolvedDurationsByPair?: Map<string, { durationMins: number; mapsUrl?: string }>;
+    resolvedDurationsByPair?: Map<string, ResolvedRouteMeta>;
   }
 ): DayPlanResult {
   const {
@@ -947,6 +1020,12 @@ function buildReconciledDayPlan(
         ? formatTravelDuration(chosen.startTime, nextEndStr) || chosen.formattedAddress
         : chosen.formattedAddress;
 
+      const nextTransitLegs = resolved
+        ? isPublicTransitTravelMode(mode)
+          ? sanitizeTransitLegs(resolved.transitLegs)
+          : []
+        : sanitizeTransitLegs(chosen.transitLegs);
+
       planned.push({
         stop: {
           ...chosen,
@@ -954,6 +1033,7 @@ function buildReconciledDayPlan(
           endTime: nextEndStr,
           formattedAddress: nextDurationLabel,
           mapsUrl: nextMapsUrl,
+          transitLegs: nextTransitLegs,
         },
         isNew: !existingIds.has(chosen.id),
         structuralBoundary: false,
@@ -983,6 +1063,7 @@ function buildReconciledDayPlan(
         customPhotoUrl: '',
         hasUploadedPhoto: false,
         notes: '',
+        transitLegs: [],
         createdByUid: userUid,
         createdAt: null,
         updatedAt: null,
@@ -1058,7 +1139,8 @@ function buildReconciledDayPlan(
           orig.endTime !== updatedStop.endTime ||
           orig.placeName !== updatedStop.placeName ||
           orig.formattedAddress !== updatedStop.formattedAddress ||
-          (orig.mapsUrl || '') !== (updatedStop.mapsUrl || '')
+          (orig.mapsUrl || '') !== (updatedStop.mapsUrl || '') ||
+          !areTransitLegsEqual(orig.transitLegs, updatedStop.transitLegs)
         ) {
           updates.push(updatedStop);
         }
@@ -1159,7 +1241,8 @@ function buildReconciledDayPlan(
           orig.endTime !== updatedStop.endTime ||
           orig.placeName !== updatedStop.placeName ||
           orig.formattedAddress !== updatedStop.formattedAddress ||
-          (orig.mapsUrl || '') !== (updatedStop.mapsUrl || '')
+          (orig.mapsUrl || '') !== (updatedStop.mapsUrl || '') ||
+          !areTransitLegsEqual(orig.transitLegs, updatedStop.transitLegs)
         ) {
           updates.push(updatedStop);
         }
@@ -1245,6 +1328,7 @@ export async function addTripStop(
           customPhotoUrl: clampString(c.customPhotoUrl, 600),
           hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
           notes: clampString(c.notes, 600),
+          transitLegs: sanitizeTransitLegs(c.transitLegs),
           createdByUid: userUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1258,6 +1342,7 @@ export async function addTripStop(
           placeName: clampString(u.placeName, 160) || 'Unnamed Place',
           formattedAddress: clampString(u.formattedAddress, 300),
           mapsUrl: clampString(u.mapsUrl || '', 1000),
+          transitLegs: sanitizeTransitLegs(u.transitLegs),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1335,7 +1420,10 @@ export async function updateTripStop(
         new Set([orig.dayNumber, clean.dayNumber])
       );
       const locationChanged = didStopLocationChange(orig, clean);
+      const timeChanged =
+        orig.dayNumber !== clean.dayNumber || orig.endTime !== clean.endTime;
       const forceRecalcStopIds = locationChanged ? new Set([stopId]) : new Set<string>();
+      const timeChangedStopIds = timeChanged ? new Set([stopId]) : new Set<string>();
 
       const batch = writeBatch(db);
       let editedStopHandledInPlan = false;
@@ -1353,7 +1441,9 @@ export async function updateTripStop(
           dayItems,
           d,
           forceRecalcStopIds,
-          resolveRouteDuration
+          resolveRouteDuration,
+          undefined,
+          timeChangedStopIds
         );
         const plan = buildReconciledDayPlan(dayItems, {
           tripId,
@@ -1384,6 +1474,7 @@ export async function updateTripStop(
             customPhotoUrl: clampString(c.customPhotoUrl, 600),
             hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
             notes: clampString(c.notes, 600),
+            transitLegs: sanitizeTransitLegs(c.transitLegs),
             createdByUid: userUid,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -1409,6 +1500,7 @@ export async function updateTripStop(
               placeName: clampString(u.placeName, 160) || 'Unnamed Place',
               formattedAddress: clampString(u.formattedAddress, 300),
               mapsUrl: clampString(u.mapsUrl || '', 1000),
+              transitLegs: sanitizeTransitLegs(u.transitLegs),
               updatedAt: serverTimestamp(),
             });
           }
@@ -1544,6 +1636,7 @@ export async function deleteTripStop(
           customPhotoUrl: clampString(c.customPhotoUrl, 600),
           hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
           notes: clampString(c.notes, 600),
+          transitLegs: sanitizeTransitLegs(c.transitLegs),
           createdByUid: userUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1557,6 +1650,7 @@ export async function deleteTripStop(
           placeName: clampString(u.placeName, 160) || 'Unnamed Place',
           formattedAddress: clampString(u.formattedAddress, 300),
           mapsUrl: clampString(u.mapsUrl || '', 1000),
+          transitLegs: sanitizeTransitLegs(u.transitLegs),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1796,6 +1890,7 @@ export async function reorderTimetableStops(
           customPhotoUrl: clampString(c.customPhotoUrl, 600),
           hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
           notes: clampString(c.notes, 600),
+          transitLegs: sanitizeTransitLegs(c.transitLegs),
           createdByUid: c.createdByUid || userUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1809,6 +1904,7 @@ export async function reorderTimetableStops(
           placeName: clampString(u.placeName, 160) || 'Unnamed Place',
           formattedAddress: clampString(u.formattedAddress, 300),
           mapsUrl: clampString(u.mapsUrl || '', 1000),
+          transitLegs: sanitizeTransitLegs(u.transitLegs),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1945,6 +2041,7 @@ export async function publishOrSyncShareLink(
           customPhotoUrl: clampString(stop.customPhotoUrl, 600),
           hasUploadedPhoto: hasUploaded,
           notes: clampString(stop.notes, 600),
+          transitLegs: sanitizeTransitLegs(stop.transitLegs),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -2069,6 +2166,7 @@ export async function cloneSharedTripToUser(
         customPhotoUrl: clampString(stop.customPhotoUrl, 600),
         hasUploadedPhoto: hasValidPhoto,
         notes: clampString(stop.notes, 600),
+        transitLegs: sanitizeTransitLegs(stop.transitLegs),
         createdByUid: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

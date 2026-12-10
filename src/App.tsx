@@ -302,6 +302,7 @@ function WorkspaceApp() {
         return {
           durationMins: res.durationMins,
           mapsUrl,
+          transitLegs: res.transitLegs,
         };
       } catch {
         return null;

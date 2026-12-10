@@ -3,20 +3,49 @@ import {
   Car,
   Footprints,
   Plane,
+  Ship,
   TrainFront,
+  TramFront,
   type LucideIcon,
 } from 'lucide-react';
+import type { TransitLegKind } from '../types/trip';
 
-export const TRAVEL_MODES = ['Car', 'Bus', 'Train', 'Walk', 'Flight'] as const;
+export const TRAVEL_MODES = ['Car', 'Transit', 'Bus', 'Train', 'Walk', 'Flight'] as const;
 export type TravelMode = (typeof TRAVEL_MODES)[number];
 
 export const TRAVEL_MODE_ICONS: Record<TravelMode, LucideIcon> = {
   Car,
+  Transit: TramFront,
   Bus,
   Train: TrainFront,
   Walk: Footprints,
   Flight: Plane,
 };
+
+export const TRAVEL_MODE_LABELS: Record<TravelMode, string> = {
+  Car: 'Car',
+  Transit: 'Transit (Combined)',
+  Bus: 'Bus Only',
+  Train: 'Train & Subway',
+  Walk: 'Walk',
+  Flight: 'Flight',
+};
+
+export function getTransitLegIcon(kind: TransitLegKind): LucideIcon {
+  switch (kind) {
+    case 'bus':
+      return Bus;
+    case 'train':
+    case 'subway':
+      return TrainFront;
+    case 'ferry':
+      return Ship;
+    case 'tram':
+    case 'transit':
+    default:
+      return TramFront;
+  }
+}
 
 export function parseTravelStopTitle(placeName: string): {
   mode: TravelMode;

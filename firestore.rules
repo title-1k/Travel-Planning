@@ -54,6 +54,37 @@ service cloud.firestore {
       return val in ['sightseeing', 'dining', 'lodging', 'transit', 'activity', 'shopping'];
     }
 
+    function isValidTransitLeg(item) {
+      return item is map
+        && item.keys().hasAll(['kind', 'line', 'departTime', 'arriveTime', 'departStop', 'arriveStop'])
+        && item.keys().hasOnly(['kind', 'line', 'departTime', 'arriveTime', 'departStop', 'arriveStop'])
+        && item.kind in ['bus', 'train', 'subway', 'tram', 'ferry', 'transit']
+        && item.line is string
+        && item.line.size() >= 1
+        && item.line.size() <= 80
+        && item.departTime is string
+        && item.departTime.size() <= 16
+        && item.arriveTime is string
+        && item.arriveTime.size() <= 16
+        && item.departStop is string
+        && item.departStop.size() <= 120
+        && item.arriveStop is string
+        && item.arriveStop.size() <= 120;
+    }
+
+    function isValidTransitLegs(listVal) {
+      return listVal is list
+        && listVal.size() <= 8
+        && (listVal.size() <= 0 || isValidTransitLeg(listVal[0]))
+        && (listVal.size() <= 1 || isValidTransitLeg(listVal[1]))
+        && (listVal.size() <= 2 || isValidTransitLeg(listVal[2]))
+        && (listVal.size() <= 3 || isValidTransitLeg(listVal[3]))
+        && (listVal.size() <= 4 || isValidTransitLeg(listVal[4]))
+        && (listVal.size() <= 5 || isValidTransitLeg(listVal[5]))
+        && (listVal.size() <= 6 || isValidTransitLeg(listVal[6]))
+        && (listVal.size() <= 7 || isValidTransitLeg(listVal[7]));
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'updatedAt'])
@@ -121,7 +152,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
           'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
-          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdByUid',
+          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'transitLegs', 'createdByUid',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.tripId)
@@ -150,6 +181,7 @@ service cloud.firestore {
         && data.hasUploadedPhoto is bool
         && data.notes is string
         && data.notes.size() <= 600
+        && (!('transitLegs' in data) || isValidTransitLegs(data.transitLegs))
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
@@ -214,7 +246,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
           'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
-          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'createdAt', 'updatedAt'
+          'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'transitLegs', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.shareId)
         && data.shareId == parentShareId
@@ -242,6 +274,7 @@ service cloud.firestore {
         && data.hasUploadedPhoto is bool
         && data.notes is string
         && data.notes.size() <= 600
+        && (!('transitLegs' in data) || isValidTransitLegs(data.transitLegs))
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
     }
@@ -367,7 +400,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
             'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
-            'hasUploadedPhoto', 'notes', 'updatedAt'
+            'hasUploadedPhoto', 'notes', 'transitLegs', 'updatedAt'
           ]);
 
         allow delete: if isValidId(tripId)
@@ -471,7 +504,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
             'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
-            'hasUploadedPhoto', 'notes', 'updatedAt'
+            'hasUploadedPhoto', 'notes', 'transitLegs', 'updatedAt'
           ]);
 
         allow delete: if isValidId(shareId)
