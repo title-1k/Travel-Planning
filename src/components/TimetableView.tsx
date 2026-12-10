@@ -4,9 +4,7 @@ import {
   Check,
   Clock,
   Edit3,
-  ExternalLink,
   GripVertical,
-  MapPin,
   Navigation,
   Plus,
   Trash2,
@@ -39,6 +37,33 @@ interface TimetableViewProps {
   onDeleteStop?: (stop: MapStopItem) => void;
   onSwapStopTimes?: (stopA: MapStopItem, stopB: MapStopItem) => Promise<void>;
 }
+
+const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    className={className}
+  >
+    <path
+      d="M12 2C8.13 2 5 5.13 5 9c0 1.74.5 3.37 1.41 4.84.95 1.54 2.2 2.86 3.16 4.4.47.75.81 1.45 1.17 2.26.26.55.47 1.5 1.26 1.5s1-.95 1.26-1.5c.36-.81.7-1.51 1.17-2.26.96-1.54 2.21-2.86 3.16-4.4C18.5 12.37 19 10.74 19 9c0-3.87-3.13-7-7-7z"
+      fill="#4285F4"
+    />
+    <path
+      d="M12 2C8.13 2 5 5.13 5 9c0 1.46.45 2.82 1.21 3.95l5.79-6.9V2z"
+      fill="#EA4335"
+    />
+    <path
+      d="M12 6.05L6.21 12.95c.46.69.98 1.33 1.49 1.98l4.3-5.13V6.05z"
+      fill="#FBBC04"
+    />
+    <path
+      d="M12 9.8l-4.3 5.13c.65.83 1.26 1.65 1.87 2.61.47.75.81 1.45 1.17 2.26.26.55.47 1.5 1.26 1.5s1-.95 1.26-1.5c.36-.81.7-1.51 1.17-2.26.96-1.54 2.21-2.86 3.16-4.4.55-.89.94-1.83 1.16-2.82L12 9.8z"
+      fill="#34A853"
+    />
+    <circle cx="12" cy="9" r="2.6" fill="#FFFFFF" />
+  </svg>
+);
 
 function formatDayHeadingDate(startDate: string | undefined, dayNumber: number): string {
   if (!startDate) return '';
@@ -904,12 +929,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             onClick={(e) => e.stopPropagation()}
-                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-cyan-800 bg-white/90 hover:bg-white border border-cyan-200 rounded-md transition-colors shrink-0"
+                                            className="inline-flex items-center justify-center p-1 bg-white/90 hover:bg-white border border-cyan-200 rounded-md transition-colors shrink-0"
                                             title="Open route in Google Maps"
                                             aria-label={`Open ${travelInfo.route} in Google Maps`}
                                           >
-                                            <span>Maps</span>
-                                            <ExternalLink className="w-2.5 h-2.5" />
+                                            <GoogleMapsIcon className="w-3.5 h-3.5" />
                                           </a>
                                         )}
                                       </div>
@@ -933,12 +957,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             onClick={(e) => e.stopPropagation()}
-                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-md transition-colors shrink-0"
+                                            className="inline-flex items-center justify-center p-1 bg-white/90 hover:bg-white rounded-md transition-colors shrink-0"
                                             title="Open in Google Maps"
                                             aria-label={`Open ${stop.placeName} in Google Maps`}
                                           >
-                                            <MapPin className="w-2.5 h-2.5" />
-                                            <span>Maps</span>
+                                            <GoogleMapsIcon className="w-3.5 h-3.5" />
                                           </a>
                                         )}
                                       </div>
@@ -968,12 +991,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           onClick={(e) => e.stopPropagation()}
-                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors shrink-0"
+                                          className="inline-flex items-center justify-center p-1 hover:bg-slate-100 rounded-md transition-colors shrink-0"
                                           title="Open in Google Maps"
                                           aria-label={`Open ${stop.placeName} in Google Maps`}
                                         >
-                                          <MapPin className="w-2.5 h-2.5" />
-                                          <span>Maps</span>
+                                          <GoogleMapsIcon className="w-4 h-4" />
                                         </a>
                                       )}
                                     </div>

@@ -119,28 +119,8 @@ function WorkspaceApp() {
   const [travelPairSelection, setTravelPairSelection] = useState<TravelPairSelection | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
-
-  useEffect(() => {
-    if (!accountMenuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
-        setAccountMenuOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAccountMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [accountMenuOpen]);
 
   useEffect(() => {
     if (!mobileSidebarOpen) return;
@@ -591,23 +571,21 @@ function WorkspaceApp() {
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-12 sm:h-15 flex items-center justify-between gap-3 sm:gap-8">
           {/* Zone 1: Left Hamburger + Single-line Brand Wordmark */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            {user && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.innerWidth >= 1024) {
-                    setDesktopSidebarOpen((prev) => !prev);
-                  } else {
-                    setMobileSidebarOpen((prev) => !prev);
-                  }
-                }}
-                aria-label="Toggle navigation menu"
-                aria-expanded={mobileSidebarOpen || desktopSidebarOpen}
-                className="p-1.5 sm:p-2 -ml-1 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!user || window.innerWidth < 1024) {
+                  setMobileSidebarOpen((prev) => !prev);
+                } else {
+                  setDesktopSidebarOpen((prev) => !prev);
+                }
+              }}
+              aria-label="Toggle navigation menu"
+              aria-expanded={user ? mobileSidebarOpen || desktopSidebarOpen : mobileSidebarOpen}
+              className="p-1.5 sm:p-2 -ml-1 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
             <a
               href={window.location.pathname}
               onClick={(e) => {
@@ -650,92 +628,116 @@ function WorkspaceApp() {
             </nav>
           )}
 
-          {/* Zone 3: Primary Action + Compact Account Logo */}
+          {/* Zone 3: Primary Action */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {user ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingTrip(null);
-                    setTripModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">New Trip</span>
-                  <span className="sm:hidden">Trip</span>
-                </button>
-
-                <div ref={accountMenuRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setAccountMenuOpen((prev) => !prev)}
-                    aria-label="Account menu"
-                    aria-expanded={accountMenuOpen}
-                    title={user.displayName || user.email || 'Account'}
-                    className="w-8 h-8 rounded-full border border-slate-200 hover:border-blue-600 transition-colors overflow-hidden flex items-center justify-center bg-blue-700 text-white text-xs font-semibold shrink-0"
-                  >
-                    {user.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt={user.displayName || 'Account'}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span>{(user.displayName || user.email || 'T')[0].toUpperCase()}</span>
-                    )}
-                  </button>
-
-                  {accountMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-2 z-50">
-                      <div className="px-3.5 py-2 border-b border-slate-100">
-                        <div className="text-xs font-semibold text-slate-900 truncate">
-                          {user.displayName || 'Google User'}
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {user.email}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={() => {
-                          setAccountMenuOpen(false);
-                          void handleSignIn();
-                        }}
-                        className="w-full text-left px-3.5 py-2 text-xs font-medium text-blue-700 hover:bg-slate-50 flex items-center gap-2"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Switch Account</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={() => {
-                          setAccountMenuOpen(false);
-                          void handleSignOut();
-                        }}
-                        className="w-full text-left px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 flex items-center gap-2"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Sign Out</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              <GoogleSignInButton
-                onClick={() => void handleSignIn()}
-                disabled={authBusy}
-                compact
-              />
+            {user && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTrip(null);
+                  setTripModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">New Trip</span>
+                <span className="sm:hidden">Trip</span>
+              </button>
             )}
           </div>
         </div>
       </header>
+
+      {/* Signed-Out Slide-Out Hamburger Drawer (Login + Landing Links) */}
+      {!user && authReady && (
+        <div
+          className={`fixed inset-0 z-50 flex transition-[opacity,visibility] duration-250 ease-out ${
+            mobileSidebarOpen
+              ? 'opacity-100 visible pointer-events-auto'
+              : 'opacity-0 invisible pointer-events-none'
+          }`}
+          role="dialog"
+          aria-modal={mobileSidebarOpen}
+          aria-hidden={!mobileSidebarOpen}
+          aria-label="Navigation menu"
+        >
+          <div
+            onClick={() => setMobileSidebarOpen(false)}
+            className={`fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-250 ${
+              mobileSidebarOpen ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <aside
+            className={`relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-slate-200 shadow-xl flex flex-col transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-sm font-bold tracking-tight text-slate-900 truncate">
+                TripPlanner by Title.1k
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                aria-label="Close navigation menu"
+                className="p-2 -mr-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <nav aria-label="Page sections" className="p-3 space-y-1 flex-1 overflow-y-auto">
+              <a
+                href="#places-feature"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="block px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                Places &amp; Photos
+              </a>
+              <a
+                href="#timetable-feature"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="block px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                Timetable
+              </a>
+              <a
+                href="#sharing-feature"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="block px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                Account Sync
+              </a>
+              <a
+                href="#presets-gallery"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="block px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                Gallery
+              </a>
+            </nav>
+
+            <div className="border-t border-slate-200 p-4 bg-slate-50/70 space-y-2.5 shrink-0">
+              <div className="text-xs font-semibold text-slate-900">
+                Account
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Sign in with your Google account to view, save, and share your trips.
+              </p>
+              {authError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700">
+                  {authError}
+                </div>
+              )}
+              <GoogleSignInButton
+                onClick={() => void handleSignIn()}
+                disabled={authBusy}
+                label={authBusy ? 'Signing in…' : 'Sign in with Google'}
+              />
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* Main Content */}
       {!authReady ? (
@@ -983,7 +985,7 @@ function WorkspaceApp() {
                 ) : (
                   <div
                     className={`divide-y divide-slate-100 overflow-y-auto ${
-                      isDrawer ? 'flex-1' : 'max-h-[540px]'
+                      isDrawer ? 'flex-1' : 'max-h-[460px]'
                     }`}
                   >
                     {allUserTrips.map((trip) => {
@@ -1038,35 +1040,109 @@ function WorkspaceApp() {
                   </div>
                 )}
               </div>
+
+              {/* Account Login / Switch / Logout Controls */}
+              <div className="border-t border-slate-200 p-3 bg-slate-50/70 space-y-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-full border border-slate-200 overflow-hidden flex items-center justify-center bg-blue-700 text-white text-xs font-semibold shrink-0">
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'Account'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span>{(user.displayName || user.email || 'T')[0].toUpperCase()}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-900 truncate">
+                      {user.displayName || 'Google User'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {user.email}
+                    </div>
+                  </div>
+                </div>
+
+                {authError && (
+                  <div className="p-2 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700">
+                    {authError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => {
+                      void handleSignIn().then(() => {
+                        if (isDrawer) setMobileSidebarOpen(false);
+                      });
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 bg-white hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3 h-3 shrink-0" />
+                    <span>Switch Account</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => {
+                      if (isDrawer) setMobileSidebarOpen(false);
+                      void handleSignOut();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-red-50 hover:text-red-700 border border-slate-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+                  >
+                    <LogOut className="w-3 h-3 shrink-0" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
             </div>
           );
 
           return (
-            <div className="flex-1 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 py-2.5 sm:py-6 flex flex-col lg:flex-row gap-2.5 sm:gap-6">
-              {/* Mobile & Tablet Slide-Out Left Sidebar Drawer */}
-              {mobileSidebarOpen && (
+            <div className="flex-1 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 py-2.5 sm:py-6 flex flex-col lg:flex-row gap-2.5 sm:gap-6 lg:gap-0">
+              {/* Mobile & Tablet Animated Slide-Out Left Sidebar Drawer */}
+              <div
+                className={`fixed inset-0 z-50 lg:hidden flex transition-[opacity,visibility] duration-250 ease-out ${
+                  mobileSidebarOpen
+                    ? 'opacity-100 visible pointer-events-auto'
+                    : 'opacity-0 invisible pointer-events-none'
+                }`}
+                role="dialog"
+                aria-modal={mobileSidebarOpen}
+                aria-hidden={!mobileSidebarOpen}
+                aria-label="Navigation sidebar"
+              >
                 <div
-                  className="fixed inset-0 z-50 lg:hidden flex"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Navigation sidebar"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  className={`fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-250 ${
+                    mobileSidebarOpen ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+                <aside
+                  className={`relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-slate-200 shadow-xl transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+                  }`}
                 >
-                  <div
-                    onClick={() => setMobileSidebarOpen(false)}
-                    className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
-                  />
-                  <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-slate-200 shadow-xl">
-                    {renderSidebarNav(true)}
-                  </aside>
-                </div>
-              )}
-
-              {/* Desktop Collapsible Left Sidebar */}
-              {desktopSidebarOpen && (
-                <aside className="hidden lg:block w-[270px] shrink-0">
-                  {renderSidebarNav(false)}
+                  {renderSidebarNav(true)}
                 </aside>
-              )}
+              </div>
+
+              {/* Desktop Animated Collapsible Left Sidebar */}
+              <aside
+                aria-hidden={!desktopSidebarOpen}
+                className={`hidden lg:block shrink-0 overflow-hidden transition-[width,margin,opacity,transform] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  desktopSidebarOpen
+                    ? 'w-[270px] mr-6 opacity-100 translate-x-0'
+                    : 'w-0 mr-0 opacity-0 -translate-x-4 pointer-events-none'
+                }`}
+              >
+                <div className="w-[270px]">{renderSidebarNav(false)}</div>
+              </aside>
 
           {/* Main Workspace Area */}
           <main className="flex-1 min-w-0 space-y-2.5 sm:space-y-5">
