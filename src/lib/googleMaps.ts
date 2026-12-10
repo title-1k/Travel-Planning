@@ -688,7 +688,7 @@ export async function computeLiveTravelRoute(params: {
     mode === 'Bus'
       ? { allowedTransitModes: ['BUS'] }
       : mode === 'Train'
-        ? { allowedTransitModes: ['TRAIN', 'SUBWAY', 'RAIL', 'TRAM'] }
+        ? { allowedTransitModes: ['TRAIN', 'SUBWAY', 'RAIL', 'LIGHT_RAIL'] }
         : undefined;
 
   const fields = [

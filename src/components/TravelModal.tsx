@@ -43,6 +43,7 @@ interface TravelModalProps {
   tripStartDate?: string;
   existingStops: MapStopItem[];
   initialPair?: TravelPairSelection | null;
+  autoCalculateEnabled?: boolean;
   onClose: () => void;
   onSave: (
     input: UpsertStopInput,
@@ -110,6 +111,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   tripStartDate,
   existingStops,
   initialPair,
+  autoCalculateEnabled = true,
   onClose,
   onSave,
 }) => {
@@ -139,6 +141,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const [walkEstimateNote, setWalkEstimateNote] = useState<string | null>(null);
   const [routeCalcError, setRouteCalcError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [manualCalcRequested, setManualCalcRequested] = useState(false);
   const lastAutoCalcKeyRef = useRef<string | null>(null);
 
   const dayPlaces = useMemo(
@@ -163,6 +166,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setWalkEstimateNote(null);
     setRouteCalcError(null);
     setIsCalculatingRoute(false);
+    setManualCalcRequested(false);
 
     if (initialPair) {
       setDayNumber(initialPair.dayNumber);
@@ -321,6 +325,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setShowLegEditor(false);
     setWalkEstimateNote(null);
     setRouteCalcError(null);
+    setManualCalcRequested(false);
     lastAutoCalcKeyRef.current = null;
     const places = existingStops.filter(
       (s) => s.dayNumber === nextDay && s.category !== 'transit'
@@ -349,6 +354,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setShowLegEditor(false);
     setWalkEstimateNote(null);
     setRouteCalcError(null);
+    setManualCalcRequested(false);
     lastAutoCalcKeyRef.current = null;
     const idx = dayPlaces.findIndex((s) => s.id === id);
     if (idx >= 0 && idx + 1 < dayPlaces.length) {
@@ -367,6 +373,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setShowLegEditor(false);
     setWalkEstimateNote(null);
     setRouteCalcError(null);
+    setManualCalcRequested(false);
     lastAutoCalcKeyRef.current = null;
   };
 
@@ -450,6 +457,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
         fromStopId !== initialPair.fromStopId ||
         toStopId !== initialPair.toStopId)
     ) {
+      return;
+    }
+    if (!autoCalculateEnabled && !manualCalcRequested) {
+      setIsCalculatingRoute(false);
       return;
     }
     if (mode === 'Flight') {
@@ -536,6 +547,8 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     tripStartDate,
     initialPair,
     retryNonce,
+    autoCalculateEnabled,
+    manualCalcRequested,
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -714,6 +727,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           setShowLegEditor(false);
                           setWalkEstimateNote(null);
                           setRouteCalcError(null);
+                          setManualCalcRequested(false);
                           lastAutoCalcKeyRef.current = null;
                         }}
                         className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -783,6 +797,26 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           <span>Calculating via Google Maps…</span>
                         </span>
                       )}
+                      {!autoCalculateEnabled &&
+                        !isCalculatingRoute &&
+                        fromPlace &&
+                        toPlace &&
+                        fromPlace.id !== toPlace.id &&
+                        !isForbiddenEdge &&
+                        mode !== 'Flight' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              lastAutoCalcKeyRef.current = null;
+                              setManualCalcRequested(true);
+                              setRetryNonce((n) => n + 1);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Calculate via Maps</span>
+                          </button>
+                        )}
                       {mode === 'Flight' && (
                         <span className="text-[11px] text-slate-400">
                           Set flight duration manually

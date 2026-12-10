@@ -10,6 +10,7 @@ import {
   Menu,
   Plus,
   RefreshCw,
+  Settings,
   Share2,
   Trash2,
   Users,
@@ -18,6 +19,7 @@ import {
 import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
+import { SettingsModal } from './components/SettingsModal';
 import { ShareTripModal } from './components/ShareTripModal';
 import { StopModal } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
@@ -73,6 +75,8 @@ function formatDateRange(start: string, end: string): string {
   return `${fmt.format(s)} – ${fmt.format(e)}`;
 }
 
+const AUTO_MAPS_TRAVEL_STORAGE_KEY = 'tripplanner_auto_maps_travel';
+
 function WorkspaceApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -118,9 +122,26 @@ function WorkspaceApp() {
   const [travelModalDefaultDay, setTravelModalDefaultDay] = useState(1);
   const [travelPairSelection, setTravelPairSelection] = useState<TravelPairSelection | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [autoMapsTravel, setAutoMapsTravel] = useState<boolean>(() => {
+    try {
+      const raw = window.localStorage.getItem(AUTO_MAPS_TRAVEL_STORAGE_KEY);
+      return raw === null ? true : raw === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AUTO_MAPS_TRAVEL_STORAGE_KEY, String(autoMapsTravel));
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }, [autoMapsTravel]);
 
   useEffect(() => {
     if (!mobileSidebarOpen) return;
@@ -311,6 +332,8 @@ function WorkspaceApp() {
     [routesLib, activeTrip?.startDate]
   );
 
+  const activeRouteResolver = autoMapsTravel ? resolveRouteDuration : undefined;
+
   const canAccessActiveTrip = Boolean(
     activeTrip &&
       userUid &&
@@ -447,7 +470,7 @@ function WorkspaceApp() {
         shifts,
         stops,
         user.uid,
-        resolveRouteDuration
+        activeRouteResolver
       );
     } else {
       const stopId = await addTripStop(
@@ -455,7 +478,7 @@ function WorkspaceApp() {
         user.uid,
         input,
         stops,
-        resolveRouteDuration
+        activeRouteResolver
       );
       setSelectedDay(input.dayNumber);
       setSelectedStopId(stopId);
@@ -469,7 +492,7 @@ function WorkspaceApp() {
       stop.id,
       stops,
       user?.uid ?? '',
-      resolveRouteDuration
+      activeRouteResolver
     );
     if (selectedStopId === stop.id) {
       setSelectedStopId(null);
@@ -487,7 +510,7 @@ function WorkspaceApp() {
       fullA,
       fullB,
       user?.uid ?? '',
-      resolveRouteDuration
+      activeRouteResolver
     );
     setSelectedStopId(stopA.id);
   };
@@ -942,6 +965,23 @@ function WorkspaceApp() {
                 >
                   <Plus className="w-4 h-4 shrink-0" />
                   <span>New Trip</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsModalOpen(true);
+                    if (isDrawer) setMobileSidebarOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 font-medium rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Settings className="w-4 h-4 shrink-0" />
+                    <span>Settings</span>
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {autoMapsTravel ? 'Auto' : 'Manual'}
+                  </span>
                 </button>
               </nav>
 
@@ -1493,6 +1533,7 @@ function WorkspaceApp() {
             tripStartDate={activeTrip.startDate}
             existingStops={stops}
             initialPair={travelPairSelection}
+            autoCalculateEnabled={autoMapsTravel}
             onClose={() => {
               setTravelModalOpen(false);
               setTravelPairSelection(null);
@@ -1530,6 +1571,13 @@ function WorkspaceApp() {
           />
         </>
       )}
+
+      <SettingsModal
+        isOpen={settingsModalOpen}
+        autoMapsTravel={autoMapsTravel}
+        onChangeAutoMapsTravel={setAutoMapsTravel}
+        onClose={() => setSettingsModalOpen(false)}
+      />
     </div>
   );
 }
