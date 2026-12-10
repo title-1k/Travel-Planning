@@ -76,8 +76,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
   const [travelMode, setTravelMode] = useState(false);
 
-  const showDragColumn = Boolean(canEdit && onSwapStopTimes && visibleStops.length >= 2);
-  const canDrag = Boolean(!travelMode && showDragColumn);
+  const showDragColumn = Boolean(canEdit && onSwapStopTimes && stops.length >= 2);
+  const canDrag = Boolean(!travelMode && showDragColumn && visibleStops.length >= 2);
 
   // Hold-and-drag state (supports both iPhone touch long-press & desktop mouse)
   const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
@@ -1148,17 +1148,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
           return (
             <div
-              className={`p-2 sm:p-3.5 bg-slate-100/80 space-y-3 sm:space-y-4 ${
+              className={`w-full divide-y divide-slate-200 ${
                 canDrag ? 'select-none' : ''
               }`}
             >
               {days.map((dayNum) => {
                 const dayStops = stops.filter((s) => s.dayNumber === dayNum);
                 return (
-                  <section
-                    key={dayNum}
-                    className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs"
-                  >
+                  <section key={dayNum} className="bg-white">
                     {renderDayHeader(dayNum, true)}
                     {dayStops.length === 0 ? (
                       <div className="px-3 sm:px-4 py-3 text-xs text-slate-400 flex items-center justify-between gap-2">

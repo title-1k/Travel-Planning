@@ -7,11 +7,13 @@ import {
   FolderOpen,
   LogOut,
   MapPin,
+  Menu,
   Plus,
   RefreshCw,
   Share2,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -119,6 +121,8 @@ function WorkspaceApp() {
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -137,6 +141,17 @@ function WorkspaceApp() {
       document.removeEventListener('keydown', handleEsc);
     };
   }, [accountMenuOpen]);
+
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileSidebarOpen(false);
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [mobileSidebarOpen]);
 
   // Auth listener
   useEffect(() => {
@@ -157,6 +172,7 @@ function WorkspaceApp() {
         setStopModalOpen(false);
         setTravelModalOpen(false);
         setShareModalOpen(false);
+        setMobileSidebarOpen(false);
         setEditingTrip(null);
         setEditingStop(null);
       }
@@ -570,54 +586,42 @@ function WorkspaceApp() {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-slate-900 flex flex-col">
-      {/* Strict 3-Zone Top Bar */}
+      {/* Top Bar */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-12 sm:h-15 flex items-center justify-between gap-3 sm:gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
-          <a
-            href={window.location.pathname}
-            onClick={(e) => {
-              e.preventDefault();
-              exitSharedLinkView();
-            }}
-            className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-          >
-            TripPlanner by Title.1k
-          </a>
+          {/* Zone 1: Left Hamburger + Single-line Brand Wordmark */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {user && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.innerWidth >= 1024) {
+                    setDesktopSidebarOpen((prev) => !prev);
+                  } else {
+                    setMobileSidebarOpen((prev) => !prev);
+                  }
+                }}
+                aria-label="Toggle navigation menu"
+                aria-expanded={mobileSidebarOpen || desktopSidebarOpen}
+                className="p-1.5 sm:p-2 -ml-1 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            )}
+            <a
+              href={window.location.pathname}
+              onClick={(e) => {
+                e.preventDefault();
+                exitSharedLinkView();
+              }}
+              className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 truncate"
+            >
+              TripPlanner by Title.1k
+            </a>
+          </div>
 
-          {/* Zone 2: Concise Nav Links */}
-          {user ? (
-            <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
-              <button
-                type="button"
-                onClick={() => {
-                  exitSharedLinkView();
-                  setActiveCollectionTab('mine');
-                }}
-                className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 ${
-                  !incomingShareId && activeCollectionTab === 'mine'
-                    ? 'text-slate-900 border-blue-700'
-                    : 'border-transparent'
-                }`}
-              >
-                My Trips ({visibleOwnedTrips.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  exitSharedLinkView();
-                  setActiveCollectionTab('shared');
-                }}
-                className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 ${
-                  !incomingShareId && activeCollectionTab === 'shared'
-                    ? 'text-slate-900 border-blue-700'
-                    : 'border-transparent'
-                }`}
-              >
-                Shared With Me ({visibleSharedTrips.length})
-              </button>
-            </nav>
-          ) : (
+          {/* Zone 2: Concise Nav Links (Landing Only when signed out) */}
+          {!user && (
             <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
               <a
                 href="#places-feature"
@@ -855,160 +859,214 @@ function WorkspaceApp() {
         </main>
       ) : (
         /* Signed-In Workspace */
-        <div className="flex-1 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 py-2.5 sm:py-6 flex flex-col lg:flex-row gap-2.5 sm:gap-6">
-          {/* Compact Single-Line Trip Bar for iPhone / Mobile */}
-          <div className="flex lg:hidden items-center gap-1.5">
-            <div className="flex items-center p-0.5 bg-slate-200/80 rounded-lg shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  exitSharedLinkView();
-                  setActiveCollectionTab('mine');
-                }}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                  !incomingShareId && activeCollectionTab === 'mine'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600'
-                }`}
-              >
-                My ({visibleOwnedTrips.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  exitSharedLinkView();
-                  setActiveCollectionTab('shared');
-                }}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                  !incomingShareId && activeCollectionTab === 'shared'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600'
-                }`}
-              >
-                Shared ({visibleSharedTrips.length})
-              </button>
-            </div>
-
-            <select
-              aria-label="Select trip"
-              value={!incomingShareId && selectedTripId ? selectedTripId : ''}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                exitSharedLinkView();
-                setSelectedTripId(e.target.value);
-              }}
-              disabled={allUserTrips.length === 0}
-              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg text-slate-900 truncate focus:outline-none focus:ring-2 focus:ring-blue-600"
+        (() => {
+          const renderSidebarNav = (isDrawer: boolean) => (
+            <div
+              className={`bg-white flex flex-col ${
+                isDrawer
+                  ? 'h-full'
+                  : 'border border-slate-200 rounded-xl overflow-hidden'
+              }`}
             >
-              {allUserTrips.length === 0 ? (
-                <option value="">
-                  {activeCollectionTab === 'mine' ? 'No trips yet' : 'No shared trips'}
-                </option>
-              ) : (
-                allUserTrips.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title} · {t.destination}
-                  </option>
-                ))
+              {isDrawer && (
+                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                  <span className="text-sm font-bold tracking-tight text-slate-900 truncate">
+                    TripPlanner by Title.1k
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileSidebarOpen(false)}
+                    aria-label="Close navigation menu"
+                    className="p-2 -mr-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               )}
-            </select>
-          </div>
 
-          {/* Left Sidebar (Desktop Trip Switcher) */}
-          <aside className="hidden lg:block w-[270px] shrink-0 space-y-5">
-            {/* Trips List */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                <h2 className="text-xs font-semibold text-slate-800">
-                  {activeCollectionTab === 'mine' ? 'My Trips' : 'Shared With Me'}
-                </h2>
-                <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                  {allUserTrips.length}
-                </span>
-              </div>
+              {/* Primary Navigation Menu */}
+              <nav aria-label="Trip navigation" className="p-2.5 space-y-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    exitSharedLinkView();
+                    setActiveCollectionTab('mine');
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-lg transition-colors whitespace-nowrap ${
+                    !incomingShareId && activeCollectionTab === 'mine'
+                      ? 'bg-blue-50 text-blue-800 font-semibold'
+                      : 'text-slate-700 hover:bg-slate-50 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <FolderOpen className="w-4 h-4 shrink-0" />
+                    <span>My Trips</span>
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums opacity-80">
+                    {visibleOwnedTrips.length}
+                  </span>
+                </button>
 
-              {!tripsLoaded ? (
-                <div className="p-4 space-y-2.5">
-                  <div className="h-12 rounded-lg bg-slate-100 animate-pulse" />
-                  <div className="h-12 rounded-lg bg-slate-100 animate-pulse" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    exitSharedLinkView();
+                    setActiveCollectionTab('shared');
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-lg transition-colors whitespace-nowrap ${
+                    !incomingShareId && activeCollectionTab === 'shared'
+                      ? 'bg-blue-50 text-blue-800 font-semibold'
+                      : 'text-slate-700 hover:bg-slate-50 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Users className="w-4 h-4 shrink-0" />
+                    <span>Shared With Me</span>
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums opacity-80">
+                    {visibleSharedTrips.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTrip(null);
+                    setTripModalOpen(true);
+                    if (isDrawer) setMobileSidebarOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>New Trip</span>
+                </button>
+              </nav>
+
+              {/* Trips List */}
+              <div className="border-t border-slate-200 flex-1 min-h-0 flex flex-col">
+                <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                  <h2 className="text-xs font-semibold text-slate-700">
+                    {activeCollectionTab === 'mine' ? 'Your Trips' : 'Shared Trips'}
+                  </h2>
+                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                    {allUserTrips.length}
+                  </span>
                 </div>
-              ) : allUserTrips.length === 0 ? (
-                <div className="p-5 text-center">
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    {activeCollectionTab === 'mine'
-                      ? 'Start a trip to save your places and timetable to your Google account.'
-                      : 'Trips shared with your Gmail will show up right here.'}
-                  </p>
-                  {activeCollectionTab === 'mine' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingTrip(null);
-                        setTripModalOpen(true);
-                      }}
-                      className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>New Trip</span>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-                  {allUserTrips.map((trip) => {
-                    const isSelected = !incomingShareId && selectedTripId === trip.id;
-                    const roleText =
-                      trip.ownerUid === user.uid
-                        ? 'Owner'
-                        : userEmail && trip.editorEmails.includes(userEmail)
-                          ? 'Editor'
-                          : 'Viewer';
-                    return (
+
+                {!tripsLoaded ? (
+                  <div className="p-4 space-y-2.5">
+                    <div className="h-12 rounded-lg bg-slate-100 animate-pulse" />
+                    <div className="h-12 rounded-lg bg-slate-100 animate-pulse" />
+                  </div>
+                ) : allUserTrips.length === 0 ? (
+                  <div className="p-5 text-center">
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      {activeCollectionTab === 'mine'
+                        ? 'Start a trip to save your places and timetable to your Google account.'
+                        : 'Trips shared with your Gmail will show up right here.'}
+                    </p>
+                    {activeCollectionTab === 'mine' && (
                       <button
-                        key={trip.id}
                         type="button"
                         onClick={() => {
-                          exitSharedLinkView();
-                          setSelectedTripId(trip.id);
+                          setEditingTrip(null);
+                          setTripModalOpen(true);
+                          if (isDrawer) setMobileSidebarOpen(false);
                         }}
-                        className={`w-full text-left px-4 py-3 transition-colors ${
-                          isSelected
-                            ? 'bg-blue-50/70'
-                            : 'hover:bg-slate-50'
-                        }`}
+                        className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`text-sm font-semibold leading-[1.6] py-0.5 truncate ${
-                              isSelected ? 'text-blue-900' : 'text-slate-900'
-                            }`}
-                          >
-                            {trip.title}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-xs text-slate-500 leading-[1.6] py-0.5 truncate">
-                          {trip.destination}
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-400 font-mono tabular-nums flex items-center gap-1.5">
-                          <span>{trip.dayCount}d</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-sans">{roleText}</span>
-                          {trip.sharedEmails.length > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-sans">
-                                {trip.sharedEmails.length} shared
-                              </span>
-                            </>
-                          )}
-                        </div>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>New Trip</span>
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className={`divide-y divide-slate-100 overflow-y-auto ${
+                      isDrawer ? 'flex-1' : 'max-h-[540px]'
+                    }`}
+                  >
+                    {allUserTrips.map((trip) => {
+                      const isSelected = !incomingShareId && selectedTripId === trip.id;
+                      const roleText =
+                        trip.ownerUid === user.uid
+                          ? 'Owner'
+                          : userEmail && trip.editorEmails.includes(userEmail)
+                            ? 'Editor'
+                            : 'Viewer';
+                      return (
+                        <button
+                          key={trip.id}
+                          type="button"
+                          onClick={() => {
+                            exitSharedLinkView();
+                            setSelectedTripId(trip.id);
+                            if (isDrawer) setMobileSidebarOpen(false);
+                          }}
+                          className={`w-full text-left px-4 py-3 transition-colors ${
+                            isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-sm font-semibold leading-[1.6] py-0.5 truncate ${
+                                isSelected ? 'text-blue-900' : 'text-slate-900'
+                              }`}
+                            >
+                              {trip.title}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500 leading-[1.6] py-0.5 truncate">
+                            {trip.destination}
+                          </div>
+                          <div className="mt-1 text-[11px] text-slate-400 font-mono tabular-nums flex items-center gap-1.5">
+                            <span>{trip.dayCount}d</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-sans">{roleText}</span>
+                            {trip.sharedEmails.length > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-sans">
+                                  {trip.sharedEmails.length} shared
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+
+          return (
+            <div className="flex-1 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 py-2.5 sm:py-6 flex flex-col lg:flex-row gap-2.5 sm:gap-6">
+              {/* Mobile & Tablet Slide-Out Left Sidebar Drawer */}
+              {mobileSidebarOpen && (
+                <div
+                  className="fixed inset-0 z-50 lg:hidden flex"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Navigation sidebar"
+                >
+                  <div
+                    onClick={() => setMobileSidebarOpen(false)}
+                    className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+                  />
+                  <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-slate-200 shadow-xl">
+                    {renderSidebarNav(true)}
+                  </aside>
                 </div>
               )}
-            </div>
-          </aside>
+
+              {/* Desktop Collapsible Left Sidebar */}
+              {desktopSidebarOpen && (
+                <aside className="hidden lg:block w-[270px] shrink-0">
+                  {renderSidebarNav(false)}
+                </aside>
+              )}
 
           {/* Main Workspace Area */}
           <main className="flex-1 min-w-0 space-y-2.5 sm:space-y-5">
@@ -1320,6 +1378,8 @@ function WorkspaceApp() {
             )}
           </main>
         </div>
+          );
+        })()
       )}
 
       {/* Modals */}
