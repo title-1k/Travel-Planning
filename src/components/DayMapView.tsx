@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AdvancedMarker,
+  APILoadingStatus,
   InfoWindow,
   Map as GoogleMap,
-  Pin,
-  useAdvancedMarkerRef,
+  useApiLoadingStatus,
   useMap,
+  useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import {
+  AlertCircle,
   Clock,
   Edit3,
   ExternalLink,
@@ -52,14 +54,67 @@ function isValidCoordStop(stop: MapStopItem): boolean {
   );
 }
 
-const MapViewportController: React.FC<{
+class MapCanvasBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return {
+      hasError: true,
+      message: error?.message || 'Unable to display embedded map.',
+    };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-[240px] rounded-xl border border-amber-200 bg-amber-50 flex flex-col items-center justify-center p-6 text-center">
+          <AlertCircle className="w-6 h-6 text-amber-700 mb-2" />
+          <p className="text-xs font-semibold text-amber-900">
+            Interactive map could not be displayed right now.
+          </p>
+          <p className="mt-1 text-[11px] text-amber-800 max-w-md">
+            You can still tap any stop below to open it directly in Google Maps.
+          </p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const MapContentLayer: React.FC<{
   plottedStops: MapStopItem[];
   focusedStop: MapStopItem | null;
-}> = ({ plottedStops, focusedStop }) => {
+  selectedDay: number | 'all';
+  onSelectStop: (id: string) => void;
+  onOpenInfo: (id: string) => void;
+  onCloseInfo: () => void;
+  canEdit: boolean;
+  onEditStop?: (stop: MapStopItem) => void;
+}> = ({
+  plottedStops,
+  focusedStop,
+  selectedDay,
+  onSelectStop,
+  onOpenInfo,
+  onCloseInfo,
+  canEdit,
+  onEditStop,
+}) => {
   const map = useMap();
+  const markerLibrary = useMapsLibrary('marker');
 
   const boundsSignature = useMemo(
-    () => plottedStops.map((s) => `${s.id}:${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join('|'),
+    () =>
+      plottedStops
+        .map((s) => `${s.id}:${s.lat.toFixed(5)},${s.lng.toFixed(5)}`)
+        .join('|'),
     [plottedStops]
   );
 
@@ -72,11 +127,13 @@ const MapViewportController: React.FC<{
       return;
     }
 
-    const bounds = new google.maps.LatLngBounds();
-    for (const s of plottedStops) {
-      bounds.extend({ lat: s.lat, lng: s.lng });
+    if (typeof google !== 'undefined' && google.maps?.LatLngBounds) {
+      const bounds = new google.maps.LatLngBounds();
+      for (const s of plottedStops) {
+        bounds.extend({ lat: s.lat, lng: s.lng });
+      }
+      map.fitBounds(bounds, 56);
     }
-    map.fitBounds(bounds, 56);
   }, [map, boundsSignature, plottedStops]);
 
   useEffect(() => {
@@ -88,91 +145,100 @@ const MapViewportController: React.FC<{
     }
   }, [map, focusedStop]);
 
-  return null;
-};
+  if (!map || !markerLibrary) {
+    return null;
+  }
 
-interface StopMarkerProps {
-  stop: MapStopItem;
-  orderIndex: number;
-  selectedDay: number | 'all';
-  isOpen: boolean;
-  onOpen: () => void;
-  onClose: () => void;
-  canEdit: boolean;
-  onEditStop?: (stop: MapStopItem) => void;
-}
-
-const DayStopMarker: React.FC<StopMarkerProps> = ({
-  stop,
-  orderIndex,
-  selectedDay,
-  isOpen,
-  onOpen,
-  onClose,
-  canEdit,
-  onEditStop,
-}) => {
-  const [markerRef, marker] = useAdvancedMarkerRef();
-  const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
-  const dayColor = DAY_COLORS[(stop.dayNumber - 1) % DAY_COLORS.length];
-  const pinBackground = selectedDay === 'all' ? dayColor.bg : catMeta.pinBg;
-  const pinBorder = selectedDay === 'all' ? dayColor.border : catMeta.pinBorder;
-  const mapsHref = buildGoogleMapsUrl(stop);
+  const focusedCatMeta = focusedStop
+    ? CATEGORY_META[focusedStop.category] ?? CATEGORY_META.sightseeing
+    : null;
+  const focusedOrderIndex = focusedStop
+    ? plottedStops.findIndex((s) => s.id === focusedStop.id) + 1
+    : 0;
+  const focusedMapsHref = focusedStop ? buildGoogleMapsUrl(focusedStop) : null;
 
   return (
     <>
-      <AdvancedMarker
-        ref={markerRef}
-        position={{ lat: stop.lat, lng: stop.lng }}
-        title={`${orderIndex}. ${stop.placeName}`}
-        zIndex={isOpen ? 100 : orderIndex}
-        onClick={onOpen}
-      >
-        <Pin
-          background={pinBackground}
-          borderColor={pinBorder}
-          glyphColor="#FFFFFF"
-          scale={isOpen ? 1.2 : 1.0}
-        >
-          <span className="text-[11px] font-bold leading-none">{orderIndex}</span>
-        </Pin>
-      </AdvancedMarker>
+      {plottedStops.map((stop, idx) => {
+        const orderIndex = idx + 1;
+        const isOpen = focusedStop?.id === stop.id;
+        const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
+        const dayColor = DAY_COLORS[(stop.dayNumber - 1) % DAY_COLORS.length];
+        const pinBg = selectedDay === 'all' ? dayColor.bg : catMeta.pinBg;
+        const pinBorder = selectedDay === 'all' ? dayColor.border : catMeta.pinBorder;
 
-      {isOpen && marker && (
+        return (
+          <AdvancedMarker
+            key={stop.id}
+            position={{ lat: stop.lat, lng: stop.lng }}
+            title={`${orderIndex}. ${stop.placeName}`}
+            zIndex={isOpen ? 100 : orderIndex}
+            onClick={() => {
+              onOpenInfo(stop.id);
+              onSelectStop(stop.id);
+            }}
+          >
+            <div
+              className="flex flex-col items-center cursor-pointer select-none transition-transform duration-150"
+              style={{
+                transform: isOpen ? 'scale(1.15)' : 'scale(1)',
+                transformOrigin: 'bottom center',
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: pinBg,
+                  borderColor: pinBorder,
+                }}
+                className="min-w-[28px] h-7 px-1.5 rounded-lg border-2 text-white font-bold text-xs flex items-center justify-center shadow-md ring-2 ring-white"
+              >
+                {orderIndex}
+              </div>
+              <div
+                style={{ borderTopColor: pinBorder }}
+                className="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[7px] -mt-[1px]"
+              />
+            </div>
+          </AdvancedMarker>
+        );
+      })}
+
+      {focusedStop && focusedCatMeta && (
         <InfoWindow
-          anchor={marker}
+          position={{ lat: focusedStop.lat, lng: focusedStop.lng }}
+          pixelOffset={[0, -40]}
           maxWidth={270}
-          onCloseClick={onClose}
+          onCloseClick={onCloseInfo}
         >
           <div className="p-0.5 text-slate-900 min-w-[200px]">
             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 font-mono">
               <span>
-                Day {stop.dayNumber} · {stop.startTime}–{stop.endTime}
+                Day {focusedStop.dayNumber} · {focusedStop.startTime}–{focusedStop.endTime}
               </span>
               <span className="font-sans font-semibold text-slate-600">
-                #{orderIndex}
+                #{focusedOrderIndex}
               </span>
             </div>
             <div className="mt-1 text-sm font-bold text-slate-900 leading-snug">
-              {stop.placeName}
+              {focusedStop.placeName}
             </div>
             <div className="mt-0.5 text-[11px] font-medium text-blue-700">
-              {catMeta.label}
+              {focusedCatMeta.label}
             </div>
-            {stop.formattedAddress && (
+            {focusedStop.formattedAddress && (
               <p className="mt-1 text-[11px] text-slate-600 leading-relaxed line-clamp-2">
-                {stop.formattedAddress}
+                {focusedStop.formattedAddress}
               </p>
             )}
-            {stop.notes && (
+            {focusedStop.notes && (
               <p className="mt-1 text-[11px] text-slate-500 italic line-clamp-2">
-                {stop.notes}
+                {focusedStop.notes}
               </p>
             )}
             <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-              {mapsHref ? (
+              {focusedMapsHref ? (
                 <a
-                  href={mapsHref}
+                  href={focusedMapsHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800"
@@ -186,7 +252,7 @@ const DayStopMarker: React.FC<StopMarkerProps> = ({
               {canEdit && onEditStop && (
                 <button
                   type="button"
-                  onClick={() => onEditStop(stop)}
+                  onClick={() => onEditStop(focusedStop)}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 hover:text-slate-900"
                 >
                   <Edit3 className="w-3 h-3" />
@@ -210,6 +276,8 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
   onEditStop,
   onAddStop,
 }) => {
+  const apiStatus = useApiLoadingStatus();
+
   const placeStops = useMemo(
     () => stops.filter((s) => s.category !== 'transit'),
     [stops]
@@ -275,6 +343,11 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
     );
   }
 
+  const mapReady = apiStatus === APILoadingStatus.LOADED;
+  const mapFailed =
+    apiStatus === APILoadingStatus.FAILED ||
+    apiStatus === APILoadingStatus.AUTH_FAILURE;
+
   return (
     <div className="p-2.5 sm:p-4 space-y-3 bg-white">
       {/* Header Summary */}
@@ -315,40 +388,46 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
             Edit a place below and search with Google Maps or paste a Google Maps link with coordinates to pin it here.
           </p>
         </div>
+      ) : mapFailed ? (
+        <div className="h-[240px] rounded-xl border border-amber-200 bg-amber-50 flex flex-col items-center justify-center p-6 text-center">
+          <AlertCircle className="w-6 h-6 text-amber-700 mb-2" />
+          <p className="text-xs font-semibold text-amber-900">
+            Google Maps could not load with the current API key or network.
+          </p>
+          <p className="mt-1 text-[11px] text-amber-800 max-w-md">
+            You can still use the stop list below and open each place directly in Google Maps.
+          </p>
+        </div>
+      ) : !mapReady ? (
+        <div className="w-full h-[360px] sm:h-[460px] rounded-xl border border-slate-200 bg-slate-100 flex items-center justify-center text-xs text-slate-500">
+          Loading map…
+        </div>
       ) : (
-        <div className="w-full h-[360px] sm:h-[460px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100 relative">
-          <GoogleMap
-            mapId="DEMO_MAP_ID"
-            defaultCenter={defaultCenter}
-            defaultZoom={12}
-            gestureHandling="greedy"
-            mapTypeControl={false}
-            streetViewControl={false}
-            fullscreenControl
-            internalUsageAttributionIds={[GMP_ATTRIBUTION_ID]}
-          >
-            <MapViewportController
-              plottedStops={plottedStops}
-              focusedStop={focusedStop}
-            />
-            {plottedStops.map((stop, idx) => (
-              <DayStopMarker
-                key={stop.id}
-                stop={stop}
-                orderIndex={idx + 1}
+        <MapCanvasBoundary>
+          <div className="w-full h-[360px] sm:h-[460px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100 relative">
+            <GoogleMap
+              mapId="DEMO_MAP_ID"
+              defaultCenter={defaultCenter}
+              defaultZoom={12}
+              gestureHandling="greedy"
+              mapTypeControl={false}
+              streetViewControl={false}
+              fullscreenControl
+              internalUsageAttributionIds={[GMP_ATTRIBUTION_ID]}
+            >
+              <MapContentLayer
+                plottedStops={plottedStops}
+                focusedStop={focusedStop}
                 selectedDay={selectedDay}
-                isOpen={openInfoId === stop.id}
-                onOpen={() => {
-                  setOpenInfoId(stop.id);
-                  onSelectStop(stop.id);
-                }}
-                onClose={() => setOpenInfoId(null)}
+                onSelectStop={onSelectStop}
+                onOpenInfo={setOpenInfoId}
+                onCloseInfo={() => setOpenInfoId(null)}
                 canEdit={canEdit}
                 onEditStop={onEditStop}
               />
-            ))}
-          </GoogleMap>
-        </div>
+            </GoogleMap>
+          </div>
+        </MapCanvasBoundary>
       )}
 
       {/* Chronological Stop Strip for Quick Pin Selection & Missing Coords */}
@@ -364,6 +443,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
             const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
             const dayColor = DAY_COLORS[(stop.dayNumber - 1) % DAY_COLORS.length];
             const badgeBg = selectedDay === 'all' ? dayColor.bg : catMeta.pinBg;
+            const stopMapsUrl = buildGoogleMapsUrl(stop);
 
             return (
               <div
@@ -412,9 +492,9 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                 </button>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  {hasPin && buildGoogleMapsUrl(stop) && (
+                  {hasPin && stopMapsUrl && (
                     <a
-                      href={buildGoogleMapsUrl(stop) || undefined}
+                      href={stopMapsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Open in Google Maps"
