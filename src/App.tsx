@@ -1657,11 +1657,20 @@ const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
 const MAPS_LIBRARIES = ['places', 'routes', 'marker'];
 
 export default function App() {
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [gmpIssue, setGmpIssue] = useState<{ kind: 'quota' | 'auth'; code?: string } | null>(
+    () =>
+      (window as unknown as { __gmpBannerIssue?: { kind: 'quota' | 'auth'; code?: string } })
+        .__gmpBannerIssue ?? null
+  );
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   useEffect(() => {
-    const handleQuotaExceeded = () => {
-      setQuotaExceeded(true);
+    const handleQuotaExceeded = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ kind?: 'quota' | 'auth'; code?: string }>).detail;
+      setGmpIssue({
+        kind: detail?.kind === 'auth' ? 'auth' : 'quota',
+        code: detail?.code,
+      });
     };
     window.addEventListener(GMP_QUOTA_EXCEEDED_EVENT, handleQuotaExceeded);
     return () => {
@@ -1671,20 +1680,38 @@ export default function App() {
 
   const content = (
     <>
-      {quotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
+      {gmpIssue && !bannerDismissed && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm sticky top-0 z-50 shadow-sm flex items-center justify-center gap-3">
+          <div className="text-center flex-1">
+            {gmpIssue.kind === 'auth' ? (
+              <span>
+                {gmpIssue.code === 'RefererNotAllowedMapError'
+                  ? 'Google Maps is not authorized for this URL (RefererNotAllowedMapError). Check your API key referrer restrictions.'
+                  : `Google Maps API key check failed (${gmpIssue.code || 'AuthError'}). Check your API key and enabled Maps APIs.`}
+              </span>
+            ) : (
+              <span>
+                Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-amber-950 hover:text-amber-800"
+                >
+                  maps developer site
+                </a>{' '}
+                for instructions to update your account.
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setBannerDismissed(true)}
+            aria-label="Dismiss notice"
+            className="shrink-0 p-1 rounded hover:bg-amber-100 text-amber-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
       <WorkspaceApp />
