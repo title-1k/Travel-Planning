@@ -1654,6 +1654,7 @@ function WorkspaceApp() {
 }
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
+const MAPS_LIBRARIES = ['places', 'routes', 'marker'];
 
 export default function App() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
@@ -1693,7 +1694,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       {GOOGLE_MAPS_API_KEY ? (
-        <APIProvider apiKey={GOOGLE_MAPS_API_KEY} libraries={['places', 'routes', 'marker']}>
+        <APIProvider apiKey={GOOGLE_MAPS_API_KEY} libraries={MAPS_LIBRARIES}>
           {content}
         </APIProvider>
       ) : (

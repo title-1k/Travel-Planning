@@ -1,8 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AdvancedMarker,
   APILoadingStatus,
-  InfoWindow,
   Map as GoogleMap,
   useApiLoadingStatus,
   useMap,
@@ -54,6 +52,194 @@ function isValidCoordStop(stop: MapStopItem): boolean {
   );
 }
 
+function getPinPalette(
+  stop: MapStopItem,
+  selectedDay: number | 'all'
+): { bg: string; border: string } {
+  const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
+  const dayColor = DAY_COLORS[(stop.dayNumber - 1) % DAY_COLORS.length];
+  return {
+    bg: selectedDay === 'all' ? dayColor.bg : catMeta.pinBg,
+    border: selectedDay === 'all' ? dayColor.border : catMeta.pinBorder,
+  };
+}
+
+function createPinElement(
+  orderIndex: number,
+  bg: string,
+  border: string,
+  isOpen: boolean
+): HTMLDivElement {
+  const wrapper = document.createElement('div');
+  wrapper.style.display = 'flex';
+  wrapper.style.flexDirection = 'column';
+  wrapper.style.alignItems = 'center';
+  wrapper.style.cursor = 'pointer';
+  wrapper.style.userSelect = 'none';
+  wrapper.style.transition = 'transform 150ms ease';
+  wrapper.style.transformOrigin = 'bottom center';
+  wrapper.style.transform = isOpen ? 'scale(1.15)' : 'scale(1)';
+
+  const badge = document.createElement('div');
+  badge.textContent = String(orderIndex);
+  badge.style.minWidth = '28px';
+  badge.style.height = '28px';
+  badge.style.padding = '0 6px';
+  badge.style.borderRadius = '8px';
+  badge.style.border = `2px solid ${border}`;
+  badge.style.backgroundColor = bg;
+  badge.style.color = '#ffffff';
+  badge.style.fontWeight = '700';
+  badge.style.fontSize = '12px';
+  badge.style.lineHeight = '1';
+  badge.style.display = 'flex';
+  badge.style.alignItems = 'center';
+  badge.style.justifyContent = 'center';
+  badge.style.boxShadow = '0 2px 6px rgba(15, 23, 42, 0.28), 0 0 0 2px #ffffff';
+
+  const tail = document.createElement('div');
+  tail.style.width = '0';
+  tail.style.height = '0';
+  tail.style.borderLeft = '6px solid transparent';
+  tail.style.borderRight = '6px solid transparent';
+  tail.style.borderTop = `7px solid ${border}`;
+  tail.style.marginTop = '-1px';
+
+  wrapper.appendChild(badge);
+  wrapper.appendChild(tail);
+  return wrapper;
+}
+
+function createInfoWindowNode(
+  stop: MapStopItem,
+  orderIndex: number,
+  canEdit: boolean,
+  onEditClick?: () => void
+): HTMLDivElement {
+  const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
+  const mapsHref = buildGoogleMapsUrl(stop);
+
+  const root = document.createElement('div');
+  root.style.minWidth = '200px';
+  root.style.maxWidth = '250px';
+  root.style.padding = '2px';
+  root.style.color = '#0f172a';
+  root.style.fontFamily = 'inherit';
+
+  const topRow = document.createElement('div');
+  topRow.style.display = 'flex';
+  topRow.style.alignItems = 'center';
+  topRow.style.justifyContent = 'space-between';
+  topRow.style.gap = '8px';
+  topRow.style.fontSize = '11px';
+  topRow.style.color = '#64748b';
+
+  const timeSpan = document.createElement('span');
+  timeSpan.style.fontFamily = '"JetBrains Mono", monospace';
+  timeSpan.textContent = `Day ${stop.dayNumber} · ${stop.startTime}–${stop.endTime}`;
+
+  const indexSpan = document.createElement('span');
+  indexSpan.style.fontWeight = '600';
+  indexSpan.style.color = '#475569';
+  indexSpan.textContent = `#${orderIndex}`;
+
+  topRow.appendChild(timeSpan);
+  topRow.appendChild(indexSpan);
+  root.appendChild(topRow);
+
+  const titleEl = document.createElement('div');
+  titleEl.style.marginTop = '4px';
+  titleEl.style.fontSize = '14px';
+  titleEl.style.fontWeight = '700';
+  titleEl.style.lineHeight = '1.3';
+  titleEl.style.color = '#0f172a';
+  titleEl.textContent = stop.placeName;
+  root.appendChild(titleEl);
+
+  const catEl = document.createElement('div');
+  catEl.style.marginTop = '2px';
+  catEl.style.fontSize = '11px';
+  catEl.style.fontWeight = '600';
+  catEl.style.color = '#1d4ed8';
+  catEl.textContent = catMeta.label;
+  root.appendChild(catEl);
+
+  if (stop.formattedAddress) {
+    const addrEl = document.createElement('p');
+    addrEl.style.marginTop = '4px';
+    addrEl.style.fontSize = '11px';
+    addrEl.style.lineHeight = '1.45';
+    addrEl.style.color = '#475569';
+    addrEl.textContent = stop.formattedAddress;
+    root.appendChild(addrEl);
+  }
+
+  if (stop.notes) {
+    const notesEl = document.createElement('p');
+    notesEl.style.marginTop = '4px';
+    notesEl.style.fontSize = '11px';
+    notesEl.style.fontStyle = 'italic';
+    notesEl.style.color = '#64748b';
+    notesEl.textContent = stop.notes;
+    root.appendChild(notesEl);
+  }
+
+  if (mapsHref || (canEdit && onEditClick)) {
+    const footer = document.createElement('div');
+    footer.style.marginTop = '8px';
+    footer.style.paddingTop = '8px';
+    footer.style.borderTop = '1px solid #f1f5f9';
+    footer.style.display = 'flex';
+    footer.style.alignItems = 'center';
+    footer.style.justifyContent = 'space-between';
+    footer.style.gap = '8px';
+
+    if (mapsHref) {
+      const link = document.createElement('a');
+      link.href = mapsHref;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Open in Maps ↗';
+      link.style.fontSize = '11px';
+      link.style.fontWeight = '600';
+      link.style.color = '#1d4ed8';
+      link.style.textDecoration = 'none';
+      footer.appendChild(link);
+    } else {
+      footer.appendChild(document.createElement('span'));
+    }
+
+    if (canEdit && onEditClick) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.textContent = 'Edit';
+      editBtn.style.fontSize = '11px';
+      editBtn.style.fontWeight = '600';
+      editBtn.style.color = '#334155';
+      editBtn.style.background = 'transparent';
+      editBtn.style.border = 'none';
+      editBtn.style.padding = '2px 4px';
+      editBtn.style.cursor = 'pointer';
+      editBtn.addEventListener('click', onEditClick);
+      footer.appendChild(editBtn);
+    }
+
+    root.appendChild(footer);
+  }
+
+  return root;
+}
+
+function isMapDomConnected(map: google.maps.Map | null | undefined): boolean {
+  if (!map || typeof map.getDiv !== 'function') return false;
+  try {
+    const div = map.getDiv();
+    return Boolean(div && div.isConnected);
+  } catch {
+    return false;
+  }
+}
+
 class MapCanvasBoundary extends React.Component<
   { children: React.ReactNode },
   { hasError: boolean; message: string }
@@ -70,6 +256,10 @@ class MapCanvasBoundary extends React.Component<
     };
   }
 
+  componentDidCatch(error: Error) {
+    console.error('[DayMapView] Map boundary caught error:', error);
+  }
+
   render() {
     if (this.state.hasError) {
       return (
@@ -81,6 +271,11 @@ class MapCanvasBoundary extends React.Component<
           <p className="mt-1 text-[11px] text-amber-800 max-w-md">
             You can still tap any stop below to open it directly in Google Maps.
           </p>
+          {this.state.message && (
+            <p className="mt-1.5 text-[10px] font-mono text-amber-700/80 max-w-md break-words">
+              {this.state.message}
+            </p>
+          )}
         </div>
       );
     }
@@ -108,163 +303,239 @@ const MapContentLayer: React.FC<{
   onEditStop,
 }) => {
   const map = useMap();
+  const mapsLibrary = useMapsLibrary('maps');
   const markerLibrary = useMapsLibrary('marker');
+
+  const markersByIdRef = useRef<
+    Record<string, { marker: google.maps.marker.AdvancedMarkerElement; pinEl: HTMLDivElement; orderIndex: number }>
+  >({});
+  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
+  const callbacksRef = useRef({
+    onSelectStop,
+    onOpenInfo,
+    onCloseInfo,
+    onEditStop,
+  });
+  callbacksRef.current = {
+    onSelectStop,
+    onOpenInfo,
+    onCloseInfo,
+    onEditStop,
+  };
+
+  const stopsRef = useRef<MapStopItem[]>(plottedStops);
+  stopsRef.current = plottedStops;
 
   const boundsSignature = useMemo(
     () =>
       plottedStops
-        .map((s) => `${s.id}:${s.lat.toFixed(5)},${s.lng.toFixed(5)}`)
+        .map(
+          (s) =>
+            `${s.id}:${s.dayNumber}:${s.category}:${s.lat.toFixed(5)},${s.lng.toFixed(5)}:${s.placeName}`
+        )
         .join('|'),
     [plottedStops]
   );
 
+  // Fit bounds when plotted stops change
   useEffect(() => {
-    if (!map || plottedStops.length === 0) return;
+    const stops = stopsRef.current;
+    if (!map || !isMapDomConnected(map) || stops.length === 0) return;
 
-    if (plottedStops.length === 1) {
-      map.panTo({ lat: plottedStops[0].lat, lng: plottedStops[0].lng });
+    if (stops.length === 1) {
+      map.panTo({ lat: stops[0].lat, lng: stops[0].lng });
       map.setZoom(14);
       return;
     }
 
     if (typeof google !== 'undefined' && google.maps?.LatLngBounds) {
       const bounds = new google.maps.LatLngBounds();
-      for (const s of plottedStops) {
+      for (const s of stops) {
         bounds.extend({ lat: s.lat, lng: s.lng });
       }
       map.fitBounds(bounds, 56);
     }
-  }, [map, boundsSignature, plottedStops]);
+  }, [map, boundsSignature]);
 
+  // Mount & clean up imperative AdvancedMarkerElement instances in useLayoutEffect so
+  // cleanup ALWAYS runs before <Map>'s passive useEffect detaches mapDiv (prevents StrictMode/Safari getRootNode crash).
+  useLayoutEffect(() => {
+    if (!map || !markerLibrary) return;
+
+    let cancelled = false;
+    const createdEntries: Array<{
+      id: string;
+      marker: google.maps.marker.AdvancedMarkerElement;
+      pinEl: HTMLDivElement;
+      orderIndex: number;
+      onClick: (ev: Event) => void;
+    }> = [];
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled || !isMapDomConnected(map)) return;
+
+      const currentStops = stopsRef.current;
+      const nextRecord: Record<
+        string,
+        { marker: google.maps.marker.AdvancedMarkerElement; pinEl: HTMLDivElement; orderIndex: number }
+      > = {};
+
+      currentStops.forEach((stop, idx) => {
+        const orderIndex = idx + 1;
+        const { bg, border } = getPinPalette(stop, selectedDay);
+        const pinEl = createPinElement(orderIndex, bg, border, false);
+
+        const onClick = (ev: Event) => {
+          ev.stopPropagation();
+          callbacksRef.current.onOpenInfo(stop.id);
+          callbacksRef.current.onSelectStop(stop.id);
+        };
+        pinEl.addEventListener('click', onClick);
+
+        try {
+          const marker = new markerLibrary.AdvancedMarkerElement({
+            position: { lat: stop.lat, lng: stop.lng },
+            title: `${orderIndex}. ${stop.placeName}`,
+            zIndex: orderIndex,
+          });
+          marker.append(pinEl);
+          marker.map = map;
+
+          createdEntries.push({
+            id: stop.id,
+            marker,
+            pinEl,
+            orderIndex,
+            onClick,
+          });
+          nextRecord[stop.id] = { marker, pinEl, orderIndex };
+        } catch (err) {
+          pinEl.removeEventListener('click', onClick);
+          console.warn('[DayMapView] Failed to attach AdvancedMarkerElement:', err);
+        }
+      });
+
+      markersByIdRef.current = nextRecord;
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+
+      const connected = isMapDomConnected(map);
+      for (const entry of createdEntries) {
+        entry.pinEl.removeEventListener('click', entry.onClick);
+        try {
+          if (connected) {
+            entry.marker.map = null;
+          }
+        } catch {
+          // Ignore teardown errors when map DOM was already detached
+        }
+        try {
+          entry.marker.remove();
+        } catch {
+          // Ignore DOM removal errors
+        }
+      }
+      markersByIdRef.current = {};
+    };
+  }, [map, markerLibrary, boundsSignature, selectedDay]);
+
+  // Update active marker visual highlight & zIndex without recreating markers
+  useLayoutEffect(() => {
+    const entries = markersByIdRef.current;
+    for (const [id, entry] of Object.entries(entries)) {
+      const isOpen = focusedStop?.id === id;
+      entry.pinEl.style.transform = isOpen ? 'scale(1.15)' : 'scale(1)';
+      try {
+        entry.marker.zIndex = isOpen ? 100 : entry.orderIndex;
+      } catch {
+        // Ignore if marker is detaching
+      }
+    }
+  }, [focusedStop]);
+
+  // Manage InfoWindow imperatively in useLayoutEffect for deterministic cleanup order
+  useLayoutEffect(() => {
+    if (!map || !mapsLibrary) return;
+
+    const infoWindow = new mapsLibrary.InfoWindow({
+      maxWidth: 270,
+    });
+    infoWindowRef.current = infoWindow;
+
+    const closeListener =
+      typeof google !== 'undefined' && google.maps?.event
+        ? google.maps.event.addListener(infoWindow, 'closeclick', () => {
+            callbacksRef.current.onCloseInfo();
+          })
+        : null;
+
+    return () => {
+      if (closeListener) {
+        try {
+          closeListener.remove();
+        } catch {
+          // Ignore listener cleanup errors
+        }
+      }
+      try {
+        infoWindow.close();
+      } catch {
+        // Ignore InfoWindow teardown errors
+      }
+      infoWindowRef.current = null;
+    };
+  }, [map, mapsLibrary]);
+
+  // Open/update or close InfoWindow when focusedStop changes
   useEffect(() => {
-    if (!map || !focusedStop) return;
+    const infoWindow = infoWindowRef.current;
+    if (!map || !infoWindow) return;
+
+    if (!focusedStop || !isMapDomConnected(map)) {
+      try {
+        infoWindow.close();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    const orderIndex =
+      stopsRef.current.findIndex((s) => s.id === focusedStop.id) + 1;
+    const node = createInfoWindowNode(
+      focusedStop,
+      orderIndex > 0 ? orderIndex : 1,
+      canEdit,
+      callbacksRef.current.onEditStop
+        ? () => callbacksRef.current.onEditStop?.(focusedStop)
+        : undefined
+    );
+
+    infoWindow.setContent(node);
+
+    const anchorEntry = markersByIdRef.current[focusedStop.id];
+    try {
+      if (anchorEntry?.marker && anchorEntry.marker.map) {
+        infoWindow.open({ map, anchor: anchorEntry.marker });
+      } else {
+        infoWindow.setPosition({ lat: focusedStop.lat, lng: focusedStop.lng });
+        infoWindow.open({ map });
+      }
+    } catch {
+      // Ignore if map was detached mid-frame
+    }
+
     map.panTo({ lat: focusedStop.lat, lng: focusedStop.lng });
     const currentZoom = map.getZoom();
     if (typeof currentZoom === 'number' && currentZoom < 14) {
       map.setZoom(14);
     }
-  }, [map, focusedStop]);
+  }, [map, focusedStop, canEdit, boundsSignature]);
 
-  if (!map || !markerLibrary) {
-    return null;
-  }
-
-  const focusedCatMeta = focusedStop
-    ? CATEGORY_META[focusedStop.category] ?? CATEGORY_META.sightseeing
-    : null;
-  const focusedOrderIndex = focusedStop
-    ? plottedStops.findIndex((s) => s.id === focusedStop.id) + 1
-    : 0;
-  const focusedMapsHref = focusedStop ? buildGoogleMapsUrl(focusedStop) : null;
-
-  return (
-    <>
-      {plottedStops.map((stop, idx) => {
-        const orderIndex = idx + 1;
-        const isOpen = focusedStop?.id === stop.id;
-        const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
-        const dayColor = DAY_COLORS[(stop.dayNumber - 1) % DAY_COLORS.length];
-        const pinBg = selectedDay === 'all' ? dayColor.bg : catMeta.pinBg;
-        const pinBorder = selectedDay === 'all' ? dayColor.border : catMeta.pinBorder;
-
-        return (
-          <AdvancedMarker
-            key={stop.id}
-            position={{ lat: stop.lat, lng: stop.lng }}
-            title={`${orderIndex}. ${stop.placeName}`}
-            zIndex={isOpen ? 100 : orderIndex}
-            onClick={() => {
-              onOpenInfo(stop.id);
-              onSelectStop(stop.id);
-            }}
-          >
-            <div
-              className="flex flex-col items-center cursor-pointer select-none transition-transform duration-150"
-              style={{
-                transform: isOpen ? 'scale(1.15)' : 'scale(1)',
-                transformOrigin: 'bottom center',
-              }}
-            >
-              <div
-                style={{
-                  backgroundColor: pinBg,
-                  borderColor: pinBorder,
-                }}
-                className="min-w-[28px] h-7 px-1.5 rounded-lg border-2 text-white font-bold text-xs flex items-center justify-center shadow-md ring-2 ring-white"
-              >
-                {orderIndex}
-              </div>
-              <div
-                style={{ borderTopColor: pinBorder }}
-                className="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[7px] -mt-[1px]"
-              />
-            </div>
-          </AdvancedMarker>
-        );
-      })}
-
-      {focusedStop && focusedCatMeta && (
-        <InfoWindow
-          position={{ lat: focusedStop.lat, lng: focusedStop.lng }}
-          pixelOffset={[0, -40]}
-          maxWidth={270}
-          onCloseClick={onCloseInfo}
-        >
-          <div className="p-0.5 text-slate-900 min-w-[200px]">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 font-mono">
-              <span>
-                Day {focusedStop.dayNumber} · {focusedStop.startTime}–{focusedStop.endTime}
-              </span>
-              <span className="font-sans font-semibold text-slate-600">
-                #{focusedOrderIndex}
-              </span>
-            </div>
-            <div className="mt-1 text-sm font-bold text-slate-900 leading-snug">
-              {focusedStop.placeName}
-            </div>
-            <div className="mt-0.5 text-[11px] font-medium text-blue-700">
-              {focusedCatMeta.label}
-            </div>
-            {focusedStop.formattedAddress && (
-              <p className="mt-1 text-[11px] text-slate-600 leading-relaxed line-clamp-2">
-                {focusedStop.formattedAddress}
-              </p>
-            )}
-            {focusedStop.notes && (
-              <p className="mt-1 text-[11px] text-slate-500 italic line-clamp-2">
-                {focusedStop.notes}
-              </p>
-            )}
-            <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-              {focusedMapsHref ? (
-                <a
-                  href={focusedMapsHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800"
-                >
-                  <span>Open in Maps</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              ) : (
-                <span />
-              )}
-              {canEdit && onEditStop && (
-                <button
-                  type="button"
-                  onClick={() => onEditStop(focusedStop)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 hover:text-slate-900"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  <span>Edit</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </InfoWindow>
-      )}
-    </>
-  );
+  return null;
 };
 
 export const DayMapView: React.FC<DayMapViewProps> = ({
