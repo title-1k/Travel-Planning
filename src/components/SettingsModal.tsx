@@ -52,11 +52,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900">
-                    Auto travel time adjustment
+                    Auto travel time adjustment (Google Maps)
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
-                    Automatically calculate travel durations and transit details via Google Maps when adding, editing, or reordering stops.
-                  </p>
                 </div>
               </div>
 
@@ -87,18 +84,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   autoMapsTravel ? 'text-cyan-800' : 'text-slate-700'
                 }`}
               >
-                {autoMapsTravel
-                  ? 'On — Automatic Google Maps calculation'
-                  : 'Off — Manual travel times only'}
+                {autoMapsTravel ? 'On' : 'Off'}
               </span>
             </div>
           </div>
-
-          {!autoMapsTravel && (
-            <p className="text-[11px] text-slate-500 leading-relaxed px-0.5">
-              Existing saved travel stops are kept as-is. You can still adjust durations manually or click Calculate once inside the travel editor.
-            </p>
-          )}
         </div>
 
         <div className="px-4 py-3 sm:px-5 border-t border-slate-200 bg-white flex justify-end">

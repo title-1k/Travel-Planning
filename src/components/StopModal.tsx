@@ -661,9 +661,6 @@ export const StopModal: React.FC<StopModalProps> = ({
             <h2 id="stop-modal-title" className="text-base font-semibold text-slate-900">
               {initialStop ? 'Edit Stop' : 'Add a Place'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5 hidden sm:block">
-              Add a spot to your timetable with a 24-hour time slot and notes.
-            </p>
           </div>
           <button
             type="button"

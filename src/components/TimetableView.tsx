@@ -554,11 +554,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {viewMode === 'list' && showDragColumn && (
-            <span className="text-[11px] text-slate-400 hidden lg:inline mr-1">
-              {travelMode ? 'Tap a travel leg to adjust' : 'Hold & drag to swap times'}
-            </span>
-          )}
           <div
             role="group"
             aria-label="Timetable view mode"
@@ -633,21 +628,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       </div>
 
-      {/* Mobile Hint Strip (keeps identical height across normal & Travel mode) */}
-      {viewMode === 'list' && showDragColumn && (
-        <div
-          className={`sm:hidden px-2.5 py-1 border-b text-[10px] flex items-center justify-between ${
-            travelMode
-              ? 'bg-cyan-50 border-cyan-200 text-cyan-900'
-              : 'bg-slate-50 border-slate-100 text-slate-500'
-          }`}
-        >
-          <span>
-            {travelMode
-              ? 'Tap any travel leg to adjust duration & mode'
-              : 'Hold & drag a place onto another to swap times'}
-          </span>
-          {isSwapping && <span className="text-blue-700 font-medium">Swapping…</span>}
+      {/* Swapping Status Strip */}
+      {viewMode === 'list' && isSwapping && (
+        <div className="px-2.5 py-1 border-b bg-blue-50 border-blue-100 text-[10px] text-blue-700 font-medium">
+          Swapping…
         </div>
       )}
 
@@ -1299,9 +1283,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 <h3 className="text-sm font-semibold text-slate-900">
                   Nothing in your timetable yet
                 </h3>
-                <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-                  Drop in a place name, set a 24-hour time slot, and add notes or a photo.
-                </p>
                 {canEdit && (
                   <button
                     type="button"
@@ -1364,9 +1345,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 <h3 className="text-sm font-semibold text-slate-900">
                   Nothing planned for Day {selectedDay}
                 </h3>
-                <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-                  Drop in a place name, set a 24-hour time slot, and add notes or a photo.
-                </p>
                 {canEdit && (
                   <button
                     type="button"

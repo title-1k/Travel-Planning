@@ -208,9 +208,6 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
             <h2 className="text-sm sm:text-base font-bold text-slate-900">
               Trip Album
             </h2>
-            <p className="text-[11px] sm:text-xs text-slate-500">
-              Save train timetables, town maps, station signs, or passes to zoom and read anytime.
-            </p>
           </div>
           {canEdit && (
             <div className="shrink-0">
@@ -356,9 +353,6 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
           <h3 className="text-sm font-semibold text-slate-900">
             No pictures in this trip album yet
           </h3>
-          <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-            Upload photos or screenshots of local bus/train timetables, walking maps, or ticket confirmations so both of you can zoom in and check them anytime.
-          </p>
           {canEdit && (
             <button
               type="button"
@@ -684,9 +678,6 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                 <ChevronLeft className="w-4 h-4" />
                 <span>Previous</span>
               </button>
-              <span className="text-[11px] text-slate-400 hidden sm:inline">
-                Double-tap or use + / - to zoom in on timetable text
-              </span>
               <button
                 type="button"
                 disabled={viewingIndex >= filteredPhotos.length - 1}

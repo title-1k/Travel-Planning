@@ -268,9 +268,6 @@ class MapCanvasBoundary extends React.Component<
           <p className="text-xs font-semibold text-amber-900">
             Interactive map could not be displayed right now.
           </p>
-          <p className="mt-1 text-[11px] text-amber-800 max-w-md">
-            You can still tap any stop below to open it directly in Google Maps.
-          </p>
           {this.state.message && (
             <p className="mt-1.5 text-[10px] font-mono text-amber-700/80 max-w-md break-words">
               {this.state.message}
@@ -325,6 +322,7 @@ const MapContentLayer: React.FC<{
 
   const stopsRef = useRef<MapStopItem[]>(plottedStops);
   stopsRef.current = plottedStops;
+  const lastPinClickAtRef = useRef(0);
 
   const boundsSignature = useMemo(
     () =>
@@ -387,6 +385,7 @@ const MapContentLayer: React.FC<{
 
         const onClick = (ev: Event) => {
           ev.stopPropagation();
+          lastPinClickAtRef.current = Date.now();
           callbacksRef.current.onOpenInfo(stop.id);
           callbacksRef.current.onSelectStop(stop.id);
         };
@@ -472,10 +471,25 @@ const MapContentLayer: React.FC<{
           })
         : null;
 
+    const mapClickListener =
+      typeof google !== 'undefined' && google.maps?.event
+        ? google.maps.event.addListener(map, 'click', () => {
+            if (Date.now() - lastPinClickAtRef.current < 250) return;
+            callbacksRef.current.onCloseInfo();
+          })
+        : null;
+
     return () => {
       if (closeListener) {
         try {
           closeListener.remove();
+        } catch {
+          // Ignore listener cleanup errors
+        }
+      }
+      if (mapClickListener) {
+        try {
+          mapClickListener.remove();
         } catch {
           // Ignore listener cleanup errors
         }
@@ -565,14 +579,21 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
   );
 
   const [openInfoId, setOpenInfoId] = useState<string | null>(selectedStopId);
+  const prevSelectedStopIdRef = useRef<string | null>(selectedStopId);
 
   useEffect(() => {
-    if (selectedStopId && plottedStops.some((s) => s.id === selectedStopId)) {
-      setOpenInfoId(selectedStopId);
-    } else if (plottedStops.length > 0 && !plottedStops.some((s) => s.id === openInfoId)) {
-      setOpenInfoId(null);
+    if (selectedStopId !== prevSelectedStopIdRef.current) {
+      prevSelectedStopIdRef.current = selectedStopId;
+      if (selectedStopId && plottedStops.some((s) => s.id === selectedStopId)) {
+        setOpenInfoId(selectedStopId);
+      } else if (!selectedStopId) {
+        setOpenInfoId(null);
+      }
     }
-  }, [selectedStopId, plottedStops, openInfoId]);
+    setOpenInfoId((curr) =>
+      curr && !plottedStops.some((s) => s.id === curr) ? null : curr
+    );
+  }, [selectedStopId, plottedStops]);
 
   const focusedStop = useMemo(
     () => plottedStops.find((s) => s.id === openInfoId) ?? null,
@@ -597,9 +618,6 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
             ? 'No places on the map yet'
             : `No places planned for Day ${selectedDay}`}
         </h3>
-        <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-          Add a place with a location or Google Maps link to see your day pinned on the map.
-        </p>
         {canEdit && (
           <button
             type="button"
@@ -634,11 +652,6 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
             {unmappedStops.length > 0 ? ` (${unmappedStops.length} without coordinates)` : ''}
           </span>
         </div>
-        {selectedDay === 'all' && plottedStops.length > 0 && (
-          <span className="text-[11px] text-slate-500">
-            Colors group stops by day
-          </span>
-        )}
       </div>
 
       {/* Interactive Map Canvas */}
@@ -655,18 +668,12 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
           <p className="text-xs font-semibold text-slate-800">
             None of the places in {selectedDay === 'all' ? 'this trip' : `Day ${selectedDay}`} have map coordinates yet.
           </p>
-          <p className="mt-1 text-[11px] text-slate-500 max-w-md">
-            Edit a place below and search with Google Maps or paste a Google Maps link with coordinates to pin it here.
-          </p>
         </div>
       ) : mapFailed ? (
         <div className="h-[240px] rounded-xl border border-amber-200 bg-amber-50 flex flex-col items-center justify-center p-6 text-center">
           <AlertCircle className="w-6 h-6 text-amber-700 mb-2" />
           <p className="text-xs font-semibold text-amber-900">
             Google Maps could not load with the current API key or network.
-          </p>
-          <p className="mt-1 text-[11px] text-amber-800 max-w-md">
-            You can still use the stop list below and open each place directly in Google Maps.
           </p>
         </div>
       ) : !mapReady ? (
@@ -704,7 +711,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
       {/* Chronological Stop Strip for Quick Pin Selection & Missing Coords */}
       <div className="space-y-1.5">
         <div className="text-[11px] font-medium text-slate-500">
-          Stops in order (tap a stop to focus on map)
+          Stops
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {placeStops.map((stop) => {

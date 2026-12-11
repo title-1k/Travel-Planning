@@ -644,9 +644,6 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               <h2 id="travel-modal-title" className="text-base font-semibold text-slate-900">
                 {resolvedExistingTravelId ? 'Adjust Travel Time' : 'Add Travel Time'}
               </h2>
-              <p className="text-[11px] text-slate-500 hidden sm:block">
-                Next place and following schedule adjust automatically.
-              </p>
             </div>
           </div>
           <button
