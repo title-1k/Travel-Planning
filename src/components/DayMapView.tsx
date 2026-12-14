@@ -21,6 +21,7 @@ import {
   buildGoogleMapsUrl,
   GMP_ATTRIBUTION_ID,
 } from '../lib/googleMaps';
+import { detectStopHighlight } from '../lib/stopHighlight';
 
 interface DayMapViewProps {
   stops: MapStopItem[];
@@ -621,8 +622,18 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
   const [switchingBackupId, setSwitchingBackupId] = useState<string | null>(null);
 
   const placeStops = useMemo(
-    () => stops.filter((s) => s.category !== 'transit'),
-    [stops]
+    () =>
+      stops.filter((s) => {
+        if (s.category === 'transit') return false;
+        if (selectedDay === 'all') {
+          const hl = detectStopHighlight(s.placeName, s.notes);
+          if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') {
+            return false;
+          }
+        }
+        return true;
+      }),
+    [stops, selectedDay]
   );
 
   const plottedStops = useMemo(

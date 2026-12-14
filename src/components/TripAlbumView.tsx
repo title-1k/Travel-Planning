@@ -11,11 +11,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import {
-  ALBUM_TAG_META,
-  type AlbumTag,
-  type TripAlbumPhoto,
-} from '../types/trip';
+import { type TripAlbumPhoto } from '../types/trip';
 import { compressAlbumImageFile } from '../lib/imageUtils';
 import type { CreateAlbumPhotoInput } from '../services/tripService';
 
@@ -26,12 +22,10 @@ interface TripAlbumViewProps {
   onUploadPhoto: (input: CreateAlbumPhotoInput) => Promise<string>;
   onUpdatePhotoMeta: (
     photoId: string,
-    input: { title: string; tag: AlbumTag; dayNumber: number }
+    input: { title: string; tag: TripAlbumPhoto['tag']; dayNumber: number }
   ) => Promise<void>;
   onDeletePhoto: (photoId: string) => Promise<void>;
 }
-
-const ALL_TAGS: AlbumTag[] = ['timetable', 'map', 'ticket', 'other'];
 
 function cleanDefaultTitle(filename: string): string {
   const withoutExt = filename.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
@@ -49,21 +43,16 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
   const days = Array.from({ length: dayCount }, (_, i) => i + 1);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [filterTag, setFilterTag] = useState<AlbumTag | 'all'>('all');
   const [filterDay, setFilterDay] = useState<number | 'all'>('all');
 
   // Upload composer state
-  const [uploadTag, setUploadTag] = useState<AlbumTag>('timetable');
   const [uploadDay, setUploadDay] = useState<number>(0);
-  const [uploadTitle, setUploadTitle] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // Inline edit state
+  // Inline day edit state
   const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editTag, setEditTag] = useState<AlbumTag>('other');
   const [editDay, setEditDay] = useState<number>(0);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -86,11 +75,10 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
 
   const filteredPhotos = useMemo(() => {
     return photos.filter((p) => {
-      if (filterTag !== 'all' && p.tag !== filterTag) return false;
       if (filterDay !== 'all' && p.dayNumber !== filterDay) return false;
       return true;
     });
-  }, [photos, filterTag, filterDay]);
+  }, [photos, filterDay]);
 
   const viewingIndex = useMemo(
     () => (viewingPhotoId ? filteredPhotos.findIndex((p) => p.id === viewingPhotoId) : -1),
@@ -136,19 +124,14 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
             : 'Compressing & saving picture…'
         );
         const dataUrl = await compressAlbumImageFile(file);
-        const derivedTitle =
-          files.length === 1 && uploadTitle.trim()
-            ? uploadTitle.trim()
-            : cleanDefaultTitle(file.name);
 
         await onUploadPhoto({
-          title: derivedTitle,
-          tag: uploadTag,
+          title: cleanDefaultTitle(file.name),
+          tag: 'other',
           dayNumber: uploadDay,
           dataUrl,
         });
       }
-      setUploadTitle('');
     } catch (err: unknown) {
       setUploadError(
         err instanceof Error ? err.message : 'Unable to upload picture.'
@@ -161,8 +144,6 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
 
   const openEditor = (photo: TripAlbumPhoto) => {
     setEditingPhotoId(photo.id);
-    setEditTitle(photo.title);
-    setEditTag(photo.tag);
     setEditDay(photo.dayNumber);
     setConfirmDeleteId(null);
   };
@@ -171,8 +152,8 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
     setSavingEdit(true);
     try {
       await onUpdatePhotoMeta(photo.id, {
-        title: editTitle.trim() || photo.title,
-        tag: editTag,
+        title: photo.title || 'Trip Photo',
+        tag: photo.tag || 'other',
         dayNumber: editDay,
       });
       setEditingPhotoId(null);
@@ -210,7 +191,20 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
             </h2>
           </div>
           {canEdit && (
-            <div className="shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={uploadDay}
+                onChange={(e) => setUploadDay(Number(e.target.value))}
+                aria-label="Day for new upload"
+                className="px-2.5 py-1.5 sm:py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                <option value={0}>Whole Trip</option>
+                {days.map((d) => (
+                  <option key={d} value={d}>
+                    Day {d}
+                  </option>
+                ))}
+              </select>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -232,51 +226,6 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
           )}
         </div>
 
-        {/* Optional Quick Label Settings Before Upload */}
-        {canEdit && (
-          <div className="p-2.5 sm:p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <div className="sm:col-span-5">
-              <input
-                type="text"
-                value={uploadTitle}
-                onChange={(e) => setUploadTitle(e.target.value)}
-                maxLength={120}
-                placeholder="Optional label (e.g. Kawaguchiko Bus Timetable)"
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <select
-                value={uploadTag}
-                onChange={(e) => setUploadTag(e.target.value as AlbumTag)}
-                aria-label="Category for new upload"
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
-              >
-                {ALL_TAGS.map((tag) => (
-                  <option key={tag} value={tag}>
-                    {ALBUM_TAG_META[tag].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-3">
-              <select
-                value={uploadDay}
-                onChange={(e) => setUploadDay(Number(e.target.value))}
-                aria-label="Day for new upload"
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
-              >
-                <option value={0}>Whole Trip</option>
-                {days.map((d) => (
-                  <option key={d} value={d}>
-                    Day {d}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
-
         {uploadProgressText && (
           <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800 font-medium">
             {uploadProgressText}
@@ -289,41 +238,12 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
           </div>
         )}
 
-        {/* Filter Controls */}
+        {/* Day Filter */}
         {photos.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex items-center gap-1 overflow-x-auto max-w-full">
-              <button
-                type="button"
-                onClick={() => setFilterTag('all')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  filterTag === 'all'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                All ({photos.length})
-              </button>
-              {ALL_TAGS.map((tag) => {
-                const count = photos.filter((p) => p.tag === tag).length;
-                if (count === 0) return null;
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setFilterTag(tag)}
-                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                      filterTag === tag
-                        ? 'bg-blue-700 text-white'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {ALBUM_TAG_META[tag].label} ({count})
-                  </button>
-                );
-              })}
-            </div>
-
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-xs text-slate-500 font-medium">
+              {filteredPhotos.length} {filteredPhotos.length === 1 ? 'picture' : 'pictures'}
+            </span>
             <select
               value={filterDay === 'all' ? 'all' : String(filterDay)}
               onChange={(e) =>
@@ -332,7 +252,7 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
               aria-label="Filter album by day"
               className="px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              <option value="all">All Days</option>
+              <option value="all">All Days ({photos.length})</option>
               <option value="0">Whole Trip</option>
               {days.map((d) => (
                 <option key={d} value={String(d)}>
@@ -372,9 +292,9 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
       ) : (
         <div className="p-3 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filteredPhotos.map((photo) => {
-            const tagMeta = ALBUM_TAG_META[photo.tag] ?? ALBUM_TAG_META.other;
             const isEditing = editingPhotoId === photo.id;
             const isConfirmingDelete = confirmDeleteId === photo.id;
+            const dayText = photo.dayNumber === 0 ? 'Whole Trip' : `Day ${photo.dayNumber}`;
 
             return (
               <div
@@ -388,7 +308,7 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                 >
                   <img
                     src={photo.dataUrl}
-                    alt={photo.title}
+                    alt={`${dayText} album picture`}
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-end p-2.5">
@@ -399,93 +319,56 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                   </div>
                 </button>
 
-                <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                <div className="px-3 py-2 flex items-center justify-between gap-2">
                   {isEditing ? (
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        maxLength={120}
-                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
-                      />
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <select
-                          value={editTag}
-                          onChange={(e) => setEditTag(e.target.value as AlbumTag)}
-                          className="px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-white"
-                        >
-                          {ALL_TAGS.map((t) => (
-                            <option key={t} value={t}>
-                              {ALBUM_TAG_META[t].label}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={editDay}
-                          onChange={(e) => setEditDay(Number(e.target.value))}
-                          className="px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-white"
-                        >
-                          <option value={0}>Whole Trip</option>
-                          {days.map((d) => (
-                            <option key={d} value={d}>
-                              Day {d}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingPhotoId(null)}
-                          className="px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingEdit}
-                          onClick={() => void handleSaveMeta(photo)}
-                          className="px-2.5 py-1 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md disabled:opacity-60"
-                        >
-                          {savingEdit ? 'Saving…' : 'Save'}
-                        </button>
-                      </div>
+                    <div className="flex items-center gap-1.5 w-full">
+                      <select
+                        value={editDay}
+                        onChange={(e) => setEditDay(Number(e.target.value))}
+                        aria-label="Edit photo day"
+                        className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-white"
+                      >
+                        <option value={0}>Whole Trip</option>
+                        {days.map((d) => (
+                          <option key={d} value={d}>
+                            Day {d}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setEditingPhotoId(null)}
+                        className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingEdit}
+                        onClick={() => void handleSaveMeta(photo)}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md disabled:opacity-60"
+                      >
+                        {savingEdit ? 'Saving…' : 'Save'}
+                      </button>
                     </div>
                   ) : (
                     <>
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 text-[10px] font-semibold border rounded-md ${tagMeta.badgeClass}`}
-                          >
-                            {tagMeta.label}
-                          </span>
-                          <span className="font-mono text-[11px] text-slate-500">
-                            {photo.dayNumber === 0 ? 'Whole Trip' : `Day ${photo.dayNumber}`}
-                          </span>
-                        </div>
+                      <span className="font-mono text-[11px] font-medium text-slate-600">
+                        {dayText}
+                      </span>
+
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => openViewer(photo.id)}
-                          className="text-left text-xs sm:text-sm font-semibold text-slate-900 hover:text-blue-700 line-clamp-2 transition-colors"
+                          className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-blue-700 hover:text-blue-800 rounded-md hover:bg-blue-50 transition-colors"
                         >
-                          {photo.title}
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          <span>View</span>
                         </button>
-                      </div>
 
-                      {canEdit && (
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openViewer(photo.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:text-blue-800"
-                          >
-                            <ZoomIn className="w-3.5 h-3.5" />
-                            <span>View</span>
-                          </button>
-
-                          {isConfirmingDelete ? (
+                        {canEdit && (
+                          isConfirmingDelete ? (
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -504,11 +387,11 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                               </button>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1">
+                            <>
                               <button
                                 type="button"
                                 onClick={() => openEditor(photo)}
-                                aria-label={`Edit ${photo.title}`}
+                                aria-label={`Edit day for ${dayText} photo`}
                                 className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
@@ -516,15 +399,15 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(photo.id)}
-                                aria-label={`Delete ${photo.title}`}
+                                aria-label={`Delete ${dayText} photo`}
                                 className="p-1.5 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                            </>
+                          )
+                        )}
+                      </div>
                     </>
                   )}
                 </div>
@@ -540,19 +423,12 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
           className="fixed inset-0 z-50 bg-slate-950/95 text-white flex flex-col"
           role="dialog"
           aria-modal="true"
-          aria-label={viewingPhoto.title}
+          aria-label="Trip album picture"
         >
           {/* Top Bar */}
           <div className="px-3 sm:px-5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-950">
             <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-semibold text-white truncate">
-                {viewingPhoto.title}
-              </div>
-              <div className="text-[11px] text-slate-300 flex items-center gap-1.5">
-                <span>
-                  {(ALBUM_TAG_META[viewingPhoto.tag] ?? ALBUM_TAG_META.other).label}
-                </span>
-                <span aria-hidden="true">·</span>
+              <div className="text-xs sm:text-sm font-medium text-slate-200 flex items-center gap-1.5">
                 <span>
                   {viewingPhoto.dayNumber === 0
                     ? 'Whole Trip'
@@ -652,7 +528,11 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
           >
             <img
               src={viewingPhoto.dataUrl}
-              alt={viewingPhoto.title}
+              alt={
+                viewingPhoto.dayNumber === 0
+                  ? 'Whole Trip album picture'
+                  : `Day ${viewingPhoto.dayNumber} album picture`
+              }
               draggable={false}
               style={{
                 width: zoomLevel === 1 ? 'auto' : `${Math.round(zoomLevel * 100)}%`,
