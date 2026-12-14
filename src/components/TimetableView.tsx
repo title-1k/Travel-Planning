@@ -779,6 +779,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                       travelMode && canEdit && isTransit && transitPrevPlace && transitNextPlace
                     );
                     const isCompactTransit = isTransit && !travelMode;
+                    const isCompactRow = isCompactTransit || isBackup;
 
                     const rowCanDrag = canDrag && !isPinnedMilestone && !isBackup;
 
@@ -861,7 +862,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         >
                           <td
                             className={`${
-                              isCompactTransit ? 'py-1 px-1.5 sm:px-3' : 'py-2 px-1.5 sm:px-3'
+                              isCompactRow ? 'py-1 px-1.5 sm:px-3' : 'py-2 px-1.5 sm:px-3'
                             } align-middle overflow-hidden ${
                               highlight ? highlight.firstCellShadow : ''
                             }`}
@@ -897,26 +898,22 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                   >
                                     {travelDuration || '—'}
                                   </div>
+                                ) : isBackup ? (
+                                  <div className="font-mono text-[10px] sm:text-[11px] font-semibold text-amber-800/90 tabular-nums leading-tight">
+                                    ↳ {stop.startTime}
+                                  </div>
                                 ) : (
                                   <>
                                     <div
                                       className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
-                                        highlight
-                                          ? 'text-white'
-                                          : isBackup
-                                            ? 'text-amber-800/85'
-                                            : 'text-slate-900'
+                                        highlight ? 'text-white' : 'text-slate-900'
                                       }`}
                                     >
-                                      {isBackup ? `↳ ${stop.startTime}` : stop.startTime}
+                                      {stop.startTime}
                                     </div>
                                     <div
                                       className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
-                                        highlight
-                                          ? highlight.subTextClass
-                                          : isBackup
-                                            ? 'text-amber-700/70 pl-3'
-                                            : 'text-slate-500'
+                                        highlight ? highlight.subTextClass : 'text-slate-500'
                                       }`}
                                     >
                                       {stop.endTime}
@@ -929,7 +926,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
                           <td
                             className={`${
-                              isCompactTransit ? 'py-1 px-2 sm:px-3' : 'py-2 px-2 sm:px-3'
+                              isCompactRow ? 'py-1 px-2 sm:px-3' : 'py-2 px-2 sm:px-3'
                             } align-middle min-w-0`}
                           >
                             <div className="min-w-0">
@@ -1122,6 +1119,37 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                   );
                                 }
 
+                                if (isBackup) {
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-1.5 min-w-0 py-0.5">
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100/90 border border-amber-200/90 text-[10px] font-semibold text-amber-800 leading-none shrink-0">
+                                        Backup
+                                      </span>
+                                      <span className="font-medium text-slate-800 text-[11px] sm:text-xs leading-tight break-words min-w-0">
+                                        {stop.placeName}
+                                      </span>
+                                      <span
+                                        className={`text-[10px] sm:text-[11px] font-medium leading-tight shrink-0 ${catMeta.color}`}
+                                      >
+                                        {catMeta.label}
+                                      </span>
+                                      {placeMapsHref && (
+                                        <a
+                                          href={placeMapsHref}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="inline-flex items-center justify-center p-0.5 hover:bg-amber-100/70 rounded transition-colors shrink-0"
+                                          title="Open in Google Maps"
+                                          aria-label={`Open ${stop.placeName} in Google Maps`}
+                                        >
+                                          <GoogleMapsIcon className="w-3.5 h-3.5" />
+                                        </a>
+                                      )}
+                                    </div>
+                                  );
+                                }
+
                                 return (
                                   <>
                                     <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5">
@@ -1141,14 +1169,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                       )}
                                     </div>
                                     <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                                      {isBackup && (
-                                        <>
-                                          <span className="font-semibold text-amber-700">
-                                            Backup
-                                          </span>
-                                          <span aria-hidden="true">·</span>
-                                        </>
-                                      )}
                                       <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
                                       {(stop.formattedAddress || stop.notes) && (
                                         <>
@@ -1170,16 +1190,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
                           <td
                             className={`hidden sm:table-cell ${
-                              isCompactTransit ? 'py-1 px-3' : 'py-2 px-3'
+                              isCompactRow ? 'py-1 px-3' : 'py-2 px-3'
                             } align-middle`}
                           >
                             <div
-                              className={`text-xs leading-[1.6] break-words max-w-[240px] ${
-                                highlight
-                                  ? highlight.subTextClass
-                                  : isTransit
-                                    ? 'text-cyan-800'
-                                    : 'text-slate-700'
+                              className={`max-w-[240px] ${
+                                isBackup
+                                  ? 'text-[11px] leading-tight truncate text-amber-900/70'
+                                  : `text-xs leading-[1.6] break-words ${
+                                      highlight
+                                        ? highlight.subTextClass
+                                        : isTransit
+                                          ? 'text-cyan-800'
+                                          : 'text-slate-700'
+                                    }`
                               }`}
                             >
                               {isTransit
@@ -1202,7 +1226,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
                           <td
                             className={`${
-                              isCompactTransit ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
+                              isCompactRow ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
                             } align-middle text-right whitespace-nowrap`}
                             onClick={(e) => e.stopPropagation()}
                           >
@@ -1238,7 +1262,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                         );
                                       });
                                     }}
-                                    className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
                                     title="Use this place as main plan"
                                     aria-label={`Use ${stop.placeName} as main plan`}
                                   >
@@ -1272,7 +1296,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                     type="button"
                                     onClick={() => onEditStop(stop)}
                                     className={`${
-                                      isCompactTransit ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
+                                      isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
                                     } rounded-md transition-colors ${
                                       highlight
                                         ? 'text-white/80 hover:text-white hover:bg-white/15'
@@ -1287,7 +1311,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onDeleteStop(stop)}
-                                    className={`p-1 sm:p-1.5 rounded-md transition-colors ${
+                                    className={`${
+                                      isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
+                                    } rounded-md transition-colors ${
                                       highlight
                                         ? 'text-white/80 hover:text-white hover:bg-white/15'
                                         : 'text-slate-500 hover:text-red-700 hover:bg-red-50'
