@@ -130,4 +130,22 @@ export const DIRTY_DOZEN_PAYLOADS: DirtyPayloadCase[] = [
     path: 'trips/missing_trip/stops/stop_01',
     payload: { tripId: 'other_trip', placeName: 'Orphan Stop' },
   },
+  {
+    id: 'DD-13',
+    name: 'Cross-User Saved Location Read/Write',
+    expected: 'PERMISSION_DENIED',
+    auth: { uid: 'user_b', email: 'b@gmail.com', emailVerified: true },
+    operation: 'list',
+    path: 'users/user_a/savedLocations',
+    payload: {},
+  },
+  {
+    id: 'DD-14',
+    name: 'Saved Location User Spoofing',
+    expected: 'PERMISSION_DENIED',
+    auth: { uid: 'user_b', email: 'b@gmail.com', emailVerified: true },
+    operation: 'create',
+    path: 'users/user_b/savedLocations/loc_01',
+    payload: { userId: 'user_a', label: 'My Home' },
+  },
 ];

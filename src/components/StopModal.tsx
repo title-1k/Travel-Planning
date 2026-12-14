@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import {
+  Bookmark,
   Camera,
   ExternalLink,
   Link2,
@@ -31,6 +32,8 @@ import {
   CATEGORY_META,
   type MapStopItem,
   type PlaceCategory,
+  type SavedLocation,
+  type SaveLocationInput,
   type TripStop,
 } from '../types/trip';
 
@@ -49,6 +52,9 @@ interface StopModalProps {
   initialStop: TripStop | null;
   initialSlotPreset?: StopSlotPreset | null;
   initialUploadedPhoto?: string;
+  savedLocations?: SavedLocation[];
+  onSaveLocation?: (input: SaveLocationInput, existingId?: string) => Promise<void>;
+  onDeleteSavedLocation?: (locationId: string) => Promise<void>;
   onClose: () => void;
   onSave: (input: UpsertStopInput, shifts?: TravelStopShiftUpdate[]) => Promise<void>;
 }
@@ -83,10 +89,11 @@ function resolveNextAvailableSlot(
   dayStops: MapStopItem[],
   requestedStart: string,
   requestedEnd: string,
-  isArriveHome = false
+  isArriveHome = false,
+  isSpotTime = false
 ): { startTime: string; endTime: string } {
   const rawDuration = toMinutes(requestedEnd) - toMinutes(requestedStart);
-  const duration = rawDuration > 0 ? rawDuration : 60;
+  const duration = isSpotTime ? 0 : rawDuration > 0 ? rawDuration : 60;
 
   const activeDayStops = !isArriveHome
     ? dayStops.filter(
@@ -107,12 +114,11 @@ function resolveNextAvailableSlot(
     const endMins = toMinutes(sameTimeStop.endTime);
     let bumped = endMins > candidateMins ? endMins : candidateMins + 60;
     if (!isArriveHome && sameTimeStop.category !== 'transit') {
-      const hl = detectStopHighlight(sameTimeStop.placeName, sameTimeStop.notes);
       const bumpedStr = fromMinutes(bumped);
       const hasFollowingTransit = activeDayStops.some(
         (s) => s.category === 'transit' && s.startTime === bumpedStr
       );
-      if (hl?.type !== 'start_trip' && !hasFollowingTransit) {
+      if (!hasFollowingTransit) {
         bumped += 30;
       }
     }
@@ -125,15 +131,35 @@ function resolveNextAvailableSlot(
   }
 
   const finalStart = fromMinutes(Math.min(23 * 60 + 45, candidateMins));
-  const finalEnd = fromMinutes(Math.min(23 * 60 + 59, candidateMins + duration));
+  const finalEnd = isSpotTime
+    ? finalStart
+    : fromMinutes(Math.min(23 * 60 + 59, candidateMins + duration));
   return { startTime: finalStart, endTime: finalEnd };
 }
 
 function getSuggestedSlotForDay(
   allStops: MapStopItem[],
   day: number,
-  isArriveHome = false
+  highlightType: StopHighlightType | null = null
 ): { startTime: string; endTime: string } {
+  const isStartTrip = highlightType === 'start_trip';
+  const isArriveHome = highlightType === 'arrive_home';
+
+  if (isStartTrip) {
+    const firstPlace = allStops.find(
+      (s) =>
+        s.dayNumber === day &&
+        !s.isBackup &&
+        s.category !== 'transit' &&
+        detectStopHighlight(s.placeName, s.notes)?.type !== 'arrive_home'
+    );
+    const startMins = firstPlace
+      ? Math.max(0, toMinutes(firstPlace.startTime) - 30)
+      : 8 * 60;
+    const spot = fromMinutes(startMins);
+    return { startTime: spot, endTime: spot };
+  }
+
   const dayStops = allStops.filter((s) => {
     if (s.dayNumber !== day || s.isBackup) return false;
     if (!isArriveHome && s.category !== 'transit') {
@@ -143,6 +169,9 @@ function getSuggestedSlotForDay(
     return true;
   });
   if (dayStops.length === 0) {
+    if (isArriveHome) {
+      return { startTime: '17:00', endTime: '17:00' };
+    }
     return { startTime: '09:30', endTime: '11:00' };
   }
   const last = dayStops[dayStops.length - 1];
@@ -150,12 +179,14 @@ function getSuggestedSlotForDay(
     last.category !== 'transit'
       ? detectStopHighlight(last.placeName, last.notes)
       : null;
-  const needsAutoTravel = !isArriveHome && lastHighlight?.type !== 'start_trip';
+  const needsAutoTravel = !(isArriveHome && lastHighlight?.type === 'start_trip');
   const offsetMins = needsAutoTravel ? 30 : 0;
   const nextStartMins = Math.min(23 * 60 + 45, toMinutes(last.endTime) + offsetMins);
   const startTime = fromMinutes(nextStartMins);
-  const endTime = fromMinutes(Math.min(23 * 60 + 59, nextStartMins + 60));
-  return resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
+  const endTime = isArriveHome
+    ? startTime
+    : fromMinutes(Math.min(23 * 60 + 59, nextStartMins + 60));
+  return resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome, isArriveHome);
 }
 
 const PLACE_DURATION_PRESETS = [
@@ -175,6 +206,9 @@ export const StopModal: React.FC<StopModalProps> = ({
   initialStop,
   initialSlotPreset = null,
   initialUploadedPhoto = '',
+  savedLocations = [],
+  onSaveLocation,
+  onDeleteSavedLocation,
   onClose,
   onSave,
 }) => {
@@ -193,6 +227,12 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [isFetchingPlace, setIsFetchingPlace] = useState(false);
   const [mapsNotice, setMapsNotice] = useState<string | null>(null);
   const [mapsError, setMapsError] = useState<string | null>(null);
+
+  const [locationLabel, setLocationLabel] = useState('');
+  const [isSavingLocation, setIsSavingLocation] = useState(false);
+  const [deletingLocationId, setDeletingLocationId] = useState<string | null>(null);
+  const [savedLocationFeedback, setSavedLocationFeedback] = useState<string | null>(null);
+  const [savedLocationError, setSavedLocationError] = useState<string | null>(null);
 
   const [category, setCategory] = useState<PlaceCategory>('sightseeing');
   const [customPhotoUrl, setCustomPhotoUrl] = useState('');
@@ -227,13 +267,25 @@ export const StopModal: React.FC<StopModalProps> = ({
     setMapsError(null);
     setPlaceSearchQuery('');
     setIsFetchingPlace(false);
+    setIsSavingLocation(false);
+    setDeletingLocationId(null);
+    setSavedLocationFeedback(null);
+    setSavedLocationError(null);
     resetSession();
     setTimeMode('range');
 
     if (initialStop) {
+      const initHl = detectStopHighlight(initialStop.placeName, initialStop.notes);
+      const initIsSpot =
+        initHl?.type === 'start_trip' || initHl?.type === 'arrive_home';
+      const initialSuffix =
+        initHl && initialStop.placeName.startsWith(initHl.prefix)
+          ? initialStop.placeName.slice(initHl.prefix.length).trim()
+          : '';
+      setLocationLabel(initialSuffix);
       setDayNumber(initialStop.dayNumber);
       setStartTime(initialStop.startTime);
-      setEndTime(initialStop.endTime);
+      setEndTime(initIsSpot ? initialStop.startTime : initialStop.endTime);
       setHasCustomTime(true);
       setPlaceName(initialStop.placeName);
       setFormattedAddress(initialStop.formattedAddress);
@@ -250,6 +302,7 @@ export const StopModal: React.FC<StopModalProps> = ({
       setNotes(initialStop.notes);
       setIsBackup(Boolean(initialStop.isBackup));
     } else if (initialSlotPreset) {
+      setLocationLabel('');
       setDayNumber(initialSlotPreset.dayNumber);
       setStartTime(initialSlotPreset.startTime);
       setEndTime(initialSlotPreset.endTime);
@@ -268,6 +321,7 @@ export const StopModal: React.FC<StopModalProps> = ({
       setIsBackup(initialSlotPreset.isBackup);
     } else {
       const suggested = getSuggestedSlotForDay(existingStops, defaultDay);
+      setLocationLabel('');
       setDayNumber(defaultDay);
       setStartTime(suggested.startTime);
       setEndTime(suggested.endTime);
@@ -292,12 +346,18 @@ export const StopModal: React.FC<StopModalProps> = ({
     [placeName, notes]
   );
 
+  const isStartTrip = activeHighlight?.type === 'start_trip';
   const isArriveHome = activeHighlight?.type === 'arrive_home';
+  const isSpotTimeMilestone = isStartTrip || isArriveHome;
 
   const handleDayChange = (nextDay: number) => {
     setDayNumber(nextDay);
     if (!initialStop && !hasCustomTime) {
-      const suggested = getSuggestedSlotForDay(existingStops, nextDay, isArriveHome);
+      const suggested = getSuggestedSlotForDay(
+        existingStops,
+        nextDay,
+        activeHighlight?.type ?? null
+      );
       setStartTime(suggested.startTime);
       setEndTime(suggested.endTime);
     }
@@ -312,7 +372,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   );
 
   const collidingSlotPreview = useMemo(() => {
-    if (initialStop || isBackup) return null;
+    if (initialStop || isBackup || isStartTrip) return null;
     const checkStops = isArriveHome
       ? dayStops
       : dayStops.filter(
@@ -322,12 +382,21 @@ export const StopModal: React.FC<StopModalProps> = ({
         );
     const collides = checkStops.some((s) => s.startTime === startTime);
     if (!collides) return null;
-    return resolveNextAvailableSlot(checkStops, startTime, endTime, isArriveHome);
-  }, [initialStop, isBackup, dayStops, startTime, endTime, isArriveHome]);
+    return resolveNextAvailableSlot(
+      checkStops,
+      startTime,
+      isSpotTimeMilestone ? startTime : endTime,
+      isArriveHome,
+      isSpotTimeMilestone
+    );
+  }, [initialStop, isBackup, isStartTrip, dayStops, startTime, endTime, isArriveHome, isSpotTimeMilestone]);
 
   const autoTravelPreview = useMemo(() => {
-    if (initialStop || isArriveHome || isBackup) return null;
-    const effective = collidingSlotPreview ?? { startTime, endTime };
+    if (initialStop || isStartTrip || isBackup) return null;
+    const effective = collidingSlotPreview ?? {
+      startTime,
+      endTime: isSpotTimeMilestone ? startTime : endTime,
+    };
     const effectiveStartMins = toMinutes(effective.startTime);
     const effectiveDur = Math.max(0, toMinutes(effective.endTime) - effectiveStartMins);
 
@@ -353,7 +422,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
     if (prevPlace) {
       const prevHl = detectStopHighlight(prevPlace.placeName, prevPlace.notes);
-      if (prevHl?.type !== 'start_trip') {
+      if (!(isArriveHome && prevHl?.type === 'start_trip')) {
         const hasTransitAlready =
           nextPlace !== null &&
           dayStops.some(
@@ -386,7 +455,17 @@ export const StopModal: React.FC<StopModalProps> = ({
     }
 
     return null;
-  }, [initialStop, isArriveHome, collidingSlotPreview, startTime, endTime, dayStops]);
+  }, [
+    initialStop,
+    isStartTrip,
+    isArriveHome,
+    isSpotTimeMilestone,
+    isBackup,
+    collidingSlotPreview,
+    startTime,
+    endTime,
+    dayStops,
+  ]);
 
   const editShiftsInfo = useMemo(() => {
     if (!initialStop || dayNumber !== initialStop.dayNumber || isBackup || initialStop.isBackup) {
@@ -403,8 +482,10 @@ export const StopModal: React.FC<StopModalProps> = ({
     const newStartMins = toMinutes(startTime);
     const startDeltaMins = newStartMins - oldStartMins;
 
-    const oldEndMins = toMinutes(initialStop.endTime);
-    const newEndMins = toMinutes(endTime);
+    const oldEndMins = isSpotTimeMilestone
+      ? oldStartMins
+      : toMinutes(initialStop.endTime);
+    const newEndMins = isSpotTimeMilestone ? newStartMins : toMinutes(endTime);
     const endDeltaMins = newEndMins - oldEndMins;
 
     if (startDeltaMins === 0 && endDeltaMins === 0) {
@@ -436,41 +517,66 @@ export const StopModal: React.FC<StopModalProps> = ({
     let nextShiftsCount = 0;
 
     if (startDeltaMins !== 0) {
-      let backCursor = newStartMins;
-      const collectedPrev: TravelStopShiftUpdate[] = [];
-      for (let i = editedIdx - 1; i >= 0; i -= 1) {
-        const s = allDayStops[i];
-        const hl = detectStopHighlight(s.placeName, s.notes);
-        if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') {
-          continue;
+      if (isArriveHome) {
+        // Adjusting End Trip arrival time adjusts only the preceding travel leg (if any) without shifting earlier sightseeing places
+        const prevItem = editedIdx > 0 ? allDayStops[editedIdx - 1] : null;
+        if (prevItem && prevItem.category === 'transit') {
+          const prevTransitStartMins = toMinutes(prevItem.startTime);
+          if (newStartMins >= prevTransitStartMins + 5) {
+            const nextEndStr = fromMinutes(newStartMins);
+            if (nextEndStr !== prevItem.endTime) {
+              shifts.push({
+                id: prevItem.id,
+                startTime: prevItem.startTime,
+                endTime: nextEndStr,
+              });
+            }
+          }
         }
-        const sStart = toMinutes(s.startTime);
-        const sEnd = toMinutes(s.endTime);
-        const dur = Math.max(0, sEnd - sStart);
-        const nextEndMins = Math.max(0, Math.min(23 * 60 + 59, backCursor));
-        const nextStartMins = Math.max(0, nextEndMins - dur);
-        backCursor = nextStartMins;
-        const nextStartStr = fromMinutes(nextStartMins);
-        const nextEndStr = fromMinutes(nextEndMins);
-        if (nextStartStr !== s.startTime || nextEndStr !== s.endTime) {
-          collectedPrev.push({
-            id: s.id,
-            startTime: nextStartStr,
-            endTime: nextEndStr,
-          });
+      } else {
+        let backCursor = newStartMins;
+        const collectedPrev: TravelStopShiftUpdate[] = [];
+        for (let i = editedIdx - 1; i >= 0; i -= 1) {
+          const s = allDayStops[i];
+          const hl = detectStopHighlight(s.placeName, s.notes);
+          if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') {
+            continue;
+          }
+          const sStart = toMinutes(s.startTime);
+          const sEnd = toMinutes(s.endTime);
+          const dur = Math.max(0, sEnd - sStart);
+          const nextEndMins = Math.max(0, Math.min(23 * 60 + 59, backCursor));
+          const nextStartMins = Math.max(0, nextEndMins - dur);
+          backCursor = nextStartMins;
+          const nextStartStr = fromMinutes(nextStartMins);
+          const nextEndStr = fromMinutes(nextEndMins);
+          if (nextStartStr !== s.startTime || nextEndStr !== s.endTime) {
+            collectedPrev.push({
+              id: s.id,
+              startTime: nextStartStr,
+              endTime: nextEndStr,
+            });
+          }
         }
+        shifts.push(...collectedPrev.reverse());
+        prevShiftsCount = collectedPrev.length;
       }
-      shifts.push(...collectedPrev.reverse());
-      prevShiftsCount = collectedPrev.length;
     }
 
-    if (endDeltaMins !== 0) {
+    if (endDeltaMins !== 0 && !isArriveHome) {
       let forwardCursor = newEndMins;
       for (let i = editedIdx + 1; i < allDayStops.length; i += 1) {
         const s = allDayStops[i];
+        const sHl =
+          s.category !== 'transit'
+            ? detectStopHighlight(s.placeName, s.notes)
+            : null;
         const sStart = toMinutes(s.startTime);
         const sEnd = toMinutes(s.endTime);
-        const dur = Math.max(0, sEnd - sStart);
+        const dur =
+          sHl?.type === 'start_trip' || sHl?.type === 'arrive_home'
+            ? 0
+            : Math.max(0, sEnd - sStart);
         const nextStartMins = Math.max(
           0,
           Math.min(23 * 60 + 59, forwardCursor)
@@ -497,7 +603,7 @@ export const StopModal: React.FC<StopModalProps> = ({
       nextShiftsCount,
       shifts,
     };
-  }, [initialStop, isBackup, dayNumber, startTime, endTime, existingStops]);
+  }, [initialStop, isBackup, isArriveHome, isSpotTimeMilestone, dayNumber, startTime, endTime, existingStops]);
 
   const handleSelectHighlight = (type: StopHighlightType) => {
     setIsBackup(false);
@@ -507,14 +613,18 @@ export const StopModal: React.FC<StopModalProps> = ({
       setCategory('lodging');
     }
     const nextHighlight = detectStopHighlight(nextName, notes);
+    const nextIsSpot =
+      nextHighlight?.type === 'start_trip' || nextHighlight?.type === 'arrive_home';
     if (!initialStop && !hasCustomTime) {
       const suggested = getSuggestedSlotForDay(
         existingStops,
         dayNumber,
-        nextHighlight?.type === 'arrive_home'
+        nextHighlight?.type ?? null
       );
       setStartTime(suggested.startTime);
       setEndTime(suggested.endTime);
+    } else if (nextIsSpot) {
+      setEndTime(startTime);
     }
   };
 
@@ -540,6 +650,9 @@ export const StopModal: React.FC<StopModalProps> = ({
         setPlaceName(
           activeHighlight ? `${activeHighlight.prefix}${fetchedName}` : fetchedName
         );
+        if (isSpotTimeMilestone && !locationLabel.trim()) {
+          setLocationLabel(fetchedName.slice(0, 80));
+        }
       }
       const fetchedAddress = place.formattedAddress?.trim() || '';
       if (
@@ -610,6 +723,96 @@ export const StopModal: React.FC<StopModalProps> = ({
     }
   };
 
+  const handleApplySavedLocation = (loc: SavedLocation) => {
+    const prefix =
+      activeHighlight?.prefix ?? (isStartTrip ? 'Start Trip · ' : 'End Trip · ');
+    setPlaceName(`${prefix}${loc.label}`);
+    setFormattedAddress(loc.formattedAddress);
+    setHasCoords(Boolean(loc.hasCoords));
+    setLat(loc.hasCoords ? loc.lat : 0);
+    setLng(loc.hasCoords ? loc.lng : 0);
+    setMapsUrl(loc.mapsUrl);
+    setLocationLabel(loc.label);
+    setMapsError(null);
+    setSavedLocationError(null);
+    setSavedLocationFeedback(null);
+    setMapsNotice(`Applied saved location "${loc.label}".`);
+  };
+
+  const handleSaveCurrentLocation = async () => {
+    if (!onSaveLocation) return;
+    setSavedLocationError(null);
+    setSavedLocationFeedback(null);
+
+    const suffixFromPlaceName =
+      activeHighlight && placeName.trim().startsWith(activeHighlight.prefix)
+        ? placeName.trim().slice(activeHighlight.prefix.length).trim()
+        : '';
+    const trimmedLabel = (locationLabel.trim() || suffixFromPlaceName).slice(0, 80);
+    if (!trimmedLabel) {
+      setSavedLocationError(
+        'Enter a label like "My Home", "My Workplace", or "My GF Home".'
+      );
+      return;
+    }
+
+    const hasLocationDetails = Boolean(
+      hasCoords || formattedAddress.trim() || mapsUrl.trim()
+    );
+    if (!hasLocationDetails) {
+      setSavedLocationError(
+        'Search Google Maps, paste a link, or enter an address before saving.'
+      );
+      return;
+    }
+
+    const existingMatch = savedLocations.find(
+      (loc) => loc.label.trim().toLowerCase() === trimmedLabel.toLowerCase()
+    );
+
+    setIsSavingLocation(true);
+    try {
+      await onSaveLocation(
+        {
+          label: trimmedLabel,
+          formattedAddress: formattedAddress.trim(),
+          hasCoords,
+          lat: hasCoords ? lat : 0,
+          lng: hasCoords ? lng : 0,
+          mapsUrl: mapsUrl.trim(),
+        },
+        existingMatch?.id
+      );
+      setSavedLocationFeedback(
+        existingMatch
+          ? `Updated "${trimmedLabel}".`
+          : `Saved "${trimmedLabel}" for Start & End Trip.`
+      );
+    } catch (err: unknown) {
+      setSavedLocationError(
+        err instanceof Error ? err.message : 'Failed to save location.'
+      );
+    } finally {
+      setIsSavingLocation(false);
+    }
+  };
+
+  const handleDeleteSavedLocation = async (loc: SavedLocation) => {
+    if (!onDeleteSavedLocation) return;
+    setSavedLocationError(null);
+    setSavedLocationFeedback(null);
+    setDeletingLocationId(loc.id);
+    try {
+      await onDeleteSavedLocation(loc.id);
+    } catch (err: unknown) {
+      setSavedLocationError(
+        err instanceof Error ? err.message : 'Could not delete saved location.'
+      );
+    } finally {
+      setDeletingLocationId((curr) => (curr === loc.id ? null : curr));
+    }
+  };
+
   const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -639,9 +842,15 @@ export const StopModal: React.FC<StopModalProps> = ({
     }
 
     const resolvedTimes =
-      initialStop || isBackup
-        ? { startTime, endTime }
-        : resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
+      initialStop || isBackup || isStartTrip
+        ? { startTime, endTime: isSpotTimeMilestone ? startTime : endTime }
+        : resolveNextAvailableSlot(
+            dayStops,
+            startTime,
+            isSpotTimeMilestone ? startTime : endTime,
+            isArriveHome,
+            isSpotTimeMilestone
+          );
 
     const effectiveBackup = activeHighlight ? false : isBackup;
 
@@ -652,7 +861,7 @@ export const StopModal: React.FC<StopModalProps> = ({
         {
           dayNumber,
           startTime: resolvedTimes.startTime,
-          endTime: resolvedTimes.endTime,
+          endTime: isSpotTimeMilestone ? resolvedTimes.startTime : resolvedTimes.endTime,
           placeName: placeName.trim(),
           formattedAddress: formattedAddress.trim(),
           hasCoords,
@@ -832,9 +1041,29 @@ export const StopModal: React.FC<StopModalProps> = ({
               )}
             </div>
 
-            {/* Time Selection: Start & End Time OR Duration (iOS Wheel Pickers) */}
+            {/* Time Selection: Spot Time for Start/End Trip OR Start & End Time / Duration */}
             <div>
-              {(() => {
+              {isSpotTimeMilestone ? (
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-xs font-medium text-slate-700">
+                      {isStartTrip ? 'Departure Time from Home (24h)' : 'Arrival Time at Home (24h)'}
+                    </label>
+                    <span className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
+                      Spot time · {startTime}
+                    </span>
+                  </div>
+                  <IosTimeWheelPicker
+                    label={isStartTrip ? 'Departure Time' : 'Arrival Time'}
+                    value={startTime}
+                    onChange={(val) => {
+                      setHasCustomTime(true);
+                      setStartTime(val);
+                      setEndTime(val);
+                    }}
+                  />
+                </div>
+              ) : (() => {
                 const rawDur = toMinutes(endTime) - toMinutes(startTime);
                 const durationMins = rawDur >= 5 ? rawDur : 60;
                 const handleDurationPick = (nextDurMins: number) => {
@@ -1035,6 +1264,123 @@ export const StopModal: React.FC<StopModalProps> = ({
                 </p>
               )}
             </div>
+
+            {/* Saved Locations Quick Pick & Save (Start Trip / End Trip only) */}
+            {isSpotTimeMilestone && (
+              <div className="border border-emerald-200/80 rounded-xl p-3 sm:p-3.5 space-y-2.5 bg-emerald-50/40">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                    <Bookmark className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Saved Locations</span>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    Home, workplace, GF home
+                  </span>
+                </div>
+
+                {savedLocations.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {savedLocations.map((loc) => {
+                      const expectedName = `${
+                        activeHighlight?.prefix ??
+                        (isStartTrip ? 'Start Trip · ' : 'End Trip · ')
+                      }${loc.label}`;
+                      const isActiveMatch =
+                        placeName.trim().toLowerCase() === expectedName.toLowerCase();
+                      const isDeleting = deletingLocationId === loc.id;
+                      return (
+                        <div
+                          key={loc.id}
+                          className={`inline-flex items-stretch rounded-lg border text-xs overflow-hidden max-w-full transition-colors ${
+                            isActiveMatch
+                              ? 'bg-emerald-700 border-emerald-700 text-white'
+                              : 'bg-white border-slate-200 text-slate-800 hover:border-emerald-400'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleApplySavedLocation(loc)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-left min-w-0"
+                            title={
+                              loc.formattedAddress
+                                ? `${loc.label} — ${loc.formattedAddress}`
+                                : loc.label
+                            }
+                          >
+                            <MapPin
+                              className={`w-3 h-3 shrink-0 ${
+                                isActiveMatch ? 'text-emerald-100' : 'text-emerald-700'
+                              }`}
+                            />
+                            <span className="font-medium truncate max-w-[160px]">
+                              {loc.label}
+                            </span>
+                          </button>
+                          {onDeleteSavedLocation && (
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={() => void handleDeleteSavedLocation(loc)}
+                              className={`px-1.5 flex items-center justify-center border-l transition-colors disabled:opacity-40 ${
+                                isActiveMatch
+                                  ? 'border-emerald-600 text-emerald-100 hover:bg-emerald-800 hover:text-white'
+                                  : 'border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50'
+                              }`}
+                              aria-label={`Delete saved location ${loc.label}`}
+                              title={`Remove ${loc.label}`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Search or paste a Google Maps location below, then save it here for quick reuse.
+                  </p>
+                )}
+
+                {onSaveLocation && (
+                  <div className="pt-1 border-t border-emerald-200/70 space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={locationLabel}
+                        onChange={(e) => {
+                          setLocationLabel(e.target.value);
+                          setSavedLocationError(null);
+                          setSavedLocationFeedback(null);
+                        }}
+                        maxLength={80}
+                        placeholder="Label e.g. My Home, My Workplace, My GF Home"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSavingLocation}
+                        onClick={() => void handleSaveCurrentLocation()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                      >
+                        <Bookmark className="w-3 h-3" />
+                        <span>{isSavingLocation ? 'Saving…' : 'Save'}</span>
+                      </button>
+                    </div>
+                    {savedLocationFeedback && (
+                      <p className="text-[11px] text-emerald-800 font-medium">
+                        {savedLocationFeedback}
+                      </p>
+                    )}
+                    {savedLocationError && (
+                      <p className="text-[11px] text-red-700 font-medium">
+                        {savedLocationError}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Google Maps Place Search & Link */}
             <div className="border border-slate-200 rounded-xl p-3 sm:p-3.5 space-y-2.5 bg-slate-50/60">

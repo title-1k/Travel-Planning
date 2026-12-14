@@ -133,6 +133,70 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
       allow delete: if false;
+
+      match /savedLocations/{locationId} {
+        function isValidSavedLocation(data, targetUserId) {
+          return data.keys().hasAll([
+              'userId', 'label', 'formattedAddress', 'hasCoords',
+              'lat', 'lng', 'mapsUrl', 'createdAt', 'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'userId', 'label', 'formattedAddress', 'hasCoords',
+              'lat', 'lng', 'mapsUrl', 'createdAt', 'updatedAt'
+            ])
+            && isValidId(data.userId)
+            && data.userId == targetUserId
+            && data.userId == request.auth.uid
+            && data.label is string
+            && data.label.size() >= 1
+            && data.label.size() <= 80
+            && data.formattedAddress is string
+            && data.formattedAddress.size() <= 300
+            && data.hasCoords is bool
+            && data.lat is number
+            && data.lat >= -90
+            && data.lat <= 90
+            && data.lng is number
+            && data.lng >= -180
+            && data.lng <= 180
+            && data.mapsUrl is string
+            && data.mapsUrl.size() <= 1000
+            && data.createdAt is timestamp
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(userId)
+          && isValidId(locationId)
+          && isEmailVerified()
+          && request.auth.uid == userId;
+
+        allow list: if isValidId(userId)
+          && isEmailVerified()
+          && request.auth.uid == userId;
+
+        allow create: if isValidId(userId)
+          && isValidId(locationId)
+          && isEmailVerified()
+          && request.auth.uid == userId
+          && isValidSavedLocation(incoming(), userId)
+          && incoming().createdAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(locationId)
+          && isEmailVerified()
+          && request.auth.uid == userId
+          && isValidSavedLocation(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label', 'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId)
+          && isValidId(locationId)
+          && isEmailVerified()
+          && request.auth.uid == userId;
+      }
     }
 
     match /trips/{tripId} {

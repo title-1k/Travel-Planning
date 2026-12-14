@@ -42,15 +42,18 @@ import {
   deleteTrip,
   deleteTripAlbumPhoto,
   deleteTripStop,
+  deleteUserSavedLocation,
   ensureTripStartAndEndMilestones,
   fetchSharedTripSnapshot,
   publishOrSyncShareLink,
   reorderTimetableStops,
+  saveUserLocation,
   subscribeOwnedTrips,
   subscribeSharedTrips,
   subscribeTripAlbum,
   subscribeTripPhotos,
   subscribeTripStops,
+  subscribeUserSavedLocations,
   switchSlotPrimaryStop,
   syncUserProfile,
   updateTripAlbumPhotoMeta,
@@ -66,6 +69,7 @@ import {
 import {
   COVER_IMAGES,
   type MapStopItem,
+  type SavedLocation,
   type SharedTrip,
   type SharedTripStop,
   type Trip,
@@ -104,6 +108,7 @@ function WorkspaceApp() {
   const [stopsLoadedTripId, setStopsLoadedTripId] = useState<string | null>(null);
   const [photosByStopId, setPhotosByStopId] = useState<Record<string, string>>({});
   const [albumPhotos, setAlbumPhotos] = useState<TripAlbumPhoto[]>([]);
+  const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   const [workspaceTab, setWorkspaceTab] = useState<'timetable' | 'album'>('timetable');
   const ensuredMilestonesRef = useRef<Set<string>>(new Set());
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
@@ -177,6 +182,7 @@ function WorkspaceApp() {
         setStopsLoadedTripId(null);
         setPhotosByStopId({});
         setAlbumPhotos([]);
+        setSavedLocations([]);
         setWorkspaceTab('timetable');
         ensuredMilestonesRef.current.clear();
         setSelectedTripId(null);
@@ -241,6 +247,24 @@ function WorkspaceApp() {
       unsubShared();
     };
   }, [authReady, userUid, userEmail, suspendTripListeners]);
+
+  // Load personal saved locations (home, workplace, etc.) when signed in
+  useEffect(() => {
+    if (!authReady || !userUid || suspendTripListeners) {
+      setSavedLocations([]);
+      return;
+    }
+    const unsubSaved = subscribeUserSavedLocations(
+      userUid,
+      (list) => setSavedLocations(list),
+      (err) => {
+        console.error(err);
+      }
+    );
+    return () => {
+      unsubSaved();
+    };
+  }, [authReady, userUid, suspendTripListeners]);
 
   // Load ?share= snapshot when signed in
   useEffect(() => {
@@ -442,6 +466,7 @@ function WorkspaceApp() {
     setStops([]);
     setPhotosByStopId({});
     setAlbumPhotos([]);
+    setSavedLocations([]);
     setSelectedTripId(null);
     setSharedSnapshot(null);
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -1442,13 +1467,13 @@ function WorkspaceApp() {
                         let nextPlace: TripStop | null = null;
                         if (idx >= 0) {
                           for (let i = idx - 1; i >= 0; i -= 1) {
-                            if (dayStops[i].category !== 'transit') {
+                            if (dayStops[i].category !== 'transit' && !dayStops[i].isBackup) {
                               prevPlace = dayStops[i];
                               break;
                             }
                           }
                           for (let i = idx + 1; i < dayStops.length; i += 1) {
-                            if (dayStops[i].category !== 'transit') {
+                            if (dayStops[i].category !== 'transit' && !dayStops[i].isBackup) {
                               nextPlace = dayStops[i];
                               break;
                             }
@@ -1505,6 +1530,21 @@ function WorkspaceApp() {
             initialStop={editingStop}
             initialSlotPreset={stopModalPreset}
             initialUploadedPhoto={editingStop ? photosByStopId[editingStop.id] : ''}
+            savedLocations={savedLocations}
+            onSaveLocation={
+              user
+                ? async (input, existingId) => {
+                    await saveUserLocation(user.uid, input, existingId);
+                  }
+                : undefined
+            }
+            onDeleteSavedLocation={
+              user
+                ? async (locationId) => {
+                    await deleteUserSavedLocation(user.uid, locationId);
+                  }
+                : undefined
+            }
             onClose={() => {
               setStopModalOpen(false);
               setEditingStop(null);

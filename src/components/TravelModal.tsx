@@ -226,11 +226,18 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const toPlace = dayPlaces.find((s) => s.id === toStopId);
 
   const isForbiddenEdge = Boolean(
-    (fromPlace &&
-      detectStopHighlight(fromPlace.placeName, fromPlace.notes)?.type === 'start_trip') ||
-      (toPlace &&
-        detectStopHighlight(toPlace.placeName, toPlace.notes)?.type === 'arrive_home')
+    fromPlace &&
+      toPlace &&
+      detectStopHighlight(fromPlace.placeName, fromPlace.notes)?.type === 'start_trip' &&
+      detectStopHighlight(toPlace.placeName, toPlace.notes)?.type === 'arrive_home'
   );
+
+  const isSpotPlace = (p: MapStopItem) => {
+    const hl = detectStopHighlight(p.placeName, p.notes);
+    return hl?.type === 'start_trip' || hl?.type === 'arrive_home' || p.startTime === p.endTime;
+  };
+  const formatPlaceTimeLabel = (p: MapStopItem) =>
+    isSpotPlace(p) ? p.startTime : `${p.startTime}–${p.endTime}`;
 
   const resolvedExistingTravelId = useMemo(() => {
     if (initialPair?.existingTravelStopId) return initialPair.existingTravelStopId;
@@ -705,7 +712,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                       >
                         {dayPlaces.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.startTime}–{p.endTime} · {p.placeName}
+                            {formatPlaceTimeLabel(p)} · {p.placeName}
                           </option>
                         ))}
                       </select>
@@ -731,7 +738,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                       >
                         {dayPlaces.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.startTime}–{p.endTime} · {p.placeName}
+                            {formatPlaceTimeLabel(p)} · {p.placeName}
                           </option>
                         ))}
                       </select>
@@ -1207,7 +1214,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                       <div className="flex items-center justify-between gap-2 text-slate-600">
                         <span className="truncate">{fromPlace.placeName}</span>
                         <span className="font-mono tabular-nums shrink-0">
-                          {fromPlace.startTime}–{fromPlace.endTime}
+                          {formatPlaceTimeLabel(fromPlace)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 font-semibold text-cyan-900">
@@ -1227,16 +1234,16 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           {schedulePreview.shiftDelta !== 0 ? (
                             <>
                               <span className="line-through text-slate-400 mr-1.5">
-                                {toPlace.startTime}–{toPlace.endTime}
+                                {formatPlaceTimeLabel(toPlace)}
                               </span>
                               <span className="text-blue-700 font-semibold">
-                                {schedulePreview.toNewStart}–{schedulePreview.toNewEnd}
+                                {isSpotPlace(toPlace)
+                                  ? schedulePreview.toNewStart
+                                  : `${schedulePreview.toNewStart}–${schedulePreview.toNewEnd}`}
                               </span>
                             </>
                           ) : (
-                            <span>
-                              {toPlace.startTime}–{toPlace.endTime}
-                            </span>
+                            <span>{formatPlaceTimeLabel(toPlace)}</span>
                           )}
                         </span>
                       </div>

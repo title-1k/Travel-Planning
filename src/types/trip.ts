@@ -84,6 +84,28 @@ export interface StopPhoto {
   updatedAt?: Timestamp | null;
 }
 
+export interface SavedLocation {
+  id: string;
+  userId: string;
+  label: string;
+  formattedAddress: string;
+  hasCoords: boolean;
+  lat: number;
+  lng: number;
+  mapsUrl: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface SaveLocationInput {
+  label: string;
+  formattedAddress: string;
+  hasCoords: boolean;
+  lat: number;
+  lng: number;
+  mapsUrl: string;
+}
+
 export type AlbumTag = 'timetable' | 'map' | 'ticket' | 'other';
 
 export interface TripAlbumPhoto {

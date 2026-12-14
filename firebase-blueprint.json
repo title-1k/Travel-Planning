@@ -577,12 +577,70 @@
         }
       },
       "required": ["shareId", "stopId", "dataUrl", "updatedAt"]
+    },
+    "SavedLocation": {
+      "title": "SavedLocation",
+      "description": "Reusable personal location (e.g., My Home, My Workplace, My GF Home) saved by a user for Start Trip and End Trip milestones.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "formattedAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "hasCoords": {
+          "type": "boolean"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "mapsUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "formattedAddress",
+        "hasCoords",
+        "lat",
+        "lng",
+        "mapsUrl",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profile documents accessible only by the owning user."
+    },
+    "/users/{userId}/savedLocations/{locationId}": {
+      "schema": { "$ref": "#/entities/SavedLocation" },
+      "description": "Private saved locations (home, workplace, etc.) accessible only by the owning user."
     },
     "/trips/{tripId}": {
       "schema": { "$ref": "#/entities/Trip" },

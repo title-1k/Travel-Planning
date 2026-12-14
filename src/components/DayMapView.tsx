@@ -147,7 +147,10 @@ function createInfoWindowNode(
 
   const timeSpan = document.createElement('span');
   timeSpan.style.fontFamily = '"JetBrains Mono", monospace';
-  timeSpan.textContent = `Day ${stop.dayNumber} · ${stop.startTime}–${stop.endTime}`;
+  timeSpan.textContent =
+    stop.startTime === stop.endTime
+      ? `Day ${stop.dayNumber} · ${stop.startTime}`
+      : `Day ${stop.dayNumber} · ${stop.startTime}–${stop.endTime}`;
 
   const indexSpan = document.createElement('span');
   indexSpan.style.fontWeight = '600';

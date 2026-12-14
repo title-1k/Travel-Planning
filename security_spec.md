@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 1. **Strict Ownership & Verified Email**: All reads and writes require `request.auth != null` and `request.auth.token.email_verified == true`.
 2. **PII Isolation**:
-   - `/users/{userId}` contains user email and profile data and is readable/writable ONLY by `request.auth.uid == userId`.
+   - `/users/{userId}` and `/users/{userId}/savedLocations/{locationId}` contain personal user profile and saved location data and are readable/writable ONLY by `request.auth.uid == userId` with a verified email.
    - `/trips/{tripId}` contains `ownerEmail`, `sharedEmails`, and `editorEmails` and is readable ONLY by the owner or explicitly listed `sharedEmails`.
    - `/sharedTrips/{shareId}` contains ZERO email addresses or PII and forbids `list` queries so links cannot be enumerated.
 3. **Master Gate on Subcollections**:

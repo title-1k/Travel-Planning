@@ -7,7 +7,6 @@ import {
   GripVertical,
   List,
   Map as MapIcon,
-  Navigation,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -108,11 +107,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       ? stops
       : stops.filter((s) => s.dayNumber === selectedDay);
 
-  const [travelMode, setTravelMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
 
   const showDragColumn = Boolean(canEdit && onSwapStopTimes && stops.length >= 2);
-  const canDrag = Boolean(viewMode === 'list' && !travelMode && showDragColumn && visibleStops.length >= 2);
+  const canDrag = Boolean(viewMode === 'list' && !editMode && showDragColumn && visibleStops.length >= 2);
 
   // Hold-and-drag state (supports both iPhone touch long-press & desktop mouse)
   const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
@@ -581,7 +580,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                setTravelMode(false);
+                setEditMode(false);
                 setViewMode('map');
               }}
               aria-pressed={viewMode === 'map'}
@@ -595,25 +594,26 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               <span className="hidden sm:inline">Map</span>
             </button>
           </div>
-          {viewMode === 'list' && canEdit && onOpenTravelPair && (
+          {viewMode === 'list' && canEdit && (
             <button
               type="button"
-              onClick={() => setTravelMode((prev) => !prev)}
+              onClick={() => setEditMode((prev) => !prev)}
+              aria-pressed={editMode}
               className={`inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                travelMode
-                  ? 'text-white bg-cyan-700 hover:bg-cyan-800 border-cyan-700'
-                  : 'text-cyan-800 bg-cyan-50 hover:bg-cyan-100 border-cyan-200'
+                editMode
+                  ? 'text-white bg-blue-700 hover:bg-blue-800 border-blue-700'
+                  : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
               }`}
             >
-              {travelMode ? (
+              {editMode ? (
                 <>
                   <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>Done</span>
                 </>
               ) : (
                 <>
-                  <Navigation className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span>Travel</span>
+                  <Edit3 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span>Edit</span>
                 </>
               )}
             </button>
@@ -622,7 +622,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                setTravelMode(false);
+                setEditMode(false);
                 onAddStop(selectedDay === 'all' ? 1 : selectedDay);
               }}
               className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -655,6 +655,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         />
       ) : (() => {
         const renderDayTable = (dayStops: MapStopItem[], dayNumber: number) => {
+          const hasBackupInDay = dayStops.some(
+            (s) => Boolean(s.isBackup && s.category !== 'transit')
+          );
+          const showActionsColumn = canEdit && (editMode || hasBackupInDay);
           const sameDayShiftActive = Boolean(
             draggingStopId &&
               dragBox &&
@@ -713,9 +717,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     <th className="hidden sm:table-cell py-2 px-3 sm:w-[180px] lg:w-[240px]">
                       Location
                     </th>
-                    <th className="py-2 px-2 sm:px-4 w-[84px] sm:w-[136px] text-right whitespace-nowrap">
-                      <span className="sr-only sm:not-sr-only">Actions</span>
-                    </th>
+                    {showActionsColumn && (
+                      <th
+                        className={`py-2 px-2 sm:px-4 text-right whitespace-nowrap ${
+                          editMode ? 'w-[92px] sm:w-[144px]' : 'w-[52px] sm:w-[76px]'
+                        }`}
+                      >
+                        <span className="sr-only sm:not-sr-only">Actions</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
@@ -766,19 +776,26 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                       isTransit &&
                         transitPrevPlace &&
                         transitNextPlace &&
-                        detectStopHighlight(
-                          transitPrevPlace.placeName,
-                          transitPrevPlace.notes
-                        )?.type !== 'start_trip' &&
-                        detectStopHighlight(
-                          transitNextPlace.placeName,
-                          transitNextPlace.notes
-                        )?.type !== 'arrive_home'
+                        !(
+                          detectStopHighlight(
+                            transitPrevPlace.placeName,
+                            transitPrevPlace.notes
+                          )?.type === 'start_trip' &&
+                          detectStopHighlight(
+                            transitNextPlace.placeName,
+                            transitNextPlace.notes
+                          )?.type === 'arrive_home'
+                        )
                     );
                     const canAdjustExistingTransit = Boolean(
-                      travelMode && canEdit && isTransit && transitPrevPlace && transitNextPlace
+                      editMode &&
+                        canEdit &&
+                        onOpenTravelPair &&
+                        isTransit &&
+                        transitPrevPlace &&
+                        transitNextPlace
                     );
-                    const isCompactTransit = isTransit && !travelMode;
+                    const isCompactTransit = isTransit && !editMode;
                     const isCompactRow = isCompactTransit || isBackup;
 
                     const rowCanDrag = canDrag && !isPinnedMilestone && !isBackup;
@@ -830,7 +847,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           }
                           onClick={() => {
                             if (canAdjustExistingTransit && transitPrevPlace && transitNextPlace) {
-                              setTravelMode(false);
+                              setEditMode(false);
                               onOpenTravelPair?.({
                                 dayNumber: stop.dayNumber,
                                 fromStopId: transitPrevPlace.id,
@@ -852,7 +869,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                   : isSelected
                                     ? 'relative z-10 bg-blue-50'
                                     : isTransit
-                                      ? travelMode
+                                      ? editMode
                                         ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
                                         : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
                                       : isBackup
@@ -891,7 +908,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 {isTransit ? (
                                   <div
                                     className={`font-mono tabular-nums leading-tight ${
-                                      travelMode
+                                      editMode
                                         ? 'text-xs sm:text-sm font-bold text-cyan-900'
                                         : 'text-[10px] sm:text-[11px] font-semibold text-cyan-800'
                                     }`}
@@ -901,6 +918,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 ) : isBackup ? (
                                   <div className="font-mono text-[10px] sm:text-[11px] font-semibold text-amber-800/90 tabular-nums leading-tight">
                                     ↳ {stop.startTime}
+                                  </div>
+                                ) : isPinnedMilestone ? (
+                                  <div className="font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight text-white">
+                                    {stop.startTime}
                                   </div>
                                 ) : (
                                   <>
@@ -944,7 +965,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                     ? buildGoogleMapsUrl(stop)
                                     : null;
                                 const transitMapsHref =
-                                  isTransit && travelMode
+                                  isTransit && editMode
                                     ? stop.mapsUrl ||
                                       (transitPrevPlace && transitNextPlace && travelInfo
                                         ? buildGoogleMapsDirectionsUrl(
@@ -1207,7 +1228,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               }`}
                             >
                               {isTransit
-                                ? travelMode && travelInfo
+                                ? editMode && travelInfo
                                   ? TRAVEL_MODE_LABELS[travelInfo.mode]
                                   : stop.transitLegs && stop.transitLegs.length > 0
                                     ? (() => {
@@ -1224,108 +1245,111 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             </div>
                           </td>
 
-                          <td
-                            className={`${
-                              isCompactRow ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
-                            } align-middle text-right whitespace-nowrap`}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {canAdjustExistingTransit && transitPrevPlace && transitNextPlace ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTravelMode(false);
-                                  onOpenTravelPair?.({
-                                    dayNumber: stop.dayNumber,
-                                    fromStopId: transitPrevPlace.id,
-                                    toStopId: transitNextPlace.id,
-                                    existingTravelStopId: stop.id,
-                                  });
-                                }}
-                                className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg transition-colors"
-                                aria-label={`Adjust travel ${stop.placeName}`}
-                              >
-                                <Edit3 className="w-3 h-3" />
-                                <span className="hidden sm:inline">Adjust</span>
-                              </button>
-                            ) : (
-                              <div className="inline-flex items-center gap-0.5 sm:gap-1">
-                                {canEdit && isBackup && onSwitchBackupToMain && (
-                                  <button
-                                    type="button"
-                                    disabled={switchingBackupId === stop.id}
-                                    onClick={() => {
-                                      setSwitchingBackupId(stop.id);
-                                      void onSwitchBackupToMain(stop).finally(() => {
-                                        setSwitchingBackupId((curr) =>
-                                          curr === stop.id ? null : curr
-                                        );
-                                      });
-                                    }}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
-                                    title="Use this place as main plan"
-                                    aria-label={`Use ${stop.placeName} as main plan`}
-                                  >
-                                    <ArrowLeftRight className="w-3 h-3" />
-                                    <span className="hidden sm:inline">
-                                      {switchingBackupId === stop.id ? 'Switching…' : 'Use'}
-                                    </span>
-                                  </button>
-                                )}
-                                {canEdit &&
-                                  !isTransit &&
-                                  !isBackup &&
-                                  !isPinnedMilestone &&
-                                  onAddBackupStop && (
+                          {showActionsColumn && (
+                            <td
+                              className={`${
+                                isCompactRow ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
+                              } align-middle text-right whitespace-nowrap`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {canAdjustExistingTransit && transitPrevPlace && transitNextPlace ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditMode(false);
+                                    onOpenTravelPair?.({
+                                      dayNumber: stop.dayNumber,
+                                      fromStopId: transitPrevPlace.id,
+                                      toStopId: transitNextPlace.id,
+                                      existingTravelStopId: stop.id,
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg transition-colors"
+                                  aria-label={`Adjust travel ${stop.placeName}`}
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Adjust</span>
+                                </button>
+                              ) : (
+                                <div className="inline-flex items-center gap-0.5 sm:gap-1">
+                                  {canEdit && isBackup && onSwitchBackupToMain && (
                                     <button
                                       type="button"
+                                      disabled={switchingBackupId === stop.id}
                                       onClick={() => {
-                                        setTravelMode(false);
-                                        onAddBackupStop(stop);
+                                        setSwitchingBackupId(stop.id);
+                                        void onSwitchBackupToMain(stop).finally(() => {
+                                          setSwitchingBackupId((curr) =>
+                                            curr === stop.id ? null : curr
+                                          );
+                                        });
                                       }}
-                                      className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 rounded-md transition-colors whitespace-nowrap"
-                                      title="Add backup option for this time slot"
-                                      aria-label={`Add backup option for ${stop.placeName}`}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
+                                      title="Use this place as main plan"
+                                      aria-label={`Use ${stop.placeName} as main plan`}
                                     >
-                                      <Plus className="w-3 h-3" />
-                                      <span className="hidden sm:inline">Alt</span>
+                                      <ArrowLeftRight className="w-3 h-3" />
+                                      <span className="hidden sm:inline">
+                                        {switchingBackupId === stop.id ? 'Switching…' : 'Use'}
+                                      </span>
                                     </button>
                                   )}
-                                {canEdit && onEditStop && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onEditStop(stop)}
-                                    className={`${
-                                      isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
-                                    } rounded-md transition-colors ${
-                                      highlight
-                                        ? 'text-white/80 hover:text-white hover:bg-white/15'
-                                        : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
-                                    }`}
-                                    aria-label={`Edit ${stop.placeName}`}
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {canEdit && onDeleteStop && (!isTransit || !isRequiredTransit) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onDeleteStop(stop)}
-                                    className={`${
-                                      isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
-                                    } rounded-md transition-colors ${
-                                      highlight
-                                        ? 'text-white/80 hover:text-white hover:bg-white/15'
-                                        : 'text-slate-500 hover:text-red-700 hover:bg-red-50'
-                                    }`}
-                                    aria-label={`Remove ${stop.placeName}`}
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </td>
+                                  {canEdit &&
+                                    editMode &&
+                                    !isTransit &&
+                                    !isBackup &&
+                                    !isPinnedMilestone &&
+                                    onAddBackupStop && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditMode(false);
+                                          onAddBackupStop(stop);
+                                        }}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 rounded-md transition-colors whitespace-nowrap"
+                                        title="Add backup option for this time slot"
+                                        aria-label={`Add backup option for ${stop.placeName}`}
+                                      >
+                                        <Plus className="w-3 h-3" />
+                                        <span className="hidden sm:inline">Alt</span>
+                                      </button>
+                                    )}
+                                  {canEdit && editMode && onEditStop && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onEditStop(stop)}
+                                      className={`${
+                                        isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
+                                      } rounded-md transition-colors ${
+                                        highlight
+                                          ? 'text-white/80 hover:text-white hover:bg-white/15'
+                                          : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
+                                      }`}
+                                      aria-label={`Edit ${stop.placeName}`}
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                  {canEdit && editMode && onDeleteStop && (!isTransit || !isRequiredTransit) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDeleteStop(stop)}
+                                      className={`${
+                                        isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
+                                      } rounded-md transition-colors ${
+                                        highlight
+                                          ? 'text-white/80 hover:text-white hover:bg-white/15'
+                                          : 'text-slate-500 hover:text-red-700 hover:bg-red-50'
+                                      }`}
+                                      aria-label={`Remove ${stop.placeName}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       </React.Fragment>
                     );
@@ -1354,7 +1378,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setTravelMode(false);
+                    setEditMode(false);
                     onAddStop(dayNumber);
                   }}
                   className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:text-blue-800 hover:bg-blue-50 rounded-md transition-colors whitespace-nowrap shrink-0"
@@ -1409,7 +1433,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              setTravelMode(false);
+                              setEditMode(false);
                               onAddStop(dayNum);
                             }}
                             className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
