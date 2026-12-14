@@ -223,7 +223,7 @@ service cloud.firestore {
             && data.keys().hasOnly([
               'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
               'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
-              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'transitLegs', 'createdByUid',
+              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'createdByUid',
               'createdAt', 'updatedAt'
             ])
             && isValidId(data.tripId)
@@ -252,6 +252,7 @@ service cloud.firestore {
             && data.hasUploadedPhoto is bool
             && data.notes is string
             && data.notes.size() <= 600
+            && (!('isBackup' in data) || data.isBackup is bool)
             && (!('transitLegs' in data) || isValidTransitLegs(data.transitLegs))
             && isValidId(data.createdByUid)
             && data.createdAt is timestamp
@@ -288,7 +289,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
             'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
-            'hasUploadedPhoto', 'notes', 'transitLegs', 'updatedAt'
+            'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'updatedAt'
           ]);
 
         allow delete: if isValidId(tripId)
@@ -486,7 +487,7 @@ service cloud.firestore {
             && data.keys().hasOnly([
               'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
               'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
-              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'transitLegs', 'createdAt', 'updatedAt'
+              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'createdAt', 'updatedAt'
             ])
             && isValidId(data.shareId)
             && data.shareId == parentShareId
@@ -514,6 +515,7 @@ service cloud.firestore {
             && data.hasUploadedPhoto is bool
             && data.notes is string
             && data.notes.size() <= 600
+            && (!('isBackup' in data) || data.isBackup is bool)
             && (!('transitLegs' in data) || isValidTransitLegs(data.transitLegs))
             && data.createdAt is timestamp
             && data.updatedAt == request.time;
@@ -549,7 +551,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
             'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
-            'hasUploadedPhoto', 'notes', 'transitLegs', 'updatedAt'
+            'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'updatedAt'
           ]);
 
         allow delete: if isValidId(shareId)

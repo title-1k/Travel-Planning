@@ -22,7 +22,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { SettingsModal } from './components/SettingsModal';
 import { ShareTripModal } from './components/ShareTripModal';
-import { StopModal } from './components/StopModal';
+import { StopModal, type StopSlotPreset } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
 import { TravelModal, type TravelPairSelection } from './components/TravelModal';
 import { TripAlbumView } from './components/TripAlbumView';
@@ -51,6 +51,7 @@ import {
   subscribeTripAlbum,
   subscribeTripPhotos,
   subscribeTripStops,
+  switchSlotPrimaryStop,
   syncUserProfile,
   updateTripAlbumPhotoMeta,
   updateTripCollaborators,
@@ -126,6 +127,7 @@ function WorkspaceApp() {
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [stopModalOpen, setStopModalOpen] = useState(false);
   const [stopModalDefaultDay, setStopModalDefaultDay] = useState(1);
+  const [stopModalPreset, setStopModalPreset] = useState<StopSlotPreset | null>(null);
   const [editingStop, setEditingStop] = useState<TripStop | null>(null);
   const [travelModalOpen, setTravelModalOpen] = useState(false);
   const [travelModalDefaultDay, setTravelModalDefaultDay] = useState(1);
@@ -187,6 +189,7 @@ function WorkspaceApp() {
         setMobileSidebarOpen(false);
         setEditingTrip(null);
         setEditingStop(null);
+        setStopModalPreset(null);
       }
       setUser(currentUser);
       setAuthReady(true);
@@ -536,6 +539,20 @@ function WorkspaceApp() {
       activeRouteResolver
     );
     setSelectedStopId(stopA.id);
+  };
+
+  const handleSwitchBackupToMain = async (backupStop: MapStopItem) => {
+    if (!activeTrip) return;
+    const fullBackup = stops.find((s) => s.id === backupStop.id);
+    if (!fullBackup) return;
+    await switchSlotPrimaryStop(
+      activeTrip.id,
+      stops,
+      fullBackup,
+      user?.uid ?? '',
+      activeRouteResolver
+    );
+    setSelectedStopId(backupStop.id);
   };
 
   const handleCloneSharedTrip = async () => {
@@ -1396,9 +1413,22 @@ function WorkspaceApp() {
                     canEdit={isEditor}
                     onAddStop={(day) => {
                       setEditingStop(null);
+                      setStopModalPreset(null);
                       setStopModalDefaultDay(day);
                       setStopModalOpen(true);
                     }}
+                    onAddBackupStop={(anchorStop) => {
+                      setEditingStop(null);
+                      setStopModalDefaultDay(anchorStop.dayNumber);
+                      setStopModalPreset({
+                        dayNumber: anchorStop.dayNumber,
+                        startTime: anchorStop.startTime,
+                        endTime: anchorStop.endTime,
+                        isBackup: true,
+                      });
+                      setStopModalOpen(true);
+                    }}
+                    onSwitchBackupToMain={handleSwitchBackupToMain}
                     onOpenTravelPair={(pair) => {
                       setTravelPairSelection(pair);
                       setTravelModalDefaultDay(pair.dayNumber);
@@ -1438,6 +1468,7 @@ function WorkspaceApp() {
                       }
                       const found = stops.find((s) => s.id === stop.id) ?? null;
                       setEditingStop(found);
+                      setStopModalPreset(null);
                       setStopModalDefaultDay(stop.dayNumber);
                       setStopModalOpen(true);
                     }}
@@ -1472,10 +1503,12 @@ function WorkspaceApp() {
             defaultDay={stopModalDefaultDay}
             existingStops={stops}
             initialStop={editingStop}
+            initialSlotPreset={stopModalPreset}
             initialUploadedPhoto={editingStop ? photosByStopId[editingStop.id] : ''}
             onClose={() => {
               setStopModalOpen(false);
               setEditingStop(null);
+              setStopModalPreset(null);
             }}
             onSave={handleSaveStop}
           />

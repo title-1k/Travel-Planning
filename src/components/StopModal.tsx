@@ -34,12 +34,20 @@ import {
   type TripStop,
 } from '../types/trip';
 
+export interface StopSlotPreset {
+  dayNumber: number;
+  startTime: string;
+  endTime: string;
+  isBackup: boolean;
+}
+
 interface StopModalProps {
   isOpen: boolean;
   dayCount: number;
   defaultDay: number;
   existingStops: MapStopItem[];
   initialStop: TripStop | null;
+  initialSlotPreset?: StopSlotPreset | null;
   initialUploadedPhoto?: string;
   onClose: () => void;
   onSave: (input: UpsertStopInput, shifts?: TravelStopShiftUpdate[]) => Promise<void>;
@@ -127,7 +135,7 @@ function getSuggestedSlotForDay(
   isArriveHome = false
 ): { startTime: string; endTime: string } {
   const dayStops = allStops.filter((s) => {
-    if (s.dayNumber !== day) return false;
+    if (s.dayNumber !== day || s.isBackup) return false;
     if (!isArriveHome && s.category !== 'transit') {
       const hl = detectStopHighlight(s.placeName, s.notes);
       if (hl?.type === 'arrive_home') return false;
@@ -165,6 +173,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   defaultDay,
   existingStops,
   initialStop,
+  initialSlotPreset = null,
   initialUploadedPhoto = '',
   onClose,
   onSave,
@@ -190,6 +199,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [uploadedPhotoDataUrl, setUploadedPhotoDataUrl] = useState<string | null>(null);
   const [removeUploadedPhoto, setRemoveUploadedPhoto] = useState(false);
   const [notes, setNotes] = useState('');
+  const [isBackup, setIsBackup] = useState(false);
 
   const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -238,6 +248,24 @@ export const StopModal: React.FC<StopModalProps> = ({
       );
       setRemoveUploadedPhoto(false);
       setNotes(initialStop.notes);
+      setIsBackup(Boolean(initialStop.isBackup));
+    } else if (initialSlotPreset) {
+      setDayNumber(initialSlotPreset.dayNumber);
+      setStartTime(initialSlotPreset.startTime);
+      setEndTime(initialSlotPreset.endTime);
+      setHasCustomTime(true);
+      setPlaceName('');
+      setFormattedAddress('');
+      setHasCoords(false);
+      setLat(0);
+      setLng(0);
+      setMapsUrl('');
+      setCategory('sightseeing');
+      setCustomPhotoUrl('');
+      setUploadedPhotoDataUrl(null);
+      setRemoveUploadedPhoto(false);
+      setNotes('');
+      setIsBackup(initialSlotPreset.isBackup);
     } else {
       const suggested = getSuggestedSlotForDay(existingStops, defaultDay);
       setDayNumber(defaultDay);
@@ -255,8 +283,9 @@ export const StopModal: React.FC<StopModalProps> = ({
       setUploadedPhotoDataUrl(null);
       setRemoveUploadedPhoto(false);
       setNotes('');
+      setIsBackup(false);
     }
-  }, [isOpen, initialStop, initialUploadedPhoto, defaultDay, existingStops, resetSession]);
+  }, [isOpen, initialStop, initialSlotPreset, initialUploadedPhoto, defaultDay, existingStops, resetSession]);
 
   const activeHighlight = useMemo(
     () => detectStopHighlight(placeName, notes),
@@ -277,13 +306,13 @@ export const StopModal: React.FC<StopModalProps> = ({
   const dayStops = useMemo(
     () =>
       existingStops.filter(
-        (s) => s.dayNumber === dayNumber && s.id !== initialStop?.id
+        (s) => s.dayNumber === dayNumber && s.id !== initialStop?.id && !s.isBackup
       ),
     [existingStops, dayNumber, initialStop?.id]
   );
 
   const collidingSlotPreview = useMemo(() => {
-    if (initialStop) return null;
+    if (initialStop || isBackup) return null;
     const checkStops = isArriveHome
       ? dayStops
       : dayStops.filter(
@@ -294,10 +323,10 @@ export const StopModal: React.FC<StopModalProps> = ({
     const collides = checkStops.some((s) => s.startTime === startTime);
     if (!collides) return null;
     return resolveNextAvailableSlot(checkStops, startTime, endTime, isArriveHome);
-  }, [initialStop, dayStops, startTime, endTime, isArriveHome]);
+  }, [initialStop, isBackup, dayStops, startTime, endTime, isArriveHome]);
 
   const autoTravelPreview = useMemo(() => {
-    if (initialStop || isArriveHome) return null;
+    if (initialStop || isArriveHome || isBackup) return null;
     const effective = collidingSlotPreview ?? { startTime, endTime };
     const effectiveStartMins = toMinutes(effective.startTime);
     const effectiveDur = Math.max(0, toMinutes(effective.endTime) - effectiveStartMins);
@@ -360,7 +389,7 @@ export const StopModal: React.FC<StopModalProps> = ({
   }, [initialStop, isArriveHome, collidingSlotPreview, startTime, endTime, dayStops]);
 
   const editShiftsInfo = useMemo(() => {
-    if (!initialStop || dayNumber !== initialStop.dayNumber) {
+    if (!initialStop || dayNumber !== initialStop.dayNumber || isBackup || initialStop.isBackup) {
       return {
         startDeltaMins: 0,
         endDeltaMins: 0,
@@ -388,7 +417,9 @@ export const StopModal: React.FC<StopModalProps> = ({
       };
     }
 
-    const allDayStops = existingStops.filter((s) => s.dayNumber === dayNumber);
+    const allDayStops = existingStops.filter(
+      (s) => s.dayNumber === dayNumber && !s.isBackup
+    );
     const editedIdx = allDayStops.findIndex((s) => s.id === initialStop.id);
     if (editedIdx < 0) {
       return {
@@ -466,9 +497,10 @@ export const StopModal: React.FC<StopModalProps> = ({
       nextShiftsCount,
       shifts,
     };
-  }, [initialStop, dayNumber, startTime, endTime, existingStops]);
+  }, [initialStop, isBackup, dayNumber, startTime, endTime, existingStops]);
 
   const handleSelectHighlight = (type: StopHighlightType) => {
+    setIsBackup(false);
     const nextName = applyHighlightToPlaceName(placeName, type);
     setPlaceName(nextName);
     if (type === 'checkin' || type === 'checkout') {
@@ -606,9 +638,12 @@ export const StopModal: React.FC<StopModalProps> = ({
       return;
     }
 
-    const resolvedTimes = initialStop
-      ? { startTime, endTime }
-      : resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
+    const resolvedTimes =
+      initialStop || isBackup
+        ? { startTime, endTime }
+        : resolveNextAvailableSlot(dayStops, startTime, endTime, isArriveHome);
+
+    const effectiveBackup = activeHighlight ? false : isBackup;
 
     setIsSubmitting(true);
     try {
@@ -633,8 +668,9 @@ export const StopModal: React.FC<StopModalProps> = ({
               : null,
           removeUploadedPhoto,
           notes: notes.trim(),
+          isBackup: effectiveBackup,
         },
-        editShiftsInfo.shifts
+        effectiveBackup ? [] : editShiftsInfo.shifts
       );
       onClose();
     } catch (err: unknown) {
@@ -659,7 +695,7 @@ export const StopModal: React.FC<StopModalProps> = ({
         <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h2 id="stop-modal-title" className="text-base font-semibold text-slate-900">
-              {initialStop ? 'Edit Stop' : 'Add a Place'}
+              {initialStop ? 'Edit Stop' : isBackup ? 'Add Backup Place' : 'Add a Place'}
             </h2>
           </div>
           <button
@@ -689,32 +725,73 @@ export const StopModal: React.FC<StopModalProps> = ({
                 className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
 
+              {/* Plan Role: Main Plan vs Backup Option */}
+              {!activeHighlight && (
+                <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-medium text-slate-600">
+                    Slot Option
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Slot option type"
+                    className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setIsBackup(false)}
+                      aria-pressed={!isBackup}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                        !isBackup
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Main Plan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsBackup(true)}
+                      aria-pressed={isBackup}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                        isBackup
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Backup Option
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Milestone Highlight Quick Select */}
-              <div className="mt-2">
-                <div className="text-[11px] text-slate-500 mb-1">
-                  Highlight milestone (optional):
+              {!isBackup && (
+                <div className="mt-2">
+                  <div className="text-[11px] text-slate-500 mb-1">
+                    Highlight milestone (optional):
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(Object.keys(STOP_HIGHLIGHTS) as StopHighlightType[]).map((key) => {
+                      const meta = STOP_HIGHLIGHTS[key];
+                      const active = activeHighlight?.type === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => handleSelectHighlight(key)}
+                          className={`px-2 py-1.5 text-[11px] font-medium rounded-lg border transition-colors text-center ${
+                            active
+                              ? meta.buttonActiveClass
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {meta.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {(Object.keys(STOP_HIGHLIGHTS) as StopHighlightType[]).map((key) => {
-                    const meta = STOP_HIGHLIGHTS[key];
-                    const active = activeHighlight?.type === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => handleSelectHighlight(key)}
-                        className={`px-2 py-1.5 text-[11px] font-medium rounded-lg border transition-colors text-center ${
-                          active
-                            ? meta.buttonActiveClass
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {meta.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Day & Optional Tag (hidden for highlight milestones) */}
@@ -1234,7 +1311,13 @@ export const StopModal: React.FC<StopModalProps> = ({
               disabled={isSubmitting || isCompressingPhoto}
               className="px-5 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors"
             >
-              {isSubmitting ? 'Saving…' : initialStop ? 'Save Changes' : 'Add to Timetable'}
+              {isSubmitting
+                ? 'Saving…'
+                : initialStop
+                  ? 'Save Changes'
+                  : isBackup
+                    ? 'Add Backup Option'
+                    : 'Add to Timetable'}
             </button>
           </div>
         </form>

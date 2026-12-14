@@ -69,6 +69,7 @@ export interface TripStop {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  isBackup?: boolean;
   transitLegs?: TransitLeg[];
   createdByUid: string;
   createdAt?: Timestamp | null;
@@ -134,6 +135,7 @@ export interface MapStopItem {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  isBackup?: boolean;
   transitLegs?: TransitLeg[];
 }
 
@@ -170,6 +172,7 @@ export interface SharedTripStop {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  isBackup?: boolean;
   transitLegs?: TransitLeg[];
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

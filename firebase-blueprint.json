@@ -191,6 +191,9 @@
           "type": "string",
           "maxLength": 600
         },
+        "isBackup": {
+          "type": "boolean"
+        },
         "transitLegs": {
           "type": "array",
           "maxItems": 8,
@@ -486,6 +489,9 @@
         "notes": {
           "type": "string",
           "maxLength": 600
+        },
+        "isBackup": {
+          "type": "boolean"
         },
         "transitLegs": {
           "type": "array",

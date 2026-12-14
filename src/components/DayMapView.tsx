@@ -8,6 +8,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import {
   AlertCircle,
+  ArrowLeftRight,
   Clock,
   Edit3,
   ExternalLink,
@@ -29,6 +30,7 @@ interface DayMapViewProps {
   canEdit: boolean;
   onEditStop?: (stop: MapStopItem) => void;
   onAddStop: (day: number) => void;
+  onSwitchBackupToMain?: (backupStop: MapStopItem) => Promise<void>;
 }
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
@@ -65,10 +67,11 @@ function getPinPalette(
 }
 
 function createPinElement(
-  orderIndex: number,
+  labelText: string,
   bg: string,
   border: string,
-  isOpen: boolean
+  isOpen: boolean,
+  isBackup: boolean
 ): HTMLDivElement {
   const wrapper = document.createElement('div');
   wrapper.style.display = 'flex';
@@ -81,16 +84,23 @@ function createPinElement(
   wrapper.style.transform = isOpen ? 'scale(1.15)' : 'scale(1)';
 
   const badge = document.createElement('div');
-  badge.textContent = String(orderIndex);
+  badge.textContent = labelText;
   badge.style.minWidth = '28px';
   badge.style.height = '28px';
   badge.style.padding = '0 6px';
   badge.style.borderRadius = '8px';
-  badge.style.border = `2px solid ${border}`;
-  badge.style.backgroundColor = bg;
-  badge.style.color = '#ffffff';
+  if (isBackup) {
+    badge.style.border = '2px dashed #D97706';
+    badge.style.backgroundColor = '#FFFBEB';
+    badge.style.color = '#B45309';
+    badge.style.fontSize = '10px';
+  } else {
+    badge.style.border = `2px solid ${border}`;
+    badge.style.backgroundColor = bg;
+    badge.style.color = '#ffffff';
+    badge.style.fontSize = '12px';
+  }
   badge.style.fontWeight = '700';
-  badge.style.fontSize = '12px';
   badge.style.lineHeight = '1';
   badge.style.display = 'flex';
   badge.style.alignItems = 'center';
@@ -102,7 +112,7 @@ function createPinElement(
   tail.style.height = '0';
   tail.style.borderLeft = '6px solid transparent';
   tail.style.borderRight = '6px solid transparent';
-  tail.style.borderTop = `7px solid ${border}`;
+  tail.style.borderTop = `7px solid ${isBackup ? '#D97706' : border}`;
   tail.style.marginTop = '-1px';
 
   wrapper.appendChild(badge);
@@ -112,9 +122,10 @@ function createPinElement(
 
 function createInfoWindowNode(
   stop: MapStopItem,
-  orderIndex: number,
+  pinLabel: string,
   canEdit: boolean,
-  onEditClick?: () => void
+  onEditClick?: () => void,
+  onUseClick?: () => void
 ): HTMLDivElement {
   const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
   const mapsHref = buildGoogleMapsUrl(stop);
@@ -140,8 +151,8 @@ function createInfoWindowNode(
 
   const indexSpan = document.createElement('span');
   indexSpan.style.fontWeight = '600';
-  indexSpan.style.color = '#475569';
-  indexSpan.textContent = `#${orderIndex}`;
+  indexSpan.style.color = stop.isBackup ? '#b45309' : '#475569';
+  indexSpan.textContent = stop.isBackup ? 'Backup' : `#${pinLabel}`;
 
   topRow.appendChild(timeSpan);
   topRow.appendChild(indexSpan);
@@ -160,8 +171,8 @@ function createInfoWindowNode(
   catEl.style.marginTop = '2px';
   catEl.style.fontSize = '11px';
   catEl.style.fontWeight = '600';
-  catEl.style.color = '#1d4ed8';
-  catEl.textContent = catMeta.label;
+  catEl.style.color = stop.isBackup ? '#b45309' : '#1d4ed8';
+  catEl.textContent = stop.isBackup ? `Backup · ${catMeta.label}` : catMeta.label;
   root.appendChild(catEl);
 
   if (stop.formattedAddress) {
@@ -184,7 +195,7 @@ function createInfoWindowNode(
     root.appendChild(notesEl);
   }
 
-  if (mapsHref || (canEdit && onEditClick)) {
+  if (mapsHref || (canEdit && (onEditClick || onUseClick))) {
     const footer = document.createElement('div');
     footer.style.marginTop = '8px';
     footer.style.paddingTop = '8px';
@@ -209,6 +220,27 @@ function createInfoWindowNode(
       footer.appendChild(document.createElement('span'));
     }
 
+    const actionsGroup = document.createElement('div');
+    actionsGroup.style.display = 'flex';
+    actionsGroup.style.alignItems = 'center';
+    actionsGroup.style.gap = '8px';
+
+    if (stop.isBackup && canEdit && onUseClick) {
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.textContent = 'Use';
+      useBtn.style.fontSize = '11px';
+      useBtn.style.fontWeight = '600';
+      useBtn.style.color = '#b45309';
+      useBtn.style.background = '#fef3c7';
+      useBtn.style.border = 'none';
+      useBtn.style.borderRadius = '4px';
+      useBtn.style.padding = '2px 6px';
+      useBtn.style.cursor = 'pointer';
+      useBtn.addEventListener('click', onUseClick);
+      actionsGroup.appendChild(useBtn);
+    }
+
     if (canEdit && onEditClick) {
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
@@ -221,7 +253,11 @@ function createInfoWindowNode(
       editBtn.style.padding = '2px 4px';
       editBtn.style.cursor = 'pointer';
       editBtn.addEventListener('click', onEditClick);
-      footer.appendChild(editBtn);
+      actionsGroup.appendChild(editBtn);
+    }
+
+    if (actionsGroup.childNodes.length > 0) {
+      footer.appendChild(actionsGroup);
     }
 
     root.appendChild(footer);
@@ -282,6 +318,7 @@ class MapCanvasBoundary extends React.Component<
 
 const MapContentLayer: React.FC<{
   plottedStops: MapStopItem[];
+  mainOrderById: Record<string, number>;
   focusedStop: MapStopItem | null;
   selectedDay: number | 'all';
   onSelectStop: (id: string) => void;
@@ -289,8 +326,10 @@ const MapContentLayer: React.FC<{
   onCloseInfo: () => void;
   canEdit: boolean;
   onEditStop?: (stop: MapStopItem) => void;
+  onSwitchBackupToMain?: (backupStop: MapStopItem) => Promise<void>;
 }> = ({
   plottedStops,
+  mainOrderById,
   focusedStop,
   selectedDay,
   onSelectStop,
@@ -298,6 +337,7 @@ const MapContentLayer: React.FC<{
   onCloseInfo,
   canEdit,
   onEditStop,
+  onSwitchBackupToMain,
 }) => {
   const map = useMap();
   const mapsLibrary = useMapsLibrary('maps');
@@ -312,16 +352,20 @@ const MapContentLayer: React.FC<{
     onOpenInfo,
     onCloseInfo,
     onEditStop,
+    onSwitchBackupToMain,
   });
   callbacksRef.current = {
     onSelectStop,
     onOpenInfo,
     onCloseInfo,
     onEditStop,
+    onSwitchBackupToMain,
   };
 
   const stopsRef = useRef<MapStopItem[]>(plottedStops);
   stopsRef.current = plottedStops;
+  const mainOrderRef = useRef<Record<string, number>>(mainOrderById);
+  mainOrderRef.current = mainOrderById;
   const lastPinClickAtRef = useRef(0);
 
   const boundsSignature = useMemo(
@@ -329,7 +373,7 @@ const MapContentLayer: React.FC<{
       plottedStops
         .map(
           (s) =>
-            `${s.id}:${s.dayNumber}:${s.category}:${s.lat.toFixed(5)},${s.lng.toFixed(5)}:${s.placeName}`
+            `${s.id}:${s.dayNumber}:${s.category}:${s.isBackup ? 1 : 0}:${s.lat.toFixed(5)},${s.lng.toFixed(5)}:${s.placeName}`
         )
         .join('|'),
     [plottedStops]
@@ -379,9 +423,12 @@ const MapContentLayer: React.FC<{
       > = {};
 
       currentStops.forEach((stop, idx) => {
-        const orderIndex = idx + 1;
+        const isBackup = Boolean(stop.isBackup);
+        const mainOrder = mainOrderRef.current[stop.id] ?? idx + 1;
+        const pinLabel = isBackup ? 'Alt' : String(mainOrder);
+        const orderIndex = isBackup ? idx + 1 : mainOrder;
         const { bg, border } = getPinPalette(stop, selectedDay);
-        const pinEl = createPinElement(orderIndex, bg, border, false);
+        const pinEl = createPinElement(pinLabel, bg, border, false, isBackup);
 
         const onClick = (ev: Event) => {
           ev.stopPropagation();
@@ -394,8 +441,8 @@ const MapContentLayer: React.FC<{
         try {
           const marker = new markerLibrary.AdvancedMarkerElement({
             position: { lat: stop.lat, lng: stop.lng },
-            title: `${orderIndex}. ${stop.placeName}`,
-            zIndex: orderIndex,
+            title: isBackup ? `Backup: ${stop.placeName}` : `${mainOrder}. ${stop.placeName}`,
+            zIndex: isBackup ? 1 : 10 + mainOrder,
           });
           marker.append(pinEl);
           marker.map = map;
@@ -517,14 +564,19 @@ const MapContentLayer: React.FC<{
       return;
     }
 
-    const orderIndex =
-      stopsRef.current.findIndex((s) => s.id === focusedStop.id) + 1;
+    const mainOrder = mainOrderRef.current[focusedStop.id];
+    const pinLabel = focusedStop.isBackup
+      ? 'Alt'
+      : String(mainOrder ?? stopsRef.current.findIndex((s) => s.id === focusedStop.id) + 1);
     const node = createInfoWindowNode(
       focusedStop,
-      orderIndex > 0 ? orderIndex : 1,
+      pinLabel,
       canEdit,
       callbacksRef.current.onEditStop
         ? () => callbacksRef.current.onEditStop?.(focusedStop)
+        : undefined,
+      focusedStop.isBackup && callbacksRef.current.onSwitchBackupToMain
+        ? () => void callbacksRef.current.onSwitchBackupToMain?.(focusedStop)
         : undefined
     );
 
@@ -560,8 +612,10 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
   canEdit,
   onEditStop,
   onAddStop,
+  onSwitchBackupToMain,
 }) => {
   const apiStatus = useApiLoadingStatus();
+  const [switchingBackupId, setSwitchingBackupId] = useState<string | null>(null);
 
   const placeStops = useMemo(
     () => stops.filter((s) => s.category !== 'transit'),
@@ -572,6 +626,18 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
     () => placeStops.filter(isValidCoordStop),
     [placeStops]
   );
+
+  const mainOrderById = useMemo(() => {
+    const map: Record<string, number> = {};
+    let n = 0;
+    for (const s of plottedStops) {
+      if (!s.isBackup) {
+        n += 1;
+        map[s.id] = n;
+      }
+    }
+    return map;
+  }, [plottedStops]);
 
   const unmappedStops = useMemo(
     () => placeStops.filter((s) => !isValidCoordStop(s)),
@@ -695,6 +761,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
             >
               <MapContentLayer
                 plottedStops={plottedStops}
+                mainOrderById={mainOrderById}
                 focusedStop={focusedStop}
                 selectedDay={selectedDay}
                 onSelectStop={onSelectStop}
@@ -702,6 +769,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                 onCloseInfo={() => setOpenInfoId(null)}
                 canEdit={canEdit}
                 onEditStop={onEditStop}
+                onSwitchBackupToMain={onSwitchBackupToMain}
               />
             </GoogleMap>
           </div>
@@ -717,6 +785,8 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
           {placeStops.map((stop) => {
             const plottedIdx = plottedStops.findIndex((p) => p.id === stop.id);
             const hasPin = plottedIdx >= 0;
+            const isBackup = Boolean(stop.isBackup);
+            const mainNum = mainOrderById[stop.id];
             const isSelected = openInfoId === stop.id;
             const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
             const dayColor = DAY_COLORS[(stop.dayNumber - 1) % DAY_COLORS.length];
@@ -729,7 +799,9 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                 className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border transition-colors ${
                   isSelected
                     ? 'border-blue-500 bg-blue-50/70'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                    : isBackup
+                      ? 'border-amber-200/80 bg-amber-50/40 hover:bg-amber-50/70'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
                 }`}
               >
                 <button
@@ -743,14 +815,16 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                   className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                 >
                   <span
-                    style={hasPin ? { backgroundColor: badgeBg } : undefined}
+                    style={hasPin && !isBackup ? { backgroundColor: badgeBg } : undefined}
                     className={`w-6 h-6 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                      hasPin
-                        ? 'text-white'
-                        : 'bg-slate-100 text-slate-400 border border-slate-200'
+                      !hasPin
+                        ? 'bg-slate-100 text-slate-400 border border-slate-200'
+                        : isBackup
+                          ? 'bg-amber-50 text-amber-800 border border-dashed border-amber-400 text-[10px]'
+                          : 'text-white'
                     }`}
                   >
-                    {hasPin ? plottedIdx + 1 : '—'}
+                    {!hasPin ? '—' : isBackup ? 'Alt' : mainNum ?? plottedIdx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-slate-900 truncate">
@@ -762,6 +836,11 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                         {selectedDay === 'all' ? `D${stop.dayNumber} · ` : ''}
                         {stop.startTime}
                       </span>
+                      {isBackup && (
+                        <span className="font-sans font-semibold text-amber-700">
+                          · Backup
+                        </span>
+                      )}
                       {!hasPin && (
                         <span className="font-sans text-amber-700">· No pin</span>
                       )}
@@ -770,6 +849,26 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                 </button>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {canEdit && isBackup && onSwitchBackupToMain && (
+                    <button
+                      type="button"
+                      disabled={switchingBackupId === stop.id}
+                      onClick={() => {
+                        setSwitchingBackupId(stop.id);
+                        void onSwitchBackupToMain(stop).finally(() => {
+                          setSwitchingBackupId((curr) =>
+                            curr === stop.id ? null : curr
+                          );
+                        });
+                      }}
+                      title="Use this place as main plan"
+                      aria-label={`Use ${stop.placeName} as main plan`}
+                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors disabled:opacity-50"
+                    >
+                      <ArrowLeftRight className="w-3 h-3" />
+                      <span>Use</span>
+                    </button>
+                  )}
                   {hasPin && stopMapsUrl && (
                     <a
                       href={stopMapsUrl}

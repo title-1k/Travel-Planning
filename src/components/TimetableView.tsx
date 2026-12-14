@@ -37,6 +37,8 @@ interface TimetableViewProps {
   onSelectStop: (id: string) => void;
   canEdit: boolean;
   onAddStop: (day: number) => void;
+  onAddBackupStop?: (anchorStop: MapStopItem) => void;
+  onSwitchBackupToMain?: (backupStop: MapStopItem) => Promise<void>;
   onOpenTravelPair?: (pair: TravelPairSelection) => void;
   onEditStop?: (stop: MapStopItem) => void;
   onDeleteStop?: (stop: MapStopItem) => void;
@@ -93,6 +95,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onSelectStop,
   canEdit,
   onAddStop,
+  onAddBackupStop,
+  onSwitchBackupToMain,
   onOpenTravelPair,
   onEditStop,
   onDeleteStop,
@@ -124,6 +128,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     targetSlotDay: number | null;
   } | null>(null);
   const [isSwapping, setIsSwapping] = useState(false);
+  const [switchingBackupId, setSwitchingBackupId] = useState<string | null>(null);
 
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
   const tableWrapperRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -244,6 +249,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
     const rows: RowSnapshot[] = [];
     for (const s of list) {
+      if (s.isBackup) continue;
       const el = rowRefs.current.get(s.id);
       if (!el || el.dataset.stopId !== s.id) continue;
       const r = el.getBoundingClientRect();
@@ -645,6 +651,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           canEdit={canEdit}
           onEditStop={onEditStop}
           onAddStop={onAddStop}
+          onSwitchBackupToMain={onSwitchBackupToMain}
         />
       ) : (() => {
         const renderDayTable = (dayStops: MapStopItem[], dayNumber: number) => {
@@ -706,7 +713,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     <th className="hidden sm:table-cell py-2 px-3 sm:w-[180px] lg:w-[240px]">
                       Location
                     </th>
-                    <th className="py-2 px-2 sm:px-4 w-[62px] sm:w-[104px] text-right whitespace-nowrap">
+                    <th className="py-2 px-2 sm:px-4 w-[84px] sm:w-[136px] text-right whitespace-nowrap">
                       <span className="sr-only sm:not-sr-only">Actions</span>
                     </th>
                   </tr>
@@ -724,14 +731,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     );
                     const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
                     const isTransit = stop.category === 'transit';
+                    const isBackup = Boolean(stop.isBackup && !isTransit);
                     const travelInfo = isTransit ? parseTravelStopTitle(stop.placeName) : null;
                     const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
                     const travelDuration = isTransit
                       ? formatTravelDuration(stop.startTime, stop.endTime)
                       : '';
-                    const highlight = !isTransit
-                      ? detectStopHighlight(stop.placeName, stop.notes)
-                      : null;
+                    const highlight =
+                      !isTransit && !isBackup
+                        ? detectStopHighlight(stop.placeName, stop.notes)
+                        : null;
                     const isPinnedMilestone =
                       highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
 
@@ -740,14 +749,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     if (isTransit) {
                       for (let i = idx - 1; i >= 0; i -= 1) {
                         const candidate = dayStops[i];
-                        if (candidate.category !== 'transit') {
+                        if (candidate.category !== 'transit' && !candidate.isBackup) {
                           transitPrevPlace = candidate;
                           break;
                         }
                       }
                       for (let i = idx + 1; i < dayStops.length; i += 1) {
                         const candidate = dayStops[i];
-                        if (candidate.category !== 'transit') {
+                        if (candidate.category !== 'transit' && !candidate.isBackup) {
                           transitNextPlace = candidate;
                           break;
                         }
@@ -771,7 +780,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     );
                     const isCompactTransit = isTransit && !travelMode;
 
-                    const rowCanDrag = canDrag && !isPinnedMilestone;
+                    const rowCanDrag = canDrag && !isPinnedMilestone && !isBackup;
 
                     let shiftY = 0;
                     if (
@@ -814,7 +823,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             if (el) rowRefs.current.set(stop.id, el);
                             else rowRefs.current.delete(stop.id);
                           }}
-                          data-stop-id={isPinnedMilestone ? undefined : stop.id}
+                          data-stop-id={isPinnedMilestone || isBackup ? undefined : stop.id}
                           onPointerDown={
                             rowCanDrag ? (e) => startHoldWatch(e, stop.id, false) : undefined
                           }
@@ -845,7 +854,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                       ? travelMode
                                         ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
                                         : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
-                                      : 'relative z-10 bg-white hover:bg-slate-50'
+                                      : isBackup
+                                        ? 'relative z-10 bg-amber-50/45 hover:bg-amber-50/75'
+                                        : 'relative z-10 bg-white hover:bg-slate-50'
                           }`}
                         >
                           <td
@@ -890,14 +901,22 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                   <>
                                     <div
                                       className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
-                                        highlight ? 'text-white' : 'text-slate-900'
+                                        highlight
+                                          ? 'text-white'
+                                          : isBackup
+                                            ? 'text-amber-800/85'
+                                            : 'text-slate-900'
                                       }`}
                                     >
-                                      {stop.startTime}
+                                      {isBackup ? `↳ ${stop.startTime}` : stop.startTime}
                                     </div>
                                     <div
                                       className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
-                                        highlight ? highlight.subTextClass : 'text-slate-500'
+                                        highlight
+                                          ? highlight.subTextClass
+                                          : isBackup
+                                            ? 'text-amber-700/70 pl-3'
+                                            : 'text-slate-500'
                                       }`}
                                     >
                                       {stop.endTime}
@@ -1122,6 +1141,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                       )}
                                     </div>
                                     <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                                      {isBackup && (
+                                        <>
+                                          <span className="font-semibold text-amber-700">
+                                            Backup
+                                          </span>
+                                          <span aria-hidden="true">·</span>
+                                        </>
+                                      )}
                                       <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
                                       {(stop.formattedAddress || stop.notes) && (
                                         <>
@@ -1199,6 +1226,47 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               </button>
                             ) : (
                               <div className="inline-flex items-center gap-0.5 sm:gap-1">
+                                {canEdit && isBackup && onSwitchBackupToMain && (
+                                  <button
+                                    type="button"
+                                    disabled={switchingBackupId === stop.id}
+                                    onClick={() => {
+                                      setSwitchingBackupId(stop.id);
+                                      void onSwitchBackupToMain(stop).finally(() => {
+                                        setSwitchingBackupId((curr) =>
+                                          curr === stop.id ? null : curr
+                                        );
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
+                                    title="Use this place as main plan"
+                                    aria-label={`Use ${stop.placeName} as main plan`}
+                                  >
+                                    <ArrowLeftRight className="w-3 h-3" />
+                                    <span className="hidden sm:inline">
+                                      {switchingBackupId === stop.id ? 'Switching…' : 'Use'}
+                                    </span>
+                                  </button>
+                                )}
+                                {canEdit &&
+                                  !isTransit &&
+                                  !isBackup &&
+                                  !isPinnedMilestone &&
+                                  onAddBackupStop && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTravelMode(false);
+                                        onAddBackupStop(stop);
+                                      }}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 rounded-md transition-colors whitespace-nowrap"
+                                      title="Add backup option for this time slot"
+                                      aria-label={`Add backup option for ${stop.placeName}`}
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span className="hidden sm:inline">Alt</span>
+                                    </button>
+                                  )}
                                 {canEdit && onEditStop && (
                                   <button
                                     type="button"

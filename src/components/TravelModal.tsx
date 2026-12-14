@@ -147,7 +147,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const dayPlaces = useMemo(
     () =>
       existingStops.filter(
-        (s) => s.dayNumber === dayNumber && s.category !== 'transit'
+        (s) => s.dayNumber === dayNumber && s.category !== 'transit' && !s.isBackup
       ),
     [existingStops, dayNumber]
   );
@@ -202,7 +202,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setMode('Car');
     setNotes('');
     const places = existingStops.filter(
-      (s) => s.dayNumber === defaultDay && s.category !== 'transit'
+      (s) => s.dayNumber === defaultDay && s.category !== 'transit' && !s.isBackup
     );
     if (places.length >= 2) {
       const from = places[places.length - 2];
@@ -265,7 +265,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     const toNewStartMins = travelEndMins;
     const toNewEndMins = Math.min(23 * 60 + 59, toNewStartMins + toOwnDuration);
 
-    const dayStops = existingStops.filter((s) => s.dayNumber === dayNumber);
+    const dayStops = existingStops.filter((s) => s.dayNumber === dayNumber && !s.isBackup);
     const toIdx = dayStops.findIndex((s) => s.id === toPlace.id);
 
     const shifts: TravelStopShiftUpdate[] = [];
@@ -328,7 +328,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setManualCalcRequested(false);
     lastAutoCalcKeyRef.current = null;
     const places = existingStops.filter(
-      (s) => s.dayNumber === nextDay && s.category !== 'transit'
+      (s) => s.dayNumber === nextDay && s.category !== 'transit' && !s.isBackup
     );
     if (places.length >= 2) {
       const from = places[places.length - 2];
