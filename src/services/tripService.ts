@@ -1585,6 +1585,8 @@ export async function addTripStop(
     let flowMode: 'full' | 'preserve-edits' = 'preserve-edits';
     let anchorStartMins: number | undefined;
 
+    const removedTransitIds: string[] = [];
+
     if (insertBetween && (insertBetween.afterStopId || insertBetween.beforeStopId) && sameDayExisting.length > 0) {
       const sortedDay = sortDayStopsChronologically(sameDayExisting);
       const afterIdx = insertBetween.afterStopId
@@ -1596,9 +1598,11 @@ export async function addTripStop(
 
       const working = [...sortedDay];
       // Remove any existing transit rows sitting between the anchor pair so new legs generate cleanly
+      // (and record their IDs so they are deleted from Firestore in the same batch)
       if (afterIdx >= 0 && beforeIdx > afterIdx + 1) {
         for (let i = beforeIdx - 1; i > afterIdx; i -= 1) {
           if (working[i].category === 'transit') {
+            removedTransitIds.push(working[i].id);
             working.splice(i, 1);
           }
         }
@@ -1657,13 +1661,14 @@ export async function addTripStop(
       resolvedDurationsByPair,
     });
 
+    const allDeletes = Array.from(new Set([...plan.deletes, ...removedTransitIds]));
     const createdNew = plan.creates.find((s) => s.id === stopId) ?? newStop;
     const otherCreates = plan.creates.filter((s) => s.id !== stopId);
 
     if (
       otherCreates.length === 0 &&
       plan.updates.length === 0 &&
-      plan.deletes.length === 0
+      allDeletes.length === 0
     ) {
       await setDoc(doc(db, 'trips', tripId, 'stops', stopId), {
         tripId,
@@ -1711,13 +1716,13 @@ export async function addTripStop(
           updatedAt: serverTimestamp(),
         });
       }
-      for (const delId of plan.deletes) {
+      for (const delId of allDeletes) {
         batch.delete(doc(db, 'trips', tripId, 'stops', delId));
       }
       const changedMainPairs = collectChangedMainStopPairs(
         existingStops,
         plan.updates,
-        new Set(plan.deletes)
+        new Set(allDeletes)
       );
       syncBackupsForMainTimeChanges(batch, tripId, existingStops, changedMainPairs);
       await batch.commit();
