@@ -134,33 +134,32 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     viewMode === 'list' && showDragColumn && visibleStops.length >= 2 && !insertMode
   );
 
-  // Smooth swipe-left-to-delete state
-  const [swipeState, setSwipeState] = useState<{
+  // Haptic Touch (long-press / right-click) context menu state
+  const [pressingStopId, setPressingStopId] = useState<string | null>(null);
+  const [hapticMenu, setHapticMenu] = useState<{
     stopId: string;
-    dayNumber: number;
-    offsetX: number;
-    rowTop: number;
-    rowHeight: number;
-    deleting: boolean;
-    settling: boolean;
+    rectTop: number;
+    rectBottom: number;
+    rectLeft: number;
+    rectWidth: number;
+    rectHeight: number;
+    openUpward: boolean;
+    openedAt: number;
   } | null>(null);
-  const swipeGestureRef = useRef<{
+  const hapticTimerRef = useRef<number | null>(null);
+  const pressVisualTimerRef = useRef<number | null>(null);
+  const hapticPendingRef = useRef<{
     pointerId: number;
     stopId: string;
-    dayNumber: number;
     startX: number;
     startY: number;
-    active: boolean;
-    cancelled: boolean;
-    rowTop: number;
-    rowHeight: number;
-    offsetX: number;
   } | null>(null);
-  const swipeTimerRef = useRef<number | null>(null);
-  const onDeleteStopRef = useRef(onDeleteStop);
-  onDeleteStopRef.current = onDeleteStop;
+  const hapticMenuRef = useRef(hapticMenu);
+  hapticMenuRef.current = hapticMenu;
   const insertModeRef = useRef(insertMode);
   insertModeRef.current = insertMode;
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
 
   // Hold-and-drag state (supports both iPhone touch long-press & desktop mouse)
   const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
@@ -482,14 +481,80 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     }
   };
 
+  const clearHapticTimers = () => {
+    if (hapticTimerRef.current !== null) {
+      window.clearTimeout(hapticTimerRef.current);
+      hapticTimerRef.current = null;
+    }
+    if (pressVisualTimerRef.current !== null) {
+      window.clearTimeout(pressVisualTimerRef.current);
+      pressVisualTimerRef.current = null;
+    }
+    setPressingStopId(null);
+  };
+
+  const closeHapticMenu = () => {
+    setHapticMenu(null);
+    hapticMenuRef.current = null;
+  };
+
+  const openHapticMenuForStop = (stopId: string) => {
+    const el = rowRefs.current.get(stopId);
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const estimatedMenuHeight = 196;
+    const spaceBelow = vh - rect.bottom;
+    const openUpward = spaceBelow < estimatedMenuHeight && rect.top > spaceBelow;
+
+    try {
+      navigator.vibrate?.(18);
+    } catch {
+      // Vibration API unavailable
+    }
+
+    suppressClickRef.current = true;
+    const nextMenu = {
+      stopId,
+      rectTop: rect.top,
+      rectBottom: rect.bottom,
+      rectLeft: rect.left,
+      rectWidth: rect.width,
+      rectHeight: rect.height,
+      openUpward,
+      openedAt: Date.now(),
+    };
+    hapticMenuRef.current = nextMenu;
+    setHapticMenu(nextMenu);
+    setFabOpen(false);
+    setPressingStopId(null);
+  };
+
   useEffect(() => {
     return () => {
       clearHoldTimer();
-      if (swipeTimerRef.current !== null) {
-        window.clearTimeout(swipeTimerRef.current);
-      }
+      clearHapticTimers();
     };
   }, []);
+
+  useEffect(() => {
+    if (!hapticMenu) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeHapticMenu();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [hapticMenu]);
+
+  useEffect(() => {
+    if (hapticMenuRef.current) {
+      closeHapticMenu();
+    }
+  }, [viewMode, selectedDay, insertMode]);
 
   // Gentle edge auto-scroll while dragging near top or bottom of viewport
   useEffect(() => {
@@ -554,44 +619,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   // Global pointer tracking while holding/dragging
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
-      // Handle horizontal swipe-left-to-delete before drag hold engages
-      const sw = swipeGestureRef.current;
-      if (sw && e.pointerId === sw.pointerId && !draggingStopIdRef.current && !sw.cancelled) {
-        const dx = e.clientX - sw.startX;
-        const dy = e.clientY - sw.startY;
-        if (!sw.active) {
-          if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
-            sw.cancelled = true;
-          } else if (dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-            sw.active = true;
-            clearHoldTimer();
-            holdPendingRef.current = null;
-            suppressClickRef.current = true;
-            const el = rowRefs.current.get(sw.stopId);
-            const wrapper = tableWrapperRefs.current.get(sw.dayNumber);
-            if (el && wrapper) {
-              const r = el.getBoundingClientRect();
-              const wr = wrapper.getBoundingClientRect();
-              sw.rowTop = r.top - wr.top;
-              sw.rowHeight = r.height;
-            }
-          }
-        }
-        if (sw.active) {
-          const raw = dx >= 0 ? 0 : dx;
-          const clamped =
-            raw < -96 ? Math.max(-140, -96 + (raw + 96) * 0.35) : raw;
-          sw.offsetX = clamped;
-          setSwipeState({
-            stopId: sw.stopId,
-            dayNumber: sw.dayNumber,
-            offsetX: clamped,
-            rowTop: sw.rowTop,
-            rowHeight: sw.rowHeight,
-            deleting: false,
-            settling: false,
-          });
-          return;
+      // Cancel Haptic Touch hold if the user moves/scrolls before menu triggers
+      const hPending = hapticPendingRef.current;
+      if (hPending && e.pointerId === hPending.pointerId && !hapticMenuRef.current) {
+        const dist = Math.hypot(e.clientX - hPending.startX, e.clientY - hPending.startY);
+        if (dist > 8) {
+          clearHapticTimers();
+          hapticPendingRef.current = null;
         }
       }
 
@@ -655,56 +689,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     };
 
     const finishPointer = (shouldCommitSwap: boolean, e: PointerEvent) => {
-      const sw = swipeGestureRef.current;
-      if (sw && e.pointerId === sw.pointerId) {
-        swipeGestureRef.current = null;
-        if (sw.active) {
-          clearHoldTimer();
-          holdPendingRef.current = null;
-          const shouldDelete = shouldCommitSwap && sw.offsetX <= -78 && Boolean(onDeleteStopRef.current);
-          const stopToDelete = shouldDelete
-            ? visibleStopsRef.current.find((s) => s.id === sw.stopId) ?? null
-            : null;
-
-          if (swipeTimerRef.current !== null) {
-            window.clearTimeout(swipeTimerRef.current);
-          }
-
-          if (stopToDelete && onDeleteStopRef.current) {
-            const slideWidth = Math.max(window.innerWidth, 420);
-            setSwipeState({
-              stopId: sw.stopId,
-              dayNumber: sw.dayNumber,
-              offsetX: -slideWidth,
-              rowTop: sw.rowTop,
-              rowHeight: sw.rowHeight,
-              deleting: true,
-              settling: true,
-            });
-            swipeTimerRef.current = window.setTimeout(() => {
-              onDeleteStopRef.current?.(stopToDelete);
-              setSwipeState(null);
-              swipeTimerRef.current = null;
-            }, 220);
-          } else {
-            setSwipeState({
-              stopId: sw.stopId,
-              dayNumber: sw.dayNumber,
-              offsetX: 0,
-              rowTop: sw.rowTop,
-              rowHeight: sw.rowHeight,
-              deleting: false,
-              settling: true,
-            });
-            swipeTimerRef.current = window.setTimeout(() => {
-              setSwipeState(null);
-              swipeTimerRef.current = null;
-            }, 220);
-          }
-
+      const hPending = hapticPendingRef.current;
+      if (hPending && e.pointerId === hPending.pointerId) {
+        hapticPendingRef.current = null;
+        clearHapticTimers();
+        if (hapticMenuRef.current) {
           window.setTimeout(() => {
             suppressClickRef.current = false;
-          }, 120);
+          }, 180);
           return;
         }
       }
@@ -764,7 +756,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     const handleCancel = (e: PointerEvent) => finishPointer(false, e);
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (draggingStopIdRef.current || swipeGestureRef.current?.active) {
+      if (draggingStopIdRef.current) {
         e.preventDefault();
       }
     };
@@ -825,14 +817,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     }, delayMs);
   };
 
-  const startRowPointerDown = (
+  const startHapticWatch = (
     e: React.PointerEvent,
-    stopId: string,
-    dayNumber: number,
-    allowDrag: boolean,
-    allowSwipe: boolean
+    stopId: string
   ) => {
-    if (isSwapping || insertModeRef.current) return;
+    if (!canEditRef.current || isSwapping || insertModeRef.current || draggingStopIdRef.current) {
+      return;
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     const target = e.target as HTMLElement | null;
@@ -840,24 +831,42 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       return;
     }
 
-    if (allowSwipe && !swipeState?.deleting) {
-      swipeGestureRef.current = {
-        pointerId: e.pointerId,
-        stopId,
-        dayNumber,
-        startX: e.clientX,
-        startY: e.clientY,
-        active: false,
-        cancelled: false,
-        rowTop: 0,
-        rowHeight: 0,
-        offsetX: 0,
-      };
-    }
+    clearHapticTimers();
+    hapticPendingRef.current = {
+      pointerId: e.pointerId,
+      stopId,
+      startX: e.clientX,
+      startY: e.clientY,
+    };
 
-    if (allowDrag) {
-      startHoldWatch(e, stopId, false);
+    // Subtle press-in feedback before the context menu pops open
+    pressVisualTimerRef.current = window.setTimeout(() => {
+      const pending = hapticPendingRef.current;
+      if (!pending || pending.stopId !== stopId) return;
+      setPressingStopId(stopId);
+    }, 90);
+
+    hapticTimerRef.current = window.setTimeout(() => {
+      const pending = hapticPendingRef.current;
+      if (!pending || pending.stopId !== stopId) return;
+      hapticPendingRef.current = null;
+      openHapticMenuForStop(stopId);
+    }, 360);
+  };
+
+  const handleRowContextMenu = (
+    e: React.MouseEvent,
+    stopId: string
+  ) => {
+    if (!canEditRef.current || insertModeRef.current || draggingStopIdRef.current) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea')) {
+      return;
     }
+    e.preventDefault();
+    clearHapticTimers();
+    hapticPendingRef.current = null;
+    openHapticMenuForStop(stopId);
   };
 
   const toMinutesLocal = (hhmm: string): number => {
@@ -1129,30 +1138,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               }}
               className="relative bg-white overflow-x-clip"
             >
-              {/* Red swipe-to-delete reveal backdrop */}
-              {swipeState && swipeState.dayNumber === dayNumber && (
-                <div
-                  aria-hidden="true"
-                  style={{
-                    top: `${swipeState.rowTop}px`,
-                    height: `${swipeState.rowHeight}px`,
-                  }}
-                  className={`absolute inset-x-0 z-0 bg-red-600 flex items-center justify-end pr-4 sm:pr-6 pointer-events-none transition-opacity duration-150 ${
-                    Math.abs(swipeState.offsetX) > 4 ? 'opacity-100' : 'opacity-0'
-                  }`}
-                >
-                  <div
-                    className={`flex items-center gap-1.5 text-white font-semibold text-xs transition-transform duration-150 ${
-                      swipeState.offsetX <= -78 || swipeState.deleting
-                        ? 'scale-110'
-                        : 'scale-95 opacity-90'
-                    }`}
-                  >
-                    <Trash2 className="w-4 h-4 sm:w-5 sm:h-5" />
-                    <span>Delete</span>
-                  </div>
-                </div>
-              )}
               {showInsertLine && dragBox && dragBox.insertLineTop !== null && (
                 <div
                   aria-hidden="true"
@@ -1270,15 +1255,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     const isCompactRow = isCompactTransit || isBackup;
 
                     const rowCanDrag = canDrag && !isPinnedMilestone && !isBackup;
-                    const rowCanSwipe = Boolean(
-                      canEdit &&
-                        onDeleteStop &&
-                        !insertMode &&
-                        !draggingStopId &&
-                        (!isTransit || !isRequiredTransit)
-                    );
-                    const isSwiped = swipeState?.stopId === stop.id;
-                    const swipeOffsetX = isSwiped ? swipeState.offsetX : 0;
+                    const rowCanHaptic = Boolean(canEdit && !insertMode && !draggingStopId);
+                    const isPressing = pressingStopId === stop.id;
+                    const isHapticTarget = hapticMenu?.stopId === stop.id;
 
                     let shiftY = 0;
                     if (
@@ -1304,23 +1283,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     }
 
                     const rowStyle: React.CSSProperties = {
-                      ...(rowCanDrag ? { WebkitTouchCallout: 'none' } : {}),
-                      ...(rowCanSwipe ? { touchAction: 'pan-y' } : {}),
-                      ...(isSwiped
+                      ...(rowCanDrag || rowCanHaptic ? { WebkitTouchCallout: 'none' } : {}),
+                      ...(draggingStopId
                         ? {
-                            transform: `translate3d(${swipeOffsetX}px, 0, 0)`,
-                            opacity: swipeState?.deleting ? 0 : 1,
-                            transition: swipeState?.settling
-                              ? 'transform 220ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 200ms ease'
-                              : 'none',
+                            transform: `translate3d(0, ${shiftY}px, 0)`,
+                            transition:
+                              'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
                           }
-                        : draggingStopId
+                        : isPressing
                           ? {
-                              transform: `translate3d(0, ${shiftY}px, 0)`,
-                              transition:
-                                'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
+                              transform: 'scale(0.985)',
+                              transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1)',
                             }
-                          : {}),
+                          : {
+                              transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
+                            }),
                     };
 
                     const mainPos = mainPlaceIndices.indexOf(idx);
@@ -1352,15 +1329,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           }}
                           data-stop-id={isPinnedMilestone || isBackup ? undefined : stop.id}
                           onPointerDown={
-                            rowCanDrag || rowCanSwipe
-                              ? (e) =>
-                                  startRowPointerDown(
-                                    e,
-                                    stop.id,
-                                    stop.dayNumber,
-                                    rowCanDrag,
-                                    rowCanSwipe
-                                  )
+                            rowCanHaptic
+                              ? (e) => startHapticWatch(e, stop.id)
+                              : undefined
+                          }
+                          onContextMenu={
+                            rowCanHaptic
+                              ? (e) => handleRowContextMenu(e, stop.id)
                               : undefined
                           }
                           onClick={() => {
@@ -1380,19 +1355,19 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           className={`cursor-pointer ${
                             isDragged
                               ? 'opacity-0 pointer-events-none relative z-0'
-                              : highlight
-                                ? `relative z-10 ${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
-                                : isSelected
-                                  ? 'relative z-10 bg-blue-50'
-                                  : isTransit
-                                    ? editMode || isSwiped
-                                      ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
-                                      : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
-                                    : isBackup
-                                      ? isSwiped
-                                        ? 'relative z-10 bg-amber-50'
-                                        : 'relative z-10 bg-amber-50/45 hover:bg-amber-50/75'
-                                      : 'relative z-10 bg-white hover:bg-slate-50'
+                              : isHapticTarget
+                                ? 'opacity-25 relative z-0'
+                                : highlight
+                                  ? `relative z-10 ${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
+                                  : isSelected
+                                    ? 'relative z-10 bg-blue-50'
+                                    : isTransit
+                                      ? editMode
+                                        ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
+                                        : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
+                                      : isBackup
+                                        ? 'relative z-10 bg-amber-50/45 hover:bg-amber-50/75'
+                                        : 'relative z-10 bg-white hover:bg-slate-50'
                           }`}
                         >
                           <td
@@ -1865,7 +1840,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           return (
             <div
               className={`w-full divide-y divide-slate-200 ${
-                canDrag ? 'select-none' : ''
+                canDrag || canEdit ? 'select-none' : ''
               } ${canEdit ? 'pb-24' : ''}`}
             >
               {days.map((dayNum) => {
@@ -1925,7 +1900,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         }
 
         return (
-          <div className={`w-full ${canDrag ? 'select-none' : ''} ${canEdit ? 'pb-24' : ''}`}>
+          <div className={`w-full ${canDrag || canEdit ? 'select-none' : ''} ${canEdit ? 'pb-24' : ''}`}>
             {renderDayHeader(selectedDay)}
             {visibleStops.length === 0 ? (
               <div className="p-6 sm:p-10 text-center">
@@ -2185,6 +2160,342 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               >
                 <span>{targetBadge}</span>
               </span>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* iOS-Style Haptic Touch Context Menu */}
+      {hapticMenu && canEdit && (() => {
+        const menuStop = stops.find((s) => s.id === hapticMenu.stopId);
+        if (!menuStop) return null;
+
+        const isTransit = menuStop.category === 'transit';
+        const isBackup = Boolean(menuStop.isBackup && !isTransit);
+        const travelInfo = isTransit ? parseTravelStopTitle(menuStop.placeName) : null;
+        const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
+        const travelDuration = isTransit
+          ? formatTravelDuration(menuStop.startTime, menuStop.endTime)
+          : '';
+        const highlight =
+          !isTransit && !isBackup
+            ? detectStopHighlight(menuStop.placeName, menuStop.notes)
+            : null;
+        const isPinnedMilestone =
+          highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
+        const catMeta = CATEGORY_META[menuStop.category] ?? CATEGORY_META.sightseeing;
+
+        let transitPrevPlace: MapStopItem | null = null;
+        let transitNextPlace: MapStopItem | null = null;
+        if (isTransit) {
+          const dayStops = stops.filter((s) => s.dayNumber === menuStop.dayNumber);
+          const idx = dayStops.findIndex((s) => s.id === menuStop.id);
+          if (idx >= 0) {
+            for (let i = idx - 1; i >= 0; i -= 1) {
+              const candidate = dayStops[i];
+              if (candidate.category !== 'transit' && !candidate.isBackup) {
+                transitPrevPlace = candidate;
+                break;
+              }
+            }
+            for (let i = idx + 1; i < dayStops.length; i += 1) {
+              const candidate = dayStops[i];
+              if (candidate.category !== 'transit' && !candidate.isBackup) {
+                transitNextPlace = candidate;
+                break;
+              }
+            }
+          }
+        }
+        const isRequiredTransit = Boolean(
+          isTransit &&
+            transitPrevPlace &&
+            transitNextPlace &&
+            !(
+              detectStopHighlight(transitPrevPlace.placeName, transitPrevPlace.notes)
+                ?.type === 'start_trip' &&
+              detectStopHighlight(transitNextPlace.placeName, transitNextPlace.notes)
+                ?.type === 'arrive_home'
+            )
+        );
+
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+        const horizontalPad = 12;
+        const previewWidth = Math.min(vw - horizontalPad * 2, Math.max(260, hapticMenu.rectWidth));
+        const previewLeft = Math.max(
+          horizontalPad,
+          Math.min(vw - horizontalPad - previewWidth, hapticMenu.rectLeft)
+        );
+        const menuWidth = Math.min(268, previewWidth);
+        const previewHeight = Math.max(54, Math.min(120, hapticMenu.rectHeight));
+
+        const menuEstimatedHeight = isTransit
+          ? (transitPrevPlace && transitNextPlace ? 52 : 0) + (!isRequiredTransit ? 52 : 0)
+          : isPinnedMilestone
+            ? 104
+            : 156;
+        const gap = 10;
+        const topEdgePad = 16;
+        const bottomEdgePad = 20;
+
+        let previewTop = hapticMenu.rectTop;
+        let openUpward = hapticMenu.openUpward;
+
+        if (openUpward) {
+          const minTopForPreview = topEdgePad + menuEstimatedHeight + gap;
+          previewTop = Math.max(
+            minTopForPreview,
+            Math.min(vh - bottomEdgePad - previewHeight, previewTop)
+          );
+        } else {
+          const maxTopForPreview = vh - bottomEdgePad - menuEstimatedHeight - gap - previewHeight;
+          previewTop = Math.max(topEdgePad, Math.min(maxTopForPreview, previewTop));
+          if (previewTop < topEdgePad) {
+            previewTop = topEdgePad;
+          }
+        }
+
+        const menuTop = openUpward
+          ? Math.max(topEdgePad, previewTop - gap - menuEstimatedHeight)
+          : Math.min(vh - bottomEdgePad - menuEstimatedHeight, previewTop + previewHeight + gap);
+
+        const menuLeft = Math.max(
+          horizontalPad,
+          Math.min(vw - horizontalPad - menuWidth, previewLeft)
+        );
+
+        const handleBackdropClick = () => {
+          if (Date.now() - hapticMenu.openedAt < 220) return;
+          closeHapticMenu();
+        };
+
+        const menuItems: Array<{
+          key: string;
+          label: string;
+          icon: React.ReactNode;
+          className: string;
+          onSelect: () => void;
+        }> = [];
+
+        if (isTransit) {
+          if (onOpenTravelPair && transitPrevPlace && transitNextPlace) {
+            const fromStopId = transitPrevPlace.id;
+            const toStopId = transitNextPlace.id;
+            menuItems.push({
+              key: 'adjust-travel',
+              label: 'Adjust Travel',
+              icon: <Edit3 className="w-4 h-4 text-cyan-700" />,
+              className: 'text-slate-900 hover:bg-cyan-50/90 active:bg-cyan-100/80',
+              onSelect: () => {
+                setEditMode(false);
+                onOpenTravelPair({
+                  dayNumber: menuStop.dayNumber,
+                  fromStopId,
+                  toStopId,
+                  existingTravelStopId: menuStop.id,
+                });
+              },
+            });
+          }
+          if (onDeleteStop && !isRequiredTransit) {
+            menuItems.push({
+              key: 'delete-travel',
+              label: 'Delete Travel',
+              icon: <Trash2 className="w-4 h-4 text-red-600" />,
+              className: 'text-red-600 hover:bg-red-50/90 active:bg-red-100/80',
+              onSelect: () => onDeleteStop(menuStop),
+            });
+          }
+        } else {
+          if (isBackup && onSwitchBackupToMain) {
+            menuItems.push({
+              key: 'use-main',
+              label: 'Use as Main Plan',
+              icon: <ArrowLeftRight className="w-4 h-4 text-amber-700" />,
+              className: 'text-amber-900 hover:bg-amber-50/90 active:bg-amber-100/80',
+              onSelect: () => {
+                setSwitchingBackupId(menuStop.id);
+                void onSwitchBackupToMain(menuStop).finally(() => {
+                  setSwitchingBackupId((curr) =>
+                    curr === menuStop.id ? null : curr
+                  );
+                });
+              },
+            });
+          }
+          if (onEditStop) {
+            menuItems.push({
+              key: 'edit',
+              label: 'Edit Place',
+              icon: <Edit3 className="w-4 h-4 text-slate-700" />,
+              className: 'text-slate-900 hover:bg-slate-100/90 active:bg-slate-200/70',
+              onSelect: () => onEditStop(menuStop),
+            });
+          }
+          if (!isBackup && !isPinnedMilestone && onAddBackupStop) {
+            menuItems.push({
+              key: 'add-alt',
+              label: 'Add Alternative Place',
+              icon: <Plus className="w-4 h-4 text-amber-700" />,
+              className: 'text-slate-900 hover:bg-amber-50/90 active:bg-amber-100/80',
+              onSelect: () => onAddBackupStop(menuStop),
+            });
+          }
+          if (onDeleteStop) {
+            menuItems.push({
+              key: 'delete',
+              label: 'Delete Place',
+              icon: <Trash2 className="w-4 h-4 text-red-600" />,
+              className: 'text-red-600 hover:bg-red-50/90 active:bg-red-100/80',
+              onSelect: () => onDeleteStop(menuStop),
+            });
+          }
+        }
+
+        if (menuItems.length === 0) return null;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 touch-none"
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            {/* Blurred translucent backdrop */}
+            <div
+              aria-hidden="true"
+              onClick={handleBackdropClick}
+              className="absolute inset-0 bg-slate-950/35 backdrop-blur-md animate-haptic-backdrop"
+            />
+
+            {/* Elevated row preview card */}
+            <div
+              style={{
+                left: `${previewLeft}px`,
+                top: `${previewTop}px`,
+                width: `${previewWidth}px`,
+                minHeight: `${previewHeight}px`,
+              }}
+              className={`fixed z-10 pointer-events-none animate-haptic-preview rounded-2xl px-3.5 py-2.5 flex items-center gap-3 shadow-2xl border ${
+                highlight
+                  ? `${highlight.rowClass} border-white/25 text-white`
+                  : isTransit
+                    ? 'bg-cyan-50 border-cyan-300 text-cyan-950'
+                    : isBackup
+                      ? 'bg-amber-50 border-amber-300 text-slate-900'
+                      : 'bg-white border-white/80 text-slate-900'
+              }`}
+            >
+              <div className="w-[54px] sm:w-[68px] shrink-0">
+                {isTransit ? (
+                  <div className="font-mono text-xs font-bold tabular-nums text-cyan-900 leading-tight">
+                    {travelDuration || '—'}
+                  </div>
+                ) : isBackup ? (
+                  <div className="font-mono text-[11px] font-semibold tabular-nums text-amber-800 leading-tight">
+                    ↳ {menuStop.startTime}
+                  </div>
+                ) : isPinnedMilestone ? (
+                  <div className="font-mono text-xs font-semibold tabular-nums text-white leading-tight">
+                    {menuStop.startTime}
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className={`font-mono text-xs font-semibold tabular-nums leading-tight ${
+                        highlight ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
+                      {menuStop.startTime}
+                    </div>
+                    <div
+                      className={`font-mono text-[11px] tabular-nums leading-tight ${
+                        highlight ? highlight.subTextClass : 'text-slate-500'
+                      }`}
+                    >
+                      {menuStop.endTime}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                {isTransit && travelInfo && TravelIcon ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <TravelIcon className="w-4 h-4 text-cyan-700 shrink-0" />
+                    <span className="text-sm font-semibold truncate">
+                      {travelInfo.route}
+                    </span>
+                  </div>
+                ) : isBackup ? (
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 border border-amber-200 text-[10px] font-semibold text-amber-800 leading-none shrink-0">
+                      Backup
+                    </span>
+                    <span className="text-sm font-semibold text-slate-900 truncate">
+                      {menuStop.placeName}
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className={`text-sm font-semibold truncate ${
+                        highlight ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
+                      {menuStop.placeName}
+                    </div>
+                    {!highlight && (
+                      <div className="text-[11px] text-slate-500 truncate flex items-center gap-1">
+                        <span className={`font-medium ${catMeta.color}`}>
+                          {catMeta.label}
+                        </span>
+                        {menuStop.notes && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{menuStop.notes}</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {highlight && menuStop.notes && (
+                      <div className={`text-[11px] truncate ${highlight.subTextClass}`}>
+                        {menuStop.notes}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Floating Context Menu */}
+            <div
+              role="menu"
+              aria-label={`Actions for ${menuStop.placeName}`}
+              style={{
+                left: `${menuLeft}px`,
+                top: `${menuTop}px`,
+                width: `${menuWidth}px`,
+                transformOrigin: openUpward ? 'bottom left' : 'top left',
+              }}
+              className={`fixed z-20 rounded-2xl bg-white/95 backdrop-blur-xl shadow-2xl border border-slate-200/80 overflow-hidden divide-y divide-slate-200/75 ${
+                openUpward ? 'animate-haptic-menu-up' : 'animate-haptic-menu'
+              }`}
+            >
+              {menuItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeHapticMenu();
+                    item.onSelect();
+                  }}
+                  className={`w-full px-4 py-3 flex items-center justify-between gap-3 text-left text-sm font-medium transition-colors cursor-pointer ${item.className}`}
+                >
+                  <span className="truncate">{item.label}</span>
+                  <span className="shrink-0">{item.icon}</span>
+                </button>
+              ))}
             </div>
           </div>
         );
