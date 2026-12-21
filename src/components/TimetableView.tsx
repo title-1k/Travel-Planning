@@ -508,6 +508,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     const openUpward = spaceBelow < estimatedMenuHeight && rect.top > spaceBelow;
 
     try {
+      window.getSelection()?.removeAllRanges();
+    } catch {
+      // Selection API unavailable
+    }
+
+    try {
       navigator.vibrate?.(18);
     } catch {
       // Vibration API unavailable
@@ -831,6 +837,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       return;
     }
 
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {
+      // Selection API unavailable
+    }
+
     clearHapticTimers();
     hapticPendingRef.current = {
       pointerId: e.pointerId,
@@ -839,19 +851,24 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       startY: e.clientY,
     };
 
-    // Subtle press-in feedback before the context menu pops open
+    // Start the iOS-style slow mini-expansion anticipation quickly after press
     pressVisualTimerRef.current = window.setTimeout(() => {
       const pending = hapticPendingRef.current;
       if (!pending || pending.stopId !== stopId) return;
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        // Selection API unavailable
+      }
       setPressingStopId(stopId);
-    }, 90);
+    }, 55);
 
     hapticTimerRef.current = window.setTimeout(() => {
       const pending = hapticPendingRef.current;
       if (!pending || pending.stopId !== stopId) return;
       hapticPendingRef.current = null;
       openHapticMenuForStop(stopId);
-    }, 360);
+    }, 420);
   };
 
   const handleRowContextMenu = (
@@ -1169,7 +1186,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   </span>
                 </div>
               )}
-              <table className="relative z-10 w-full text-left border-collapse table-fixed">
+              <table
+                className={`relative z-10 w-full text-left border-collapse table-fixed ${
+                  canEdit || canDrag ? 'no-ios-callout' : ''
+                }`}
+              >
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-500">
                     <th
@@ -1283,7 +1304,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     }
 
                     const rowStyle: React.CSSProperties = {
-                      ...(rowCanDrag || rowCanHaptic ? { WebkitTouchCallout: 'none' } : {}),
+                      ...(rowCanDrag || rowCanHaptic
+                        ? {
+                            WebkitTouchCallout: 'none',
+                            WebkitUserSelect: 'none',
+                            userSelect: 'none',
+                          }
+                        : {}),
                       ...(draggingStopId
                         ? {
                             transform: `translate3d(0, ${shiftY}px, 0)`,
@@ -1291,12 +1318,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
                           }
                         : isPressing
-                          ? {
-                              transform: 'scale(0.985)',
-                              transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1)',
-                            }
+                          ? undefined
                           : {
-                              transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
+                              transition:
+                                'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
                             }),
                     };
 
@@ -1357,17 +1382,19 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               ? 'opacity-0 pointer-events-none relative z-0'
                               : isHapticTarget
                                 ? 'opacity-25 relative z-0'
-                                : highlight
-                                  ? `relative z-10 ${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
-                                  : isSelected
-                                    ? 'relative z-10 bg-blue-50'
-                                    : isTransit
-                                      ? editMode
-                                        ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
-                                        : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
-                                      : isBackup
-                                        ? 'relative z-10 bg-amber-50/45 hover:bg-amber-50/75'
-                                        : 'relative z-10 bg-white hover:bg-slate-50'
+                                : `${isPressing ? 'animate-haptic-hold relative z-30 rounded-xl' : 'relative z-10'} ${
+                                    highlight
+                                      ? `${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
+                                      : isSelected
+                                        ? 'bg-blue-50'
+                                        : isTransit
+                                          ? editMode
+                                            ? 'bg-cyan-50 hover:bg-cyan-100/80'
+                                            : 'bg-cyan-50/90 hover:bg-cyan-50'
+                                          : isBackup
+                                            ? 'bg-amber-50/45 hover:bg-amber-50/75'
+                                            : 'bg-white hover:bg-slate-50'
+                                  }`
                           }`}
                         >
                           <td
@@ -2357,7 +2384,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-50 touch-none"
+            className="fixed inset-0 z-50 touch-none no-ios-callout"
             onContextMenu={(e) => e.preventDefault()}
           >
             {/* Blurred translucent backdrop */}
@@ -2490,7 +2517,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     closeHapticMenu();
                     item.onSelect();
                   }}
-                  className={`w-full px-4 py-3 flex items-center justify-between gap-3 text-left text-sm font-medium transition-colors cursor-pointer ${item.className}`}
+                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left text-[15px] font-medium transition-colors cursor-pointer ${item.className}`}
                 >
                   <span className="truncate">{item.label}</span>
                   <span className="shrink-0">{item.icon}</span>

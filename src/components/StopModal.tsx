@@ -3,6 +3,7 @@ import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import {
   Bookmark,
   Camera,
+  ChevronDown,
   ExternalLink,
   Link2,
   MapPin,
@@ -213,7 +214,6 @@ const PLACE_DURATION_PRESETS = [
 
 export const StopModal: React.FC<StopModalProps> = ({
   isOpen,
-  dayCount,
   defaultDay,
   existingStops,
   initialStop,
@@ -254,11 +254,16 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [notes, setNotes] = useState('');
   const [isBackup, setIsBackup] = useState(false);
 
+  const [showMapsTab, setShowMapsTab] = useState(false);
+  const [pictureMenuOpen, setPictureMenuOpen] = useState(false);
+  const [showPhotoUrlInput, setShowPhotoUrlInput] = useState(false);
+
   const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pictureMenuRef = useRef<HTMLDivElement | null>(null);
 
   const placesLib = useMapsLibrary('places');
   const hasMapsApiKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
@@ -284,6 +289,9 @@ export const StopModal: React.FC<StopModalProps> = ({
     setDeletingLocationId(null);
     setSavedLocationFeedback(null);
     setSavedLocationError(null);
+    setShowMapsTab(false);
+    setPictureMenuOpen(false);
+    setShowPhotoUrlInput(false);
     resetSession();
     setTimeMode('range');
 
@@ -354,6 +362,22 @@ export const StopModal: React.FC<StopModalProps> = ({
     }
   }, [isOpen, initialStop, initialSlotPreset, initialUploadedPhoto, defaultDay, existingStops, resetSession]);
 
+  useEffect(() => {
+    if (!pictureMenuOpen) return;
+    const handlePointerDownOutside = (event: MouseEvent) => {
+      if (
+        pictureMenuRef.current &&
+        !pictureMenuRef.current.contains(event.target as Node)
+      ) {
+        setPictureMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDownOutside);
+    };
+  }, [pictureMenuOpen]);
+
   const activeHighlight = useMemo(
     () => detectStopHighlight(placeName, notes),
     [placeName, notes]
@@ -362,19 +386,6 @@ export const StopModal: React.FC<StopModalProps> = ({
   const isStartTrip = activeHighlight?.type === 'start_trip';
   const isArriveHome = activeHighlight?.type === 'arrive_home';
   const isSpotTimeMilestone = isStartTrip || isArriveHome;
-
-  const handleDayChange = (nextDay: number) => {
-    setDayNumber(nextDay);
-    if (!initialStop && !hasCustomTime) {
-      const suggested = getSuggestedSlotForDay(
-        existingStops,
-        nextDay,
-        activeHighlight?.type ?? null
-      );
-      setStartTime(suggested.startTime);
-      setEndTime(suggested.endTime);
-    }
-  };
 
   const dayStops = useMemo(
     () =>
@@ -620,7 +631,16 @@ export const StopModal: React.FC<StopModalProps> = ({
     };
   }, [initialStop, isBackup, isArriveHome, isSpotTimeMilestone, dayNumber, startTime, endTime, existingStops]);
 
-  const handleSelectHighlight = (type: StopHighlightType) => {
+  const handleSelectHighlight = (type: StopHighlightType | '') => {
+    if (!type) {
+      const current = detectStopHighlight(placeName, notes);
+      if (current && placeName.startsWith(current.prefix)) {
+        setPlaceName(placeName.slice(current.prefix.length).trim());
+      } else if (current) {
+        setPlaceName('');
+      }
+      return;
+    }
     setIsBackup(false);
     const nextName = applyHighlightToPlaceName(placeName, type);
     setPlaceName(nextName);
@@ -952,159 +972,188 @@ export const StopModal: React.FC<StopModalProps> = ({
                 className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
 
-              {/* Google Maps Place Search & Link */}
-              <div className="mt-2.5 border border-slate-200 rounded-xl p-3 sm:p-3.5 space-y-2.5 bg-slate-50/60">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                    <MapPin className="w-3.5 h-3.5 text-blue-700" />
-                    <span>Google Maps Place &amp; Link (Optional)</span>
-                  </div>
-                  {hasCoords && (
-                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-800">
-                      <span>
-                        Pinned {lat.toFixed(4)}, {lng.toFixed(4)}
+              {/* Google Maps Place Search & Link (Collapsible Tab) */}
+              <div className="mt-2.5 border border-slate-200 rounded-xl overflow-hidden bg-slate-50/60">
+                <button
+                  type="button"
+                  onClick={() => setShowMapsTab((prev) => !prev)}
+                  aria-expanded={showMapsTab}
+                  className="w-full px-3 py-2.5 sm:px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MapPin className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-800 truncate">
+                      Google Maps Place &amp; Link
+                    </span>
+                    {hasCoords && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-800 shrink-0">
+                        Pinned
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHasCoords(false);
-                          setLat(0);
-                          setLng(0);
-                          setMapsNotice(null);
-                        }}
-                        className="text-emerald-700 hover:text-emerald-950 font-semibold"
-                        aria-label="Clear coordinates"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="relative">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={placeSearchQuery}
-                      disabled={!placesLib}
-                      onChange={(e) => {
-                        setPlaceSearchQuery(e.target.value);
-                        setMapsError(null);
-                      }}
-                      placeholder={
-                        placesLib
-                          ? 'Search Google Maps to auto-fill place, address & pin...'
-                          : hasMapsApiKey
-                            ? 'Loading Google Maps place search…'
-                            : 'Paste a Google Maps link below (VITE_GOOGLE_MAPS_API_KEY not set in this build)'
-                      }
-                      className="w-full pl-8 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                    {(isSearchingPlaces || isFetchingPlace) && (
-                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
-                        {isFetchingPlace ? 'Loading…' : 'Searching…'}
+                    )}
+                    {!hasCoords && mapsUrl.trim() && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-semibold text-blue-700 shrink-0">
+                        Linked
                       </span>
                     )}
                   </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
+                      showMapsTab ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
 
-                  {autocompleteError && (
-                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-                      <span>Could not search Google Maps right now.</span>
-                      <button
-                        type="button"
-                        onClick={retryAutocomplete}
-                        className="font-semibold underline hover:text-red-900 shrink-0"
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
+                {showMapsTab && (
+                  <div className="px-3 pb-3 pt-2 sm:px-3.5 sm:pb-3.5 border-t border-slate-200/80 space-y-2.5">
+                    {hasCoords && (
+                      <div className="flex justify-end">
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-800">
+                          <span>
+                            Pinned {lat.toFixed(4)}, {lng.toFixed(4)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHasCoords(false);
+                              setLat(0);
+                              setLng(0);
+                              setMapsNotice(null);
+                            }}
+                            className="text-emerald-700 hover:text-emerald-950 font-semibold"
+                            aria-label="Clear coordinates"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
-                  {placeSuggestions.length > 0 && (
-                    <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 shadow-sm">
-                      {placeSuggestions.map((s, idx) => {
-                        const pred = s.placePrediction;
-                        if (!pred) return null;
-                        return (
-                          <li key={pred.placeId || idx}>
-                            <button
-                              type="button"
-                              disabled={isFetchingPlace}
-                              onClick={() => void handleSelectSuggestion(s)}
-                              className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors flex items-start gap-2"
-                            >
-                              <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
-                              <span className="min-w-0">
-                                <span className="block text-xs font-medium text-slate-900 truncate">
-                                  {pred.mainText?.text || pred.text.text}
-                                </span>
-                                {pred.secondaryText?.text && (
-                                  <span className="block text-[11px] text-slate-500 truncate">
-                                    {pred.secondaryText.text}
+                    <div className="relative">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={placeSearchQuery}
+                          disabled={!placesLib}
+                          onChange={(e) => {
+                            setPlaceSearchQuery(e.target.value);
+                            setMapsError(null);
+                          }}
+                          placeholder={
+                            placesLib
+                              ? 'Search Google Maps to auto-fill place, address & pin...'
+                              : hasMapsApiKey
+                                ? 'Loading Google Maps place search…'
+                                : 'Paste a Google Maps link below (VITE_GOOGLE_MAPS_API_KEY not set in this build)'
+                          }
+                          className="w-full pl-8 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                        {(isSearchingPlaces || isFetchingPlace) && (
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
+                            {isFetchingPlace ? 'Loading…' : 'Searching…'}
+                          </span>
+                        )}
+                      </div>
+
+                      {autocompleteError && (
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                          <span>Could not search Google Maps right now.</span>
+                          <button
+                            type="button"
+                            onClick={retryAutocomplete}
+                            className="font-semibold underline hover:text-red-900 shrink-0"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
+
+                      {placeSuggestions.length > 0 && (
+                        <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 shadow-sm">
+                          {placeSuggestions.map((s, idx) => {
+                            const pred = s.placePrediction;
+                            if (!pred) return null;
+                            return (
+                              <li key={pred.placeId || idx}>
+                                <button
+                                  type="button"
+                                  disabled={isFetchingPlace}
+                                  onClick={() => void handleSelectSuggestion(s)}
+                                  className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors flex items-start gap-2"
+                                >
+                                  <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                                  <span className="min-w-0">
+                                    <span className="block text-xs font-medium text-slate-900 truncate">
+                                      {pred.mainText?.text || pred.text.text}
+                                    </span>
+                                    {pred.secondaryText?.text && (
+                                      <span className="block text-[11px] text-slate-500 truncate">
+                                        {pred.secondaryText.text}
+                                      </span>
+                                    )}
                                   </span>
-                                )}
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Or paste Google Maps link
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <div className="relative flex-1 min-w-0">
-                      <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="url"
-                        value={mapsUrl}
-                        onChange={(e) => handleMapsUrlChange(e.target.value)}
-                        maxLength={1000}
-                        placeholder="https://maps.google.com/... or https://maps.app.goo.gl/..."
-                        className="w-full pl-8 pr-2.5 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                      />
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
                     </div>
-                    {(() => {
-                      const previewHref = buildGoogleMapsUrl({
-                        placeName,
-                        formattedAddress,
-                        hasCoords,
-                        lat,
-                        lng,
-                        mapsUrl,
-                        category,
-                      });
-                      if (!previewHref) return null;
-                      return (
-                        <a
-                          href={previewHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-white border border-slate-300 hover:bg-blue-50 rounded-lg transition-colors shrink-0"
-                          title="Open in Google Maps"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Open</span>
-                        </a>
-                      );
-                    })()}
-                  </div>
-                </div>
 
-                {mapsNotice && (
-                  <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                    {mapsNotice}
-                  </p>
-                )}
-                {mapsError && (
-                  <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-                    {mapsError}
-                  </p>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Or paste Google Maps link
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <div className="relative flex-1 min-w-0">
+                          <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="url"
+                            value={mapsUrl}
+                            onChange={(e) => handleMapsUrlChange(e.target.value)}
+                            maxLength={1000}
+                            placeholder="https://maps.google.com/... or https://maps.app.goo.gl/..."
+                            className="w-full pl-8 pr-2.5 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                        {(() => {
+                          const previewHref = buildGoogleMapsUrl({
+                            placeName,
+                            formattedAddress,
+                            hasCoords,
+                            lat,
+                            lng,
+                            mapsUrl,
+                            category,
+                          });
+                          if (!previewHref) return null;
+                          return (
+                            <a
+                              href={previewHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-white border border-slate-300 hover:bg-blue-50 rounded-lg transition-colors shrink-0"
+                              title="Open in Google Maps"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Open</span>
+                            </a>
+                          );
+                        })()}
+                      </div>
+                    </div>
+
+                    {mapsNotice && (
+                      <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                        {mapsNotice}
+                      </p>
+                    )}
+                    {mapsError && (
+                      <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                        {mapsError}
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1147,73 +1196,53 @@ export const StopModal: React.FC<StopModalProps> = ({
                 </div>
               )}
 
-              {/* Milestone Highlight Quick Select */}
+              {/* Milestone Highlight Dropdown */}
               {!isBackup && (
-                <div className="mt-2">
-                  <div className="text-[11px] text-slate-500 mb-1">
-                    Highlight milestone (optional):
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    {(Object.keys(STOP_HIGHLIGHTS) as StopHighlightType[]).map((key) => {
-                      const meta = STOP_HIGHLIGHTS[key];
-                      const active = activeHighlight?.type === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => handleSelectHighlight(key)}
-                          className={`px-2 py-1.5 text-[11px] font-medium rounded-lg border transition-colors text-center ${
-                            active
-                              ? meta.buttonActiveClass
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {meta.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Day & Optional Tag (hidden for highlight milestones) */}
-            <div className={`grid gap-2.5 sm:gap-4 ${activeHighlight ? 'grid-cols-1' : 'grid-cols-2'}`}>
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Day
-                </label>
-                <select
-                  value={dayNumber}
-                  onChange={(e) => handleDayChange(Number(e.target.value))}
-                  className="w-full min-w-0 px-2.5 sm:px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  {Array.from({ length: dayCount }, (_, i) => i + 1).map((d) => (
-                    <option key={d} value={d}>
-                      Day {d}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {!activeHighlight && (
-                <div className="min-w-0">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Tag
+                <div className="mt-2.5">
+                  <label
+                    htmlFor="highlight-milestone-select"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    Highlight Milestone (Optional)
                   </label>
                   <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as PlaceCategory)}
-                    className="w-full min-w-0 px-2.5 sm:px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    id="highlight-milestone-select"
+                    value={activeHighlight?.type ?? ''}
+                    onChange={(e) =>
+                      handleSelectHighlight(e.target.value as StopHighlightType | '')
+                    }
+                    className="w-full min-w-0 px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
-                    {Object.entries(CATEGORY_META).map(([key, meta]) => (
+                    <option value="">None (Regular place)</option>
+                    {(Object.keys(STOP_HIGHLIGHTS) as StopHighlightType[]).map((key) => (
                       <option key={key} value={key}>
-                        {meta.label}
+                        {STOP_HIGHLIGHTS[key].label}
                       </option>
                     ))}
                   </select>
                 </div>
               )}
             </div>
+
+            {/* Tag (hidden for highlight milestones; Day selector removed) */}
+            {!activeHighlight && (
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Tag
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as PlaceCategory)}
+                  className="w-full min-w-0 px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                >
+                  {Object.entries(CATEGORY_META).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Time Selection: Spot Time for Start/End Trip OR Start & End Time / Duration */}
             <div>
@@ -1571,48 +1600,116 @@ export const StopModal: React.FC<StopModalProps> = ({
               />
             </div>
 
-            {/* Place Picture (Upload or Image URL) */}
-            <div className="border border-slate-200 rounded-xl p-3 sm:p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                  <Camera className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Place Picture (Optional)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => void handlePhotoFileChange(e)}
-                    className="hidden"
+            {/* Place Picture (Button Menu) */}
+            <div ref={pictureMenuRef} className="relative space-y-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => void handlePhotoFileChange(e)}
+                className="hidden"
+              />
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  disabled={isCompressingPhoto}
+                  onClick={() => setPictureMenuOpen((prev) => !prev)}
+                  aria-expanded={pictureMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {previewPhotoSrc ? (
+                    <img
+                      src={previewPhotoSrc}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-5 rounded object-cover border border-slate-200 shrink-0"
+                    />
+                  ) : (
+                    <Camera className="w-4 h-4 text-slate-600 shrink-0" />
+                  )}
+                  <span>
+                    {isCompressingPhoto
+                      ? 'Preparing photo…'
+                      : previewPhotoSrc
+                        ? 'Place Picture (Added)'
+                        : 'Place Picture'}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
+                      pictureMenuOpen ? 'rotate-180' : ''
+                    }`}
                   />
+                </button>
+              </div>
+
+              {pictureMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Place picture options"
+                  className="absolute left-0 top-11 z-30 w-56 rounded-xl bg-white border border-slate-200 shadow-xl overflow-hidden divide-y divide-slate-100"
+                >
                   <button
                     type="button"
-                    disabled={isCompressingPhoto}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                    role="menuitem"
+                    onClick={() => {
+                      setPictureMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{isCompressingPhoto ? 'Preparing…' : 'Upload Photo'}</span>
+                    <Upload className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                    <span>{previewPhotoSrc ? 'Replace Photo' : 'Upload Photo'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPictureMenuOpen(false);
+                      setShowPhotoUrlInput((prev) => !prev);
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <Link2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                    <span>{showPhotoUrlInput ? 'Hide Image URL' : 'Paste Image URL'}</span>
                   </button>
                   {previewPhotoSrc && (
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
+                        setPictureMenuOpen(false);
+                        setShowPhotoUrlInput(false);
                         setUploadedPhotoDataUrl(null);
                         setCustomPhotoUrl('');
                         if (initialStop?.hasUploadedPhoto) {
                           setRemoveUploadedPhoto(true);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
+                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs font-medium text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Clear</span>
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Remove Picture</span>
                     </button>
                   )}
                 </div>
-              </div>
+              )}
+
+              {showPhotoUrlInput && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Image URL
+                  </label>
+                  <input
+                    type="url"
+                    value={customPhotoUrl}
+                    onChange={(e) => setCustomPhotoUrl(e.target.value)}
+                    maxLength={600}
+                    placeholder="https://example.com/photo.jpg"
+                    className="w-full px-3 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+              )}
 
               {previewPhotoSrc && (
                 <div className="w-full h-32 sm:h-36 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
@@ -1624,20 +1721,6 @@ export const StopModal: React.FC<StopModalProps> = ({
                   />
                 </div>
               )}
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Or paste an image URL
-                </label>
-                <input
-                  type="url"
-                  value={customPhotoUrl}
-                  onChange={(e) => setCustomPhotoUrl(e.target.value)}
-                  maxLength={600}
-                  placeholder="https://example.com/photo.jpg"
-                  className="w-full px-3 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
             </div>
 
             {/* Notes */}
