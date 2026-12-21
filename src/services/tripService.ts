@@ -1525,12 +1525,20 @@ function buildReconciledDayPlan(
   return { creates, updates, deletes };
 }
 
+export interface AddTripStopOptions {
+  insertBetween?: {
+    afterStopId?: string | null;
+    beforeStopId?: string | null;
+  };
+}
+
 export async function addTripStop(
   tripId: string,
   userUid: string,
   input: UpsertStopInput,
   existingStops: TripStop[] = [],
-  resolveRouteDuration?: RouteDurationResolver
+  resolveRouteDuration?: RouteDurationResolver,
+  options?: AddTripStopOptions
 ): Promise<string> {
   const stopId = generateSafeId('stp');
   const path = `trips/${tripId}/stops/${stopId}`;
@@ -1572,7 +1580,67 @@ export async function addTripStop(
     );
     const existingIds = new Set(sameDayExisting.map((s) => s.id));
 
-    const combinedDay = sortDayStopsChronologically([...sameDayExisting, newStop]);
+    const insertBetween = options?.insertBetween;
+    let combinedDay: TripStop[];
+    let flowMode: 'full' | 'preserve-edits' = 'preserve-edits';
+    let anchorStartMins: number | undefined;
+
+    if (insertBetween && (insertBetween.afterStopId || insertBetween.beforeStopId) && sameDayExisting.length > 0) {
+      const sortedDay = sortDayStopsChronologically(sameDayExisting);
+      const afterIdx = insertBetween.afterStopId
+        ? sortedDay.findIndex((s) => s.id === insertBetween.afterStopId)
+        : -1;
+      const beforeIdx = insertBetween.beforeStopId
+        ? sortedDay.findIndex((s) => s.id === insertBetween.beforeStopId)
+        : -1;
+
+      const working = [...sortedDay];
+      // Remove any existing transit rows sitting between the anchor pair so new legs generate cleanly
+      if (afterIdx >= 0 && beforeIdx > afterIdx + 1) {
+        for (let i = beforeIdx - 1; i > afterIdx; i -= 1) {
+          if (working[i].category === 'transit') {
+            working.splice(i, 1);
+          }
+        }
+      }
+
+      let insertIdx: number;
+      if (insertBetween.afterStopId) {
+        const curAfterIdx = working.findIndex((s) => s.id === insertBetween.afterStopId);
+        insertIdx = curAfterIdx >= 0 ? curAfterIdx + 1 : working.length;
+      } else {
+        const curBeforeIdx = working.findIndex((s) => s.id === insertBetween.beforeStopId);
+        insertIdx = curBeforeIdx >= 0 ? curBeforeIdx : 0;
+      }
+
+      const startTripIdx = working.findIndex(
+        (s) =>
+          s.category !== 'transit' &&
+          detectStopHighlight(s.placeName, s.notes)?.type === 'start_trip'
+      );
+      if (startTripIdx >= 0 && insertIdx <= startTripIdx) {
+        insertIdx = startTripIdx + 1;
+      }
+      const arriveHomeIdx = working.findIndex(
+        (s) =>
+          s.category !== 'transit' &&
+          detectStopHighlight(s.placeName, s.notes)?.type === 'arrive_home'
+      );
+      if (arriveHomeIdx >= 0 && insertIdx > arriveHomeIdx) {
+        insertIdx = arriveHomeIdx;
+      }
+
+      working.splice(insertIdx, 0, newStop);
+      combinedDay = working;
+      flowMode = 'full';
+      anchorStartMins =
+        insertIdx === 0
+          ? parseTimeMinutes(newStop.startTime)
+          : parseTimeMinutes(working[0].startTime);
+    } else {
+      combinedDay = sortDayStopsChronologically([...sameDayExisting, newStop]);
+    }
+
     const resolvedDurationsByPair = await resolveDurationsForDay(
       combinedDay,
       clean.dayNumber,
@@ -1583,7 +1651,8 @@ export async function addTripStop(
       tripId,
       dayNumber: clean.dayNumber,
       userUid,
-      flowMode: 'preserve-edits',
+      flowMode,
+      anchorStartMins,
       existingIds,
       resolvedDurationsByPair,
     });
@@ -1645,6 +1714,12 @@ export async function addTripStop(
       for (const delId of plan.deletes) {
         batch.delete(doc(db, 'trips', tripId, 'stops', delId));
       }
+      const changedMainPairs = collectChangedMainStopPairs(
+        existingStops,
+        plan.updates,
+        new Set(plan.deletes)
+      );
+      syncBackupsForMainTimeChanges(batch, tripId, existingStops, changedMainPairs);
       await batch.commit();
     }
 
@@ -1830,16 +1905,56 @@ export async function updateTripStop(
         });
       }
 
+      const updatedMainById = new Map<string, { dayNumber: number; startTime: string; endTime: string }>();
       for (const shift of shifts) {
         if (alreadyWrittenIds.has(shift.id) || deletedIds.has(shift.id)) continue;
         const safeStart = TIME_PATTERN.test(shift.startTime) ? shift.startTime : '09:00';
         const safeEnd = TIME_PATTERN.test(shift.endTime) ? shift.endTime : '10:00';
+        const origShift = existingStops.find((s) => s.id === shift.id);
         batch.update(doc(db, 'trips', tripId, 'stops', shift.id), {
           startTime: safeStart,
           endTime: safeEnd,
           updatedAt: serverTimestamp(),
         });
+        if (origShift) {
+          updatedMainById.set(shift.id, {
+            dayNumber: origShift.dayNumber,
+            startTime: safeStart,
+            endTime: safeEnd,
+          });
+        }
       }
+
+      if (alreadyWrittenIds.has(stopId) && !clean.isBackup && !orig.isBackup) {
+        // Handled via planUpdates below
+      } else if (!deletedIds.has(stopId) && !clean.isBackup && !orig.isBackup) {
+        updatedMainById.set(stopId, {
+          dayNumber: clean.dayNumber,
+          startTime: clean.startTime,
+          endTime: clean.endTime,
+        });
+      }
+
+      const changedMainPairs = collectChangedMainStopPairs(
+        existingStops,
+        Array.from(updatedMainById.entries()).map(([id, vals]) => ({ id, ...vals })),
+        deletedIds
+      );
+      // Also include any stops updated directly by the day plans
+      for (const uId of alreadyWrittenIds) {
+        if (deletedIds.has(uId)) continue;
+        const origItem = existingStops.find((s) => s.id === uId);
+        const memItem = updatedInMemory.find((s) => s.id === uId);
+        if (!origItem || !memItem) continue;
+        if (origItem.category === 'transit' || origItem.isBackup) continue;
+        if (
+          !changedMainPairs.some((p) => p.orig.id === uId) &&
+          (origItem.dayNumber !== memItem.dayNumber || origItem.startTime !== memItem.startTime)
+        ) {
+          changedMainPairs.push({ orig: origItem, next: memItem });
+        }
+      }
+      syncBackupsForMainTimeChanges(batch, tripId, existingStops, changedMainPairs);
 
       await batch.commit();
     } else if (shifts.length > 0) {
@@ -1969,6 +2084,12 @@ export async function deleteTripStop(
       for (const delId of plan.deletes) {
         batch.delete(doc(db, 'trips', tripId, 'stops', delId));
       }
+      const changedMainPairs = collectChangedMainStopPairs(
+        existingStops,
+        plan.updates,
+        new Set([...plan.deletes, stopId])
+      );
+      syncBackupsForMainTimeChanges(batch, tripId, existingStops, changedMainPairs);
       await batch.commit();
       return;
     }
@@ -2061,13 +2182,123 @@ function clampTransitInsidePlaces(list: TripStop[]): TripStop[] {
   return result;
 }
 
+interface MainStopTimeChange {
+  orig: TripStop;
+  next: { dayNumber: number; startTime: string };
+}
+
+function collectChangedMainStopPairs(
+  allStops: TripStop[],
+  updates: Array<{ id: string; dayNumber: number; startTime: string }>,
+  excludedIds: Set<string> = new Set()
+): MainStopTimeChange[] {
+  const byId = new Map(allStops.map((s) => [s.id, s]));
+  const pairs: MainStopTimeChange[] = [];
+  for (const u of updates) {
+    if (excludedIds.has(u.id)) continue;
+    const orig = byId.get(u.id);
+    if (!orig || orig.isBackup || orig.category === 'transit') continue;
+    const hl = detectStopHighlight(orig.placeName, orig.notes);
+    if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') continue;
+    if (orig.dayNumber !== u.dayNumber || orig.startTime !== u.startTime) {
+      pairs.push({
+        orig,
+        next: { dayNumber: u.dayNumber, startTime: u.startTime },
+      });
+    }
+  }
+  return pairs;
+}
+
+function syncBackupsForMainTimeChanges(
+  batch: ReturnType<typeof writeBatch>,
+  tripId: string,
+  allStops: TripStop[],
+  changes: MainStopTimeChange[],
+  excludedBackupIds: Set<string> = new Set()
+): void {
+  if (changes.length === 0) return;
+  const claimedBackupIds = new Set<string>(excludedBackupIds);
+  for (const { orig, next } of changes) {
+    const siblings = allStops.filter(
+      (b) =>
+        b.isBackup &&
+        b.category !== 'transit' &&
+        !claimedBackupIds.has(b.id) &&
+        b.dayNumber === orig.dayNumber &&
+        b.startTime === orig.startTime
+    );
+    for (const sib of siblings) {
+      claimedBackupIds.add(sib.id);
+      const dur = Math.max(
+        0,
+        parseTimeMinutes(sib.endTime) - parseTimeMinutes(sib.startTime)
+      );
+      const nextEnd = formatTimeMinutes(
+        Math.min(23 * 60 + 59, parseTimeMinutes(next.startTime) + dur)
+      );
+      if (sib.dayNumber !== next.dayNumber || sib.startTime !== next.startTime || sib.endTime !== nextEnd) {
+        batch.update(doc(db, 'trips', tripId, 'stops', sib.id), {
+          dayNumber: next.dayNumber,
+          startTime: next.startTime,
+          endTime: nextEnd,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  }
+}
+
+function findMainStopForBackup(
+  mainDayStops: TripStop[],
+  backupStop: TripStop
+): TripStop | null {
+  const eligible = mainDayStops.filter((s) => {
+    if (s.category === 'transit' || s.id === backupStop.id) return false;
+    const hl = detectStopHighlight(s.placeName, s.notes);
+    return hl?.type !== 'start_trip' && hl?.type !== 'arrive_home';
+  });
+  if (eligible.length === 0) return null;
+
+  const exact = eligible.find((s) => s.startTime === backupStop.startTime);
+  if (exact) return exact;
+
+  const bStart = parseTimeMinutes(backupStop.startTime);
+  const bEnd = Math.max(bStart + 1, parseTimeMinutes(backupStop.endTime));
+
+  let best: TripStop | null = null;
+  let bestOverlap = 0;
+  let bestStartDiff = Infinity;
+
+  for (const s of eligible) {
+    const sStart = parseTimeMinutes(s.startTime);
+    const sEnd = Math.max(sStart + 1, parseTimeMinutes(s.endTime));
+    const overlap = Math.min(bEnd, sEnd) - Math.max(bStart, sStart);
+    if (overlap > 0) {
+      const startDiff = Math.abs(sStart - bStart);
+      if (overlap > bestOverlap || (overlap === bestOverlap && startDiff < bestStartDiff)) {
+        best = s;
+        bestOverlap = overlap;
+        bestStartDiff = startDiff;
+      }
+    }
+  }
+
+  return best;
+}
+
+export interface ReorderStopOptions {
+  insertPosition?: 'before' | 'after';
+}
+
 export async function reorderTimetableStops(
   tripId: string,
   allStops: TripStop[],
   stopA: TripStop,
   stopB: TripStop,
   userUid = '',
-  resolveRouteDuration?: RouteDurationResolver
+  resolveRouteDuration?: RouteDurationResolver,
+  options?: ReorderStopOptions
 ): Promise<void> {
   if (stopA.id === stopB.id) return;
 
@@ -2131,29 +2362,53 @@ export async function reorderTimetableStops(
 
       const anchorA = parseTimeMinutes(listA[0].startTime);
       const anchorB = parseTimeMinutes(listB[0].startTime);
+      const insertPosition = options?.insertPosition ?? 'before';
 
-      let nextA = [...listA];
+      let nextA = listA.filter((s) => s.id !== stopA.id);
+      const movedStop: TripStop = { ...stopA, dayNumber: dayB };
+      let insertIdx = insertPosition === 'after' ? idxB + 1 : idxB;
+
+      const startTripIdx = listB.findIndex(
+        (s) =>
+          s.category !== 'transit' &&
+          detectStopHighlight(s.placeName, s.notes)?.type === 'start_trip'
+      );
+      if (startTripIdx >= 0 && insertIdx <= startTripIdx) {
+        insertIdx = startTripIdx + 1;
+      }
+      const arriveHomeIdx = listB.findIndex(
+        (s) =>
+          s.category !== 'transit' &&
+          detectStopHighlight(s.placeName, s.notes)?.type === 'arrive_home'
+      );
+      if (arriveHomeIdx >= 0 && insertIdx > arriveHomeIdx) {
+        insertIdx = arriveHomeIdx;
+      }
+
       let nextB = [...listB];
-      nextA[idxA] = stopB;
-      nextB[idxB] = stopA;
+      nextB.splice(insertIdx, 0, movedStop);
       nextA = clampTransitInsidePlaces(nextA);
       nextB = clampTransitInsidePlaces(nextB);
 
       const [resolvedA, resolvedB] = await Promise.all([
-        resolveDurationsForDay(
-          nextA,
-          dayA,
-          new Set<string>(),
-          resolveRouteDuration,
-          preferredTransitIds
-        ),
-        resolveDurationsForDay(
-          nextB,
-          dayB,
-          new Set<string>(),
-          resolveRouteDuration,
-          preferredTransitIds
-        ),
+        nextA.length >= 2
+          ? resolveDurationsForDay(
+              nextA,
+              dayA,
+              new Set<string>(),
+              resolveRouteDuration,
+              preferredTransitIds
+            )
+          : Promise.resolve(new Map()),
+        nextB.length >= 2
+          ? resolveDurationsForDay(
+              nextB,
+              dayB,
+              new Set<string>(),
+              resolveRouteDuration,
+              preferredTransitIds
+            )
+          : Promise.resolve(new Map()),
       ]);
 
       plans.push(
@@ -2187,6 +2442,8 @@ export async function reorderTimetableStops(
     if (totalOps === 0) return;
 
     const batch = writeBatch(db);
+    const allUpdates: TripStop[] = [];
+    const allDeletes = new Set<string>();
     for (const plan of plans) {
       for (const c of plan.creates) {
         batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
@@ -2212,6 +2469,7 @@ export async function reorderTimetableStops(
         });
       }
       for (const u of plan.updates) {
+        allUpdates.push(u);
         batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
           dayNumber: u.dayNumber,
           startTime: u.startTime,
@@ -2224,9 +2482,125 @@ export async function reorderTimetableStops(
         });
       }
       for (const delId of plan.deletes) {
+        allDeletes.add(delId);
         batch.delete(doc(db, 'trips', tripId, 'stops', delId));
       }
     }
+    const changedMainPairs = collectChangedMainStopPairs(
+      allStops,
+      allUpdates,
+      allDeletes
+    );
+    syncBackupsForMainTimeChanges(batch, tripId, allStops, changedMainPairs);
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function moveStopToEmptyDay(
+  tripId: string,
+  allStops: TripStop[],
+  stopA: TripStop,
+  targetDay: number,
+  userUid = '',
+  resolveRouteDuration?: RouteDurationResolver
+): Promise<void> {
+  if (stopA.isBackup || stopA.category === 'transit') return;
+  const dayA = Math.min(30, Math.max(1, Math.round(stopA.dayNumber)));
+  const dayB = Math.min(30, Math.max(1, Math.round(targetDay)));
+  if (dayA === dayB) return;
+
+  const existingDayB = allStops.filter((s) => s.dayNumber === dayB && !s.isBackup);
+  if (existingDayB.length > 0) {
+    const anchorTarget = existingDayB[existingDayB.length - 1];
+    const hl = detectStopHighlight(anchorTarget.placeName, anchorTarget.notes);
+    await reorderTimetableStops(
+      tripId,
+      allStops,
+      stopA,
+      anchorTarget,
+      userUid,
+      resolveRouteDuration,
+      { insertPosition: hl?.type === 'arrive_home' ? 'before' : 'after' }
+    );
+    return;
+  }
+
+  const path = `trips/${tripId}/stops/${stopA.id}`;
+  try {
+    const listA = allStops.filter((s) => s.dayNumber === dayA && !s.isBackup);
+    const nextA = clampTransitInsidePlaces(listA.filter((s) => s.id !== stopA.id));
+    const anchorA = listA.length > 0 ? parseTimeMinutes(listA[0].startTime) : undefined;
+    const resolvedA =
+      nextA.length >= 2
+        ? await resolveDurationsForDay(nextA, dayA, new Set<string>(), resolveRouteDuration)
+        : new Map();
+    const planA = buildReconciledDayPlan(nextA, {
+      tripId,
+      dayNumber: dayA,
+      userUid: userUid || stopA.createdByUid,
+      flowMode: 'full',
+      anchorStartMins: anchorA,
+      existingIds: new Set(nextA.map((s) => s.id)),
+      resolvedDurationsByPair: resolvedA,
+    });
+
+    const batch = writeBatch(db);
+    for (const c of planA.creates) {
+      batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
+        tripId,
+        dayNumber: c.dayNumber,
+        startTime: c.startTime,
+        endTime: c.endTime,
+        placeName: clampString(c.placeName, 160) || 'Unnamed Place',
+        formattedAddress: clampString(c.formattedAddress, 300),
+        hasCoords: Boolean(c.hasCoords),
+        lat: c.hasCoords ? c.lat : 0,
+        lng: c.hasCoords ? c.lng : 0,
+        mapsUrl: clampString(c.mapsUrl || '', 1000),
+        category: c.category,
+        customPhotoUrl: clampString(c.customPhotoUrl, 600),
+        hasUploadedPhoto: Boolean(c.hasUploadedPhoto),
+        notes: clampString(c.notes, 600),
+        isBackup: Boolean(c.isBackup),
+        transitLegs: sanitizeTransitLegs(c.transitLegs),
+        createdByUid: c.createdByUid || userUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const u of planA.updates) {
+      batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
+        dayNumber: u.dayNumber,
+        startTime: u.startTime,
+        endTime: u.endTime,
+        placeName: clampString(u.placeName, 160) || 'Unnamed Place',
+        formattedAddress: clampString(u.formattedAddress, 300),
+        mapsUrl: clampString(u.mapsUrl || '', 1000),
+        transitLegs: sanitizeTransitLegs(u.transitLegs),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const delId of planA.deletes) {
+      batch.delete(doc(db, 'trips', tripId, 'stops', delId));
+    }
+
+    batch.update(doc(db, 'trips', tripId, 'stops', stopA.id), {
+      dayNumber: dayB,
+      updatedAt: serverTimestamp(),
+    });
+
+    const changedMainPairs = collectChangedMainStopPairs(
+      allStops,
+      [
+        ...planA.updates,
+        { id: stopA.id, dayNumber: dayB, startTime: stopA.startTime },
+      ],
+      new Set(planA.deletes)
+    );
+    syncBackupsForMainTimeChanges(batch, tripId, allStops, changedMainPairs);
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -2249,13 +2623,7 @@ export async function switchSlotPrimaryStop(
     const mainDayStops = sortDayStopsChronologically(
       allStops.filter((s) => s.dayNumber === dayNum && !s.isBackup)
     );
-    const currentMain =
-      mainDayStops.find((s) => {
-        if (s.category === 'transit' || s.id === targetBackupStop.id) return false;
-        const hl = detectStopHighlight(s.placeName, s.notes);
-        if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') return false;
-        return s.startTime === targetBackupStop.startTime;
-      }) ?? null;
+    const currentMain = findMainStopForBackup(mainDayStops, targetBackupStop);
 
     const slotStart = currentMain ? currentMain.startTime : targetBackupStop.startTime;
     const backupDur =
@@ -2363,7 +2731,9 @@ export async function switchSlotPrimaryStop(
       });
     }
 
+    const handledBackupIds = new Set<string>([targetBackupStop.id]);
     if (currentMain) {
+      handledBackupIds.add(currentMain.id);
       const oldDur = Math.max(0, mainDur);
       const demotedStart = promotedFinalStart;
       const demotedEnd = formatTimeMinutes(
@@ -2377,29 +2747,39 @@ export async function switchSlotPrimaryStop(
       });
     }
 
-    if (promotedFinalStart !== slotStart) {
-      const siblingBackups = allStops.filter(
-        (s) =>
-          s.dayNumber === dayNum &&
-          s.isBackup &&
-          s.id !== targetBackupStop.id &&
-          s.startTime === slotStart
+    // Keep sibling backups for this slot synced to promotedFinalStart
+    const siblingBackups = allStops.filter(
+      (s) =>
+        s.dayNumber === dayNum &&
+        s.isBackup &&
+        s.category !== 'transit' &&
+        !handledBackupIds.has(s.id) &&
+        (s.startTime === slotStart || s.startTime === targetBackupStop.startTime)
+    );
+    for (const sib of siblingBackups) {
+      handledBackupIds.add(sib.id);
+      if (sib.startTime === promotedFinalStart) continue;
+      const sibDur = Math.max(
+        0,
+        parseTimeMinutes(sib.endTime) - parseTimeMinutes(sib.startTime)
       );
-      for (const sib of siblingBackups) {
-        const sibDur = Math.max(
-          0,
-          parseTimeMinutes(sib.endTime) - parseTimeMinutes(sib.startTime)
-        );
-        const sibEnd = formatTimeMinutes(
-          Math.min(23 * 60 + 59, parseTimeMinutes(promotedFinalStart) + sibDur)
-        );
-        batch.update(doc(db, 'trips', tripId, 'stops', sib.id), {
-          startTime: promotedFinalStart,
-          endTime: sibEnd,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      const sibEnd = formatTimeMinutes(
+        Math.min(23 * 60 + 59, parseTimeMinutes(promotedFinalStart) + sibDur)
+      );
+      batch.update(doc(db, 'trips', tripId, 'stops', sib.id), {
+        startTime: promotedFinalStart,
+        endTime: sibEnd,
+        updatedAt: serverTimestamp(),
+      });
     }
+
+    // Also keep backups of any OTHER main stops shifted on this day synced
+    const otherChangedMain = collectChangedMainStopPairs(
+      allStops,
+      plan.updates,
+      new Set([...plan.deletes, targetBackupStop.id, ...(currentMain ? [currentMain.id] : [])])
+    );
+    syncBackupsForMainTimeChanges(batch, tripId, allStops, otherChangedMain, handledBackupIds);
 
     await batch.commit();
   } catch (error) {

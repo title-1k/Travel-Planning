@@ -9,6 +9,7 @@ import {
   Map as MapIcon,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import { CATEGORY_META, type MapStopItem } from '../types/trip';
 import {
@@ -35,13 +36,28 @@ interface TimetableViewProps {
   selectedStopId: string | null;
   onSelectStop: (id: string) => void;
   canEdit: boolean;
-  onAddStop: (day: number) => void;
+  onAddStop: (
+    day: number,
+    preset?: {
+      startTime: string;
+      endTime: string;
+      insertBetween?: {
+        afterStopId?: string | null;
+        beforeStopId?: string | null;
+      };
+    }
+  ) => void;
   onAddBackupStop?: (anchorStop: MapStopItem) => void;
   onSwitchBackupToMain?: (backupStop: MapStopItem) => Promise<void>;
   onOpenTravelPair?: (pair: TravelPairSelection) => void;
   onEditStop?: (stop: MapStopItem) => void;
   onDeleteStop?: (stop: MapStopItem) => void;
-  onSwapStopTimes?: (stopA: MapStopItem, stopB: MapStopItem) => Promise<void>;
+  onSwapStopTimes?: (
+    stopA: MapStopItem,
+    stopB: MapStopItem,
+    options?: { insertPosition?: 'before' | 'after' }
+  ) => Promise<void>;
+  onMoveStopToEmptyDay?: (stop: MapStopItem, targetDay: number) => Promise<void>;
 }
 
 const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -100,6 +116,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onEditStop,
   onDeleteStop,
   onSwapStopTimes,
+  onMoveStopToEmptyDay,
 }) => {
   const days = Array.from({ length: dayCount }, (_, i) => i + 1);
   const visibleStops =
@@ -108,14 +125,47 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       : stops.filter((s) => s.dayNumber === selectedDay);
 
   const [editMode, setEditMode] = useState(false);
+  const [insertMode, setInsertMode] = useState(false);
+  const [fabOpen, setFabOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
 
-  const showDragColumn = Boolean(canEdit && onSwapStopTimes && stops.length >= 2);
-  const canDrag = Boolean(viewMode === 'list' && !editMode && showDragColumn && visibleStops.length >= 2);
+  const showDragColumn = Boolean(canEdit && onSwapStopTimes && stops.length >= 2 && !insertMode);
+  const canDrag = Boolean(
+    viewMode === 'list' && showDragColumn && visibleStops.length >= 2 && !insertMode
+  );
+
+  // Smooth swipe-left-to-delete state
+  const [swipeState, setSwipeState] = useState<{
+    stopId: string;
+    dayNumber: number;
+    offsetX: number;
+    rowTop: number;
+    rowHeight: number;
+    deleting: boolean;
+    settling: boolean;
+  } | null>(null);
+  const swipeGestureRef = useRef<{
+    pointerId: number;
+    stopId: string;
+    dayNumber: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+    cancelled: boolean;
+    rowTop: number;
+    rowHeight: number;
+    offsetX: number;
+  } | null>(null);
+  const swipeTimerRef = useRef<number | null>(null);
+  const onDeleteStopRef = useRef(onDeleteStop);
+  onDeleteStopRef.current = onDeleteStop;
+  const insertModeRef = useRef(insertMode);
+  insertModeRef.current = insertMode;
 
   // Hold-and-drag state (supports both iPhone touch long-press & desktop mouse)
   const [draggingStopId, setDraggingStopId] = useState<string | null>(null);
   const [hoverTargetId, setHoverTargetId] = useState<string | null>(null);
+  const [hoverEmptyDay, setHoverEmptyDay] = useState<number | null>(null);
   const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
   const [dragBox, setDragBox] = useState<{
     left: number;
@@ -125,21 +175,31 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     startX: number;
     targetSlotTop: number | null;
     targetSlotDay: number | null;
+    insertLineTop: number | null;
+    insertLineDay: number | null;
   } | null>(null);
   const [isSwapping, setIsSwapping] = useState(false);
   const [switchingBackupId, setSwitchingBackupId] = useState<string | null>(null);
 
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
   const tableWrapperRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const emptyDayRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   interface RowSnapshot {
     id: string;
     dayNumber: number;
     isTransit: boolean;
+    isPinned: boolean;
+    highlightType: 'start_trip' | 'arrive_home' | null;
     docTop: number;
     docBottom: number;
     docMidY: number;
     height: number;
+  }
+  interface EmptyDaySnapshot {
+    dayNumber: number;
+    docTop: number;
+    docBottom: number;
   }
   interface DragLayoutSnapshot {
     draggedId: string;
@@ -152,6 +212,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     tableWidth: number;
     tableWrapperTopByDay: Map<number, number>;
     rows: RowSnapshot[];
+    emptyDays: EmptyDaySnapshot[];
   }
 
   const dragLayoutRef = useRef<DragLayoutSnapshot | null>(null);
@@ -170,23 +231,68 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
   const draggingStopIdRef = useRef<string | null>(null);
   const hoverTargetIdRef = useRef<string | null>(null);
+  const insertPositionRef = useRef<'before' | 'after'>('before');
+  const hoverEmptyDayRef = useRef<number | null>(null);
   const visibleStopsRef = useRef<MapStopItem[]>(visibleStops);
 
   draggingStopIdRef.current = draggingStopId;
   hoverTargetIdRef.current = hoverTargetId;
+  hoverEmptyDayRef.current = hoverEmptyDay;
   visibleStopsRef.current = visibleStops;
 
   const computeTargetForPointer = (
     layout: DragLayoutSnapshot,
     clientY: number
-  ): { targetId: string; slotTop: number | null; slotDay: number | null } => {
+  ): {
+    targetId: string | null;
+    insertPosition: 'before' | 'after';
+    emptyDay: number | null;
+    slotTop: number | null;
+    slotDay: number | null;
+    insertLineTop: number | null;
+    insertLineDay: number | null;
+  } => {
     const pointerDocY = clientY + window.scrollY;
+
+    // Allow dropping a non-transit place onto an empty day drop zone
+    if (!layout.draggedIsTransit && onMoveStopToEmptyDay) {
+      for (const empty of layout.emptyDays) {
+        if (
+          empty.dayNumber !== layout.draggedDay &&
+          pointerDocY >= empty.docTop - 12 &&
+          pointerDocY <= empty.docBottom + 12
+        ) {
+          return {
+            targetId: null,
+            insertPosition: 'before',
+            emptyDay: empty.dayNumber,
+            slotTop: null,
+            slotDay: null,
+            insertLineTop: null,
+            insertLineDay: null,
+          };
+        }
+      }
+    }
+
     const candidates = layout.draggedIsTransit
-      ? layout.rows.filter((r) => r.dayNumber === layout.draggedDay)
-      : layout.rows.filter((r) => !r.isTransit);
+      ? layout.rows.filter((r) => r.dayNumber === layout.draggedDay && !r.isPinned)
+      : layout.rows.filter(
+          (r) =>
+            !r.isTransit &&
+            (r.dayNumber !== layout.draggedDay || !r.isPinned)
+        );
 
     if (candidates.length === 0) {
-      return { targetId: layout.draggedId, slotTop: null, slotDay: null };
+      return {
+        targetId: layout.draggedId,
+        insertPosition: 'before',
+        emptyDay: null,
+        slotTop: null,
+        slotDay: null,
+        insertLineTop: null,
+        insertLineDay: null,
+      };
     }
 
     const first = candidates[0];
@@ -196,9 +302,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       const wrapperTop = layout.tableWrapperTopByDay.get(layout.draggedDay);
       return {
         targetId: layout.draggedId,
+        insertPosition: 'before',
+        emptyDay: null,
         slotTop:
           selfRow && wrapperTop !== undefined ? selfRow.docTop - wrapperTop : null,
         slotDay: layout.draggedDay,
+        insertLineTop: null,
+        insertLineDay: null,
       };
     }
 
@@ -214,9 +324,35 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
     const dragRow = layout.rows.find((r) => r.id === layout.draggedId);
     const wrapperTop = layout.tableWrapperTopByDay.get(best.dayNumber);
+
+    // Cross-day: insert between places (before/after) with a horizontal indicator line
+    if (best.dayNumber !== layout.draggedDay) {
+      let insertPosition: 'before' | 'after' =
+        pointerDocY < best.docMidY ? 'before' : 'after';
+      if (best.highlightType === 'start_trip') {
+        insertPosition = 'after';
+      } else if (best.highlightType === 'arrive_home') {
+        insertPosition = 'before';
+      }
+      const insertLineTop =
+        wrapperTop !== undefined
+          ? (insertPosition === 'before' ? best.docTop : best.docBottom) - wrapperTop
+          : null;
+      return {
+        targetId: best.id,
+        insertPosition,
+        emptyDay: null,
+        slotTop: null,
+        slotDay: null,
+        insertLineTop,
+        insertLineDay: best.dayNumber,
+      };
+    }
+
+    // Same-day: show slot highlight & smooth shift
     let slotTop: number | null = null;
     if (dragRow && wrapperTop !== undefined) {
-      if (best.id === layout.draggedId || best.dayNumber !== layout.draggedDay) {
+      if (best.id === layout.draggedId) {
         slotTop = best.docTop - wrapperTop;
       } else if (dragRow.docMidY < best.docMidY) {
         slotTop = best.docBottom - layout.draggedHeight - wrapperTop;
@@ -227,8 +363,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
     return {
       targetId: best.id,
+      insertPosition: 'before',
+      emptyDay: null,
       slotTop,
       slotDay: best.dayNumber,
+      insertLineTop: null,
+      insertLineDay: null,
     };
   };
 
@@ -250,14 +390,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     for (const s of list) {
       if (s.isBackup) continue;
       const el = rowRefs.current.get(s.id);
-      if (!el || el.dataset.stopId !== s.id) continue;
+      if (!el) continue;
+      const isTransit = s.category === 'transit';
+      const hl = !isTransit ? detectStopHighlight(s.placeName, s.notes) : null;
+      const highlightType =
+        hl?.type === 'start_trip' || hl?.type === 'arrive_home' ? hl.type : null;
       const r = el.getBoundingClientRect();
       const docTop = r.top + window.scrollY;
       const docBottom = r.bottom + window.scrollY;
       rows.push({
         id: s.id,
         dayNumber: s.dayNumber,
-        isTransit: s.category === 'transit',
+        isTransit,
+        isPinned: Boolean(highlightType),
+        highlightType,
         docTop,
         docBottom,
         docMidY: (docTop + docBottom) / 2,
@@ -271,6 +417,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       tableWrapperTopByDay.set(dayNum, r.top + window.scrollY);
     });
 
+    const emptyDays: EmptyDaySnapshot[] = [];
+    emptyDayRefs.current.forEach((el, dayNum) => {
+      const r = el.getBoundingClientRect();
+      emptyDays.push({
+        dayNumber: dayNum,
+        docTop: r.top + window.scrollY,
+        docBottom: r.bottom + window.scrollY,
+      });
+    });
+
     const layout: DragLayoutSnapshot = {
       draggedId: stopId,
       draggedDay: dragged.dayNumber,
@@ -282,17 +438,29 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       tableWidth: tableRect.width,
       tableWrapperTopByDay,
       rows,
+      emptyDays,
     };
 
     dragLayoutRef.current = layout;
     latestPointerRef.current = { x: clientX, y: clientY };
 
-    const { targetId, slotTop, slotDay } = computeTargetForPointer(layout, clientY);
+    const {
+      targetId,
+      insertPosition,
+      emptyDay,
+      slotTop,
+      slotDay,
+      insertLineTop,
+      insertLineDay,
+    } = computeTargetForPointer(layout, clientY);
     draggingStopIdRef.current = stopId;
     hoverTargetIdRef.current = targetId;
+    insertPositionRef.current = insertPosition;
+    hoverEmptyDayRef.current = emptyDay;
 
     setDraggingStopId(stopId);
     setHoverTargetId(targetId);
+    setHoverEmptyDay(emptyDay);
     setDragPointer({ x: clientX, y: clientY });
     setDragBox({
       left: tableRect.left,
@@ -302,6 +470,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       startX: clientX,
       targetSlotTop: slotTop,
       targetSlotDay: slotDay,
+      insertLineTop,
+      insertLineDay,
     });
   };
 
@@ -315,6 +485,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   useEffect(() => {
     return () => {
       clearHoldTimer();
+      if (swipeTimerRef.current !== null) {
+        window.clearTimeout(swipeTimerRef.current);
+      }
     };
   }, []);
 
@@ -338,17 +511,33 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           const prevY = window.scrollY;
           window.scrollBy(0, dy);
           if (window.scrollY !== prevY) {
-            const { targetId, slotTop, slotDay } = computeTargetForPointer(
-              layout,
-              ptr.y
-            );
+            const {
+              targetId,
+              insertPosition,
+              emptyDay,
+              slotTop,
+              slotDay,
+              insertLineTop,
+              insertLineDay,
+            } = computeTargetForPointer(layout, ptr.y);
+            insertPositionRef.current = insertPosition;
             if (targetId !== hoverTargetIdRef.current) {
               hoverTargetIdRef.current = targetId;
               setHoverTargetId(targetId);
             }
+            if (emptyDay !== hoverEmptyDayRef.current) {
+              hoverEmptyDayRef.current = emptyDay;
+              setHoverEmptyDay(emptyDay);
+            }
             setDragBox((prev) =>
               prev
-                ? { ...prev, targetSlotTop: slotTop, targetSlotDay: slotDay }
+                ? {
+                    ...prev,
+                    targetSlotTop: slotTop,
+                    targetSlotDay: slotDay,
+                    insertLineTop,
+                    insertLineDay,
+                  }
                 : prev
             );
           }
@@ -365,6 +554,47 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   // Global pointer tracking while holding/dragging
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
+      // Handle horizontal swipe-left-to-delete before drag hold engages
+      const sw = swipeGestureRef.current;
+      if (sw && e.pointerId === sw.pointerId && !draggingStopIdRef.current && !sw.cancelled) {
+        const dx = e.clientX - sw.startX;
+        const dy = e.clientY - sw.startY;
+        if (!sw.active) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+            sw.cancelled = true;
+          } else if (dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            sw.active = true;
+            clearHoldTimer();
+            holdPendingRef.current = null;
+            suppressClickRef.current = true;
+            const el = rowRefs.current.get(sw.stopId);
+            const wrapper = tableWrapperRefs.current.get(sw.dayNumber);
+            if (el && wrapper) {
+              const r = el.getBoundingClientRect();
+              const wr = wrapper.getBoundingClientRect();
+              sw.rowTop = r.top - wr.top;
+              sw.rowHeight = r.height;
+            }
+          }
+        }
+        if (sw.active) {
+          const raw = dx >= 0 ? 0 : dx;
+          const clamped =
+            raw < -96 ? Math.max(-140, -96 + (raw + 96) * 0.35) : raw;
+          sw.offsetX = clamped;
+          setSwipeState({
+            stopId: sw.stopId,
+            dayNumber: sw.dayNumber,
+            offsetX: clamped,
+            rowTop: sw.rowTop,
+            rowHeight: sw.rowHeight,
+            deleting: false,
+            settling: false,
+          });
+          return;
+        }
+      }
+
       const pending = holdPendingRef.current;
       if (pending && e.pointerId === pending.pointerId && !draggingStopIdRef.current) {
         pending.latestX = e.clientX;
@@ -396,16 +626,89 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
       const layout = dragLayoutRef.current;
       if (layout) {
-        const { targetId, slotTop, slotDay } = computeTargetForPointer(layout, e.clientY);
+        const {
+          targetId,
+          insertPosition,
+          emptyDay,
+          slotTop,
+          slotDay,
+          insertLineTop,
+          insertLineDay,
+        } = computeTargetForPointer(layout, e.clientY);
         hoverTargetIdRef.current = targetId;
+        insertPositionRef.current = insertPosition;
+        hoverEmptyDayRef.current = emptyDay;
         setHoverTargetId(targetId);
+        setHoverEmptyDay(emptyDay);
         setDragBox((prev) =>
-          prev ? { ...prev, targetSlotTop: slotTop, targetSlotDay: slotDay } : prev
+          prev
+            ? {
+                ...prev,
+                targetSlotTop: slotTop,
+                targetSlotDay: slotDay,
+                insertLineTop,
+                insertLineDay,
+              }
+            : prev
         );
       }
     };
 
     const finishPointer = (shouldCommitSwap: boolean, e: PointerEvent) => {
+      const sw = swipeGestureRef.current;
+      if (sw && e.pointerId === sw.pointerId) {
+        swipeGestureRef.current = null;
+        if (sw.active) {
+          clearHoldTimer();
+          holdPendingRef.current = null;
+          const shouldDelete = shouldCommitSwap && sw.offsetX <= -78 && Boolean(onDeleteStopRef.current);
+          const stopToDelete = shouldDelete
+            ? visibleStopsRef.current.find((s) => s.id === sw.stopId) ?? null
+            : null;
+
+          if (swipeTimerRef.current !== null) {
+            window.clearTimeout(swipeTimerRef.current);
+          }
+
+          if (stopToDelete && onDeleteStopRef.current) {
+            const slideWidth = Math.max(window.innerWidth, 420);
+            setSwipeState({
+              stopId: sw.stopId,
+              dayNumber: sw.dayNumber,
+              offsetX: -slideWidth,
+              rowTop: sw.rowTop,
+              rowHeight: sw.rowHeight,
+              deleting: true,
+              settling: true,
+            });
+            swipeTimerRef.current = window.setTimeout(() => {
+              onDeleteStopRef.current?.(stopToDelete);
+              setSwipeState(null);
+              swipeTimerRef.current = null;
+            }, 220);
+          } else {
+            setSwipeState({
+              stopId: sw.stopId,
+              dayNumber: sw.dayNumber,
+              offsetX: 0,
+              rowTop: sw.rowTop,
+              rowHeight: sw.rowHeight,
+              deleting: false,
+              settling: true,
+            });
+            swipeTimerRef.current = window.setTimeout(() => {
+              setSwipeState(null);
+              swipeTimerRef.current = null;
+            }, 220);
+          }
+
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 120);
+          return;
+        }
+      }
+
       const pending = holdPendingRef.current;
       if (pending && e.pointerId !== pending.pointerId && !draggingStopIdRef.current) return;
 
@@ -414,15 +717,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
       const activeId = draggingStopIdRef.current;
       const targetId = hoverTargetIdRef.current;
+      const insertPosition = insertPositionRef.current;
+      const emptyDay = hoverEmptyDayRef.current;
 
       if (!activeId) return;
 
       setDraggingStopId(null);
       setHoverTargetId(null);
+      setHoverEmptyDay(null);
       setDragPointer(null);
       setDragBox(null);
       draggingStopIdRef.current = null;
       hoverTargetIdRef.current = null;
+      hoverEmptyDayRef.current = null;
+      insertPositionRef.current = 'before';
       dragLayoutRef.current = null;
       latestPointerRef.current = null;
 
@@ -430,15 +738,24 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         suppressClickRef.current = false;
       }, 100);
 
-      if (shouldCommitSwap && targetId && targetId !== activeId && onSwapStopTimes) {
+      if (shouldCommitSwap) {
         const list = visibleStopsRef.current;
         const stopA = list.find((s) => s.id === activeId);
-        const stopB = list.find((s) => s.id === targetId);
-        if (stopA && stopB) {
+        if (stopA && emptyDay !== null && emptyDay !== stopA.dayNumber && onMoveStopToEmptyDay) {
           setIsSwapping(true);
-          void onSwapStopTimes(stopA, stopB).finally(() => {
+          void onMoveStopToEmptyDay(stopA, emptyDay).finally(() => {
             setIsSwapping(false);
           });
+        } else if (stopA && targetId && targetId !== activeId && onSwapStopTimes) {
+          const stopB = list.find((s) => s.id === targetId);
+          if (stopB) {
+            setIsSwapping(true);
+            const options =
+              stopA.dayNumber !== stopB.dayNumber ? { insertPosition } : undefined;
+            void onSwapStopTimes(stopA, stopB, options).finally(() => {
+              setIsSwapping(false);
+            });
+          }
         }
       }
     };
@@ -447,7 +764,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     const handleCancel = (e: PointerEvent) => finishPointer(false, e);
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (draggingStopIdRef.current) {
+      if (draggingStopIdRef.current || swipeGestureRef.current?.active) {
         e.preventDefault();
       }
     };
@@ -463,7 +780,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       window.removeEventListener('pointercancel', handleCancel);
       document.removeEventListener('touchmove', handleTouchMove);
     };
-  }, [onSwapStopTimes]);
+  }, [onSwapStopTimes, onMoveStopToEmptyDay]);
 
   const startHoldWatch = (
     e: React.PointerEvent,
@@ -508,8 +825,90 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     }, delayMs);
   };
 
+  const startRowPointerDown = (
+    e: React.PointerEvent,
+    stopId: string,
+    dayNumber: number,
+    allowDrag: boolean,
+    allowSwipe: boolean
+  ) => {
+    if (isSwapping || insertModeRef.current) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [data-drag-handle="true"]')) {
+      return;
+    }
+
+    if (allowSwipe && !swipeState?.deleting) {
+      swipeGestureRef.current = {
+        pointerId: e.pointerId,
+        stopId,
+        dayNumber,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        cancelled: false,
+        rowTop: 0,
+        rowHeight: 0,
+        offsetX: 0,
+      };
+    }
+
+    if (allowDrag) {
+      startHoldWatch(e, stopId, false);
+    }
+  };
+
+  const toMinutesLocal = (hhmm: string): number => {
+    const [h, m] = hhmm.split(':').map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return 9 * 60 + 30;
+    return h * 60 + m;
+  };
+
+  const fromMinutesLocal = (total: number): string => {
+    const clamped = Math.max(0, Math.min(23 * 60 + 59, total));
+    const h = Math.floor(clamped / 60);
+    const m = clamped % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+
+  const handleInsertAt = (
+    dayNumber: number,
+    prevPlace: MapStopItem | null,
+    nextPlace: MapStopItem | null
+  ) => {
+    let startMins = 9 * 60 + 30;
+    let endMins = 11 * 60;
+    if (prevPlace && nextPlace) {
+      const prevEnd = toMinutesLocal(prevPlace.endTime);
+      const nextStart = toMinutesLocal(nextPlace.startTime);
+      startMins = prevEnd;
+      endMins =
+        nextStart - prevEnd >= 30
+          ? Math.min(prevEnd + 60, nextStart)
+          : Math.min(23 * 60 + 59, prevEnd + 60);
+    } else if (prevPlace) {
+      startMins = Math.min(23 * 60 + 30, toMinutesLocal(prevPlace.endTime));
+      endMins = Math.min(23 * 60 + 59, startMins + 60);
+    } else if (nextPlace) {
+      endMins = toMinutesLocal(nextPlace.startTime);
+      startMins = Math.max(0, endMins - 60);
+    }
+    setInsertMode(false);
+    setFabOpen(false);
+    onAddStop(dayNumber, {
+      startTime: fromMinutesLocal(startMins),
+      endTime: fromMinutesLocal(endMins),
+      insertBetween: {
+        afterStopId: prevPlace?.id ?? null,
+        beforeStopId: nextPlace?.id ?? null,
+      },
+    });
+  };
+
   const handleStopClick = (stopId: string) => {
-    if (suppressClickRef.current || draggingStopIdRef.current) return;
+    if (suppressClickRef.current || draggingStopIdRef.current || insertModeRef.current) return;
     onSelectStop(stopId);
   };
 
@@ -523,7 +922,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-      {/* Toolbar: Day Tabs + Add Place */}
+      {/* Toolbar: Day Tabs + View Switcher */}
       <div className="px-2.5 sm:px-4 py-2 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-white">
         <div className="flex items-center gap-1 overflow-x-auto min-w-0">
           <button
@@ -566,7 +965,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           >
             <button
               type="button"
-              onClick={() => setViewMode('list')}
+              onClick={() => {
+                setFabOpen(false);
+                setViewMode('list');
+              }}
               aria-pressed={viewMode === 'list'}
               className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 viewMode === 'list'
@@ -581,6 +983,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               type="button"
               onClick={() => {
                 setEditMode(false);
+                setInsertMode(false);
+                setFabOpen(false);
                 setViewMode('map');
               }}
               aria-pressed={viewMode === 'map'}
@@ -594,50 +998,29 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               <span className="hidden sm:inline">Map</span>
             </button>
           </div>
-          {viewMode === 'list' && canEdit && (
-            <button
-              type="button"
-              onClick={() => setEditMode((prev) => !prev)}
-              aria-pressed={editMode}
-              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                editMode
-                  ? 'text-white bg-blue-700 hover:bg-blue-800 border-blue-700'
-                  : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
-              }`}
-            >
-              {editMode ? (
-                <>
-                  <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span>Done</span>
-                </>
-              ) : (
-                <>
-                  <Edit3 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span>Edit</span>
-                </>
-              )}
-            </button>
-          )}
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditMode(false);
-                onAddStop(selectedDay === 'all' ? 1 : selectedDay);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Place</span>
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Swapping Status Strip */}
+      {/* Insert Mode Helper Strip */}
+      {viewMode === 'list' && insertMode && (
+        <div className="px-3 sm:px-4 py-2 border-b bg-blue-50 border-blue-200 flex items-center justify-between gap-2 text-xs text-blue-900">
+          <span className="font-medium">
+            Tap a + button where you want to add a place.
+          </span>
+          <button
+            type="button"
+            onClick={() => setInsertMode(false)}
+            className="text-xs font-semibold text-blue-700 hover:text-blue-900 whitespace-nowrap shrink-0"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Updating Status Strip */}
       {viewMode === 'list' && isSwapping && (
         <div className="px-2.5 py-1 border-b bg-blue-50 border-blue-100 text-[10px] text-blue-700 font-medium">
-          Swapping…
+          Updating…
         </div>
       )}
 
@@ -650,7 +1033,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           onSelectStop={onSelectStop}
           canEdit={canEdit}
           onEditStop={onEditStop}
-          onAddStop={onAddStop}
           onSwitchBackupToMain={onSwitchBackupToMain}
         />
       ) : (() => {
@@ -680,14 +1062,113 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               ? dayStops.findIndex((s) => s.id === targetStop.id)
               : -1;
 
+          const showInsertLine = Boolean(
+            draggingStopId &&
+              dragBox &&
+              draggedStop &&
+              draggedStop.dayNumber !== dayNumber &&
+              dragBox.insertLineDay === dayNumber &&
+              dragBox.insertLineTop !== null
+          );
+
+          const colCount = 2 + (showActionsColumn ? 1 : 0);
+
+          const mainPlaceIndices: number[] = [];
+          dayStops.forEach((s, i) => {
+            if (s.category !== 'transit' && !s.isBackup) {
+              mainPlaceIndices.push(i);
+            }
+          });
+          const firstMainStop =
+            mainPlaceIndices.length > 0 ? dayStops[mainPlaceIndices[0]] : null;
+          const firstMainHl = firstMainStop
+            ? detectStopHighlight(firstMainStop.placeName, firstMainStop.notes)
+            : null;
+          const lastMainStop =
+            mainPlaceIndices.length > 0
+              ? dayStops[mainPlaceIndices[mainPlaceIndices.length - 1]]
+              : null;
+          const lastMainHl = lastMainStop
+            ? detectStopHighlight(lastMainStop.placeName, lastMainStop.notes)
+            : null;
+
+          const renderInsertSlotRow = (
+            slotKey: string,
+            prevPlace: MapStopItem | null,
+            nextPlace: MapStopItem | null
+          ) => (
+            <tr
+              key={slotKey}
+              className="bg-blue-50/45 hover:bg-blue-50 transition-colors"
+            >
+              <td colSpan={colCount} className="py-1 px-2 sm:px-4">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleInsertAt(dayNumber, prevPlace, nextPlace);
+                  }}
+                  className="w-full flex items-center gap-2 py-0.5 group cursor-pointer"
+                  aria-label={`Insert place on Day ${dayNumber}`}
+                >
+                  <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
+                  <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-blue-600 group-hover:bg-blue-700 text-white shadow-sm group-hover:scale-110 transition-all shrink-0">
+                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </span>
+                  <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
+                </button>
+              </td>
+            </tr>
+          );
+
           return (
             <div
               ref={(el) => {
                 if (el) tableWrapperRefs.current.set(dayNumber, el);
                 else tableWrapperRefs.current.delete(dayNumber);
               }}
-              className="relative bg-white"
+              className="relative bg-white overflow-x-clip"
             >
+              {/* Red swipe-to-delete reveal backdrop */}
+              {swipeState && swipeState.dayNumber === dayNumber && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    top: `${swipeState.rowTop}px`,
+                    height: `${swipeState.rowHeight}px`,
+                  }}
+                  className={`absolute inset-x-0 z-0 bg-red-600 flex items-center justify-end pr-4 sm:pr-6 pointer-events-none transition-opacity duration-150 ${
+                    Math.abs(swipeState.offsetX) > 4 ? 'opacity-100' : 'opacity-0'
+                  }`}
+                >
+                  <div
+                    className={`flex items-center gap-1.5 text-white font-semibold text-xs transition-transform duration-150 ${
+                      swipeState.offsetX <= -78 || swipeState.deleting
+                        ? 'scale-110'
+                        : 'scale-95 opacity-90'
+                    }`}
+                  >
+                    <Trash2 className="w-4 h-4 sm:w-5 sm:h-5" />
+                    <span>Delete</span>
+                  </div>
+                </div>
+              )}
+              {showInsertLine && dragBox && dragBox.insertLineTop !== null && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    top: `${Math.max(0, dragBox.insertLineTop - 1)}px`,
+                    transition: 'top 120ms cubic-bezier(0.2, 0.9, 0.2, 1)',
+                  }}
+                  className="absolute left-0 right-0 z-30 pointer-events-none flex items-center"
+                >
+                  <span className="w-2.5 h-2.5 -ml-1 rounded-full bg-blue-600 ring-2 ring-white shadow-xs shrink-0" />
+                  <div className="flex-1 h-0.5 bg-blue-600 shadow-xs" />
+                  <span className="mr-2 -mt-6 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-semibold shadow-sm whitespace-nowrap">
+                    Insert here · Day {dayNumber}
+                  </span>
+                </div>
+              )}
               {showDropSlot && dragBox && dragBox.targetSlotTop !== null && (
                 <div
                   aria-hidden="true"
@@ -708,15 +1189,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-500">
                     <th
                       className={`py-2 px-2 sm:px-3 whitespace-nowrap ${
-                        showDragColumn ? 'w-[74px] sm:w-[116px]' : 'w-[58px] sm:w-[92px]'
+                        showDragColumn ? 'w-[78px] sm:w-[116px]' : 'w-[62px] sm:w-[92px]'
                       }`}
                     >
                       Time
                     </th>
                     <th className="py-2 px-2 sm:px-3">Place</th>
-                    <th className="hidden sm:table-cell py-2 px-3 sm:w-[180px] lg:w-[240px]">
-                      Location
-                    </th>
                     {showActionsColumn && (
                       <th
                         className={`py-2 px-2 sm:px-4 text-right whitespace-nowrap ${
@@ -732,13 +1210,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   {dayStops.map((stop, idx) => {
                     const isSelected = selectedStopId === stop.id;
                     const isDragged = draggingStopId === stop.id;
-                    const isCrossDayTarget = Boolean(
-                      draggingStopId &&
-                        draggedStop &&
-                        targetStop &&
-                        targetStop.dayNumber !== draggedStop.dayNumber &&
-                        targetStop.id === stop.id
-                    );
                     const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
                     const isTransit = stop.category === 'transit';
                     const isBackup = Boolean(stop.isBackup && !isTransit);
@@ -799,6 +1270,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     const isCompactRow = isCompactTransit || isBackup;
 
                     const rowCanDrag = canDrag && !isPinnedMilestone && !isBackup;
+                    const rowCanSwipe = Boolean(
+                      canEdit &&
+                        onDeleteStop &&
+                        !insertMode &&
+                        !draggingStopId &&
+                        (!isTransit || !isRequiredTransit)
+                    );
+                    const isSwiped = swipeState?.stopId === stop.id;
+                    const swipeOffsetX = isSwiped ? swipeState.offsetX : 0;
 
                     let shiftY = 0;
                     if (
@@ -825,17 +1305,46 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
                     const rowStyle: React.CSSProperties = {
                       ...(rowCanDrag ? { WebkitTouchCallout: 'none' } : {}),
-                      ...(draggingStopId
+                      ...(rowCanSwipe ? { touchAction: 'pan-y' } : {}),
+                      ...(isSwiped
                         ? {
-                            transform: `translate3d(0, ${shiftY}px, 0)`,
-                            transition:
-                              'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
+                            transform: `translate3d(${swipeOffsetX}px, 0, 0)`,
+                            opacity: swipeState?.deleting ? 0 : 1,
+                            transition: swipeState?.settling
+                              ? 'transform 220ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 200ms ease'
+                              : 'none',
                           }
-                        : {}),
+                        : draggingStopId
+                          ? {
+                              transform: `translate3d(0, ${shiftY}px, 0)`,
+                              transition:
+                                'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
+                            }
+                          : {}),
                     };
+
+                    const mainPos = mainPlaceIndices.indexOf(idx);
+                    const showInsertBeforeThis =
+                      insertMode &&
+                      mainPos >= 0 &&
+                      ((mainPos === 0 && firstMainHl?.type !== 'start_trip') ||
+                        mainPos > 0);
+                    const prevMainForInsert =
+                      mainPos > 0 ? dayStops[mainPlaceIndices[mainPos - 1]] : null;
+                    const showInsertAfterLast =
+                      insertMode &&
+                      mainPlaceIndices.length > 0 &&
+                      idx === dayStops.length - 1 &&
+                      lastMainHl?.type !== 'arrive_home';
 
                     return (
                       <React.Fragment key={stop.id}>
+                        {showInsertBeforeThis &&
+                          renderInsertSlotRow(
+                            `ins-before-${stop.id}`,
+                            prevMainForInsert,
+                            stop
+                          )}
                         <tr
                           ref={(el) => {
                             if (el) rowRefs.current.set(stop.id, el);
@@ -843,7 +1352,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           }}
                           data-stop-id={isPinnedMilestone || isBackup ? undefined : stop.id}
                           onPointerDown={
-                            rowCanDrag ? (e) => startHoldWatch(e, stop.id, false) : undefined
+                            rowCanDrag || rowCanSwipe
+                              ? (e) =>
+                                  startRowPointerDown(
+                                    e,
+                                    stop.id,
+                                    stop.dayNumber,
+                                    rowCanDrag,
+                                    rowCanSwipe
+                                  )
+                              : undefined
                           }
                           onClick={() => {
                             if (canAdjustExistingTransit && transitPrevPlace && transitNextPlace) {
@@ -862,19 +1380,19 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           className={`cursor-pointer ${
                             isDragged
                               ? 'opacity-0 pointer-events-none relative z-0'
-                              : isCrossDayTarget
-                                ? 'relative z-10 bg-blue-50 ring-2 ring-inset ring-blue-600'
-                                : highlight
-                                  ? `relative z-10 ${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
-                                  : isSelected
-                                    ? 'relative z-10 bg-blue-50'
-                                    : isTransit
-                                      ? editMode
-                                        ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
-                                        : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
-                                      : isBackup
-                                        ? 'relative z-10 bg-amber-50/45 hover:bg-amber-50/75'
-                                        : 'relative z-10 bg-white hover:bg-slate-50'
+                              : highlight
+                                ? `relative z-10 ${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
+                                : isSelected
+                                  ? 'relative z-10 bg-blue-50'
+                                  : isTransit
+                                    ? editMode || isSwiped
+                                      ? 'relative z-10 bg-cyan-50 hover:bg-cyan-100/80'
+                                      : 'relative z-10 bg-cyan-50/90 hover:bg-cyan-50'
+                                    : isBackup
+                                      ? isSwiped
+                                        ? 'relative z-10 bg-amber-50'
+                                        : 'relative z-10 bg-amber-50/45 hover:bg-amber-50/75'
+                                      : 'relative z-10 bg-white hover:bg-slate-50'
                           }`}
                         >
                           <td
@@ -951,14 +1469,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             } align-middle min-w-0`}
                           >
                             <div className="min-w-0">
-                              {isCrossDayTarget && draggedStop && (
-                                <div className="mb-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-medium">
-                                  <ArrowLeftRight className="w-2.5 h-2.5" />
-                                  <span>
-                                    {`Swap with Day ${draggedStop.dayNumber} · ${draggedStop.placeName}`}
-                                  </span>
-                                </div>
-                              )}
                               {(() => {
                                 const placeMapsHref =
                                   !isTransit && (stop.mapsUrl || stop.hasCoords)
@@ -1124,16 +1634,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                           </a>
                                         )}
                                       </div>
-                                      {(stop.formattedAddress || stop.notes) && (
+                                      {stop.notes && (
                                         <div
                                           className={`text-[11px] leading-[1.6] break-words ${highlight.subTextClass}`}
                                         >
-                                          <span className="sm:hidden">
-                                            {stop.formattedAddress || stop.notes}
-                                          </span>
-                                          <span className="hidden sm:inline max-w-[240px]">
-                                            {stop.notes || stop.formattedAddress}
-                                          </span>
+                                          {stop.notes}
                                         </div>
                                       )}
                                     </>
@@ -1191,57 +1696,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                     </div>
                                     <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
                                       <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
-                                      {(stop.formattedAddress || stop.notes) && (
+                                      {stop.notes && (
                                         <>
                                           <span aria-hidden="true">·</span>
-                                          <span className="break-words sm:hidden">
-                                            {stop.formattedAddress || stop.notes}
-                                          </span>
-                                          <span className="hidden sm:inline break-words max-w-[240px]">
-                                            {stop.notes || stop.formattedAddress}
-                                          </span>
+                                          <span className="break-words">{stop.notes}</span>
                                         </>
                                       )}
                                     </div>
                                   </>
                                 );
                               })()}
-                            </div>
-                          </td>
-
-                          <td
-                            className={`hidden sm:table-cell ${
-                              isCompactRow ? 'py-1 px-3' : 'py-2 px-3'
-                            } align-middle`}
-                          >
-                            <div
-                              className={`max-w-[240px] ${
-                                isBackup
-                                  ? 'text-[11px] leading-tight truncate text-amber-900/70'
-                                  : `text-xs leading-[1.6] break-words ${
-                                      highlight
-                                        ? highlight.subTextClass
-                                        : isTransit
-                                          ? 'text-cyan-800'
-                                          : 'text-slate-700'
-                                    }`
-                              }`}
-                            >
-                              {isTransit
-                                ? editMode && travelInfo
-                                  ? TRAVEL_MODE_LABELS[travelInfo.mode]
-                                  : stop.transitLegs && stop.transitLegs.length > 0
-                                    ? (() => {
-                                        const firstDepart = stop.transitLegs[0]?.departStop;
-                                        const lastArrive =
-                                          stop.transitLegs[stop.transitLegs.length - 1]
-                                            ?.arriveStop;
-                                        return [firstDepart, lastArrive]
-                                          .filter(Boolean)
-                                          .join(' → ');
-                                      })()
-                                    : ''
-                                : stop.formattedAddress || '—'}
                             </div>
                           </td>
 
@@ -1351,6 +1815,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             </td>
                           )}
                         </tr>
+                        {showInsertAfterLast &&
+                          renderInsertSlotRow(
+                            `ins-after-last-${dayNumber}`,
+                            lastMainStop,
+                            null
+                          )}
                       </React.Fragment>
                     );
                   })}
@@ -1360,7 +1830,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           );
         };
 
-        const renderDayHeader = (dayNumber: number, showQuickAdd: boolean) => {
+        const renderDayHeader = (dayNumber: number) => {
           const formattedDate = formatDayHeadingDate(startDate, dayNumber);
           return (
             <div className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
@@ -1374,19 +1844,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   </span>
                 )}
               </div>
-              {showQuickAdd && canEdit && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditMode(false);
-                    onAddStop(dayNumber);
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:text-blue-800 hover:bg-blue-50 rounded-md transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Add</span>
-                </button>
-              )}
             </div>
           );
         };
@@ -1394,23 +1851,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         if (selectedDay === 'all') {
           if (visibleStops.length === 0) {
             return (
-              <div className="p-6 sm:p-10 text-center">
+              <div className={`p-6 sm:p-10 text-center ${canEdit ? 'pb-24' : ''}`}>
                 <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
                   <Clock className="w-5 h-5" />
                 </div>
                 <h3 className="text-sm font-semibold text-slate-900">
                   Nothing in your timetable yet
                 </h3>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => onAddStop(1)}
-                    className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add First Place</span>
-                  </button>
-                )}
               </div>
             );
           }
@@ -1419,29 +1866,54 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             <div
               className={`w-full divide-y divide-slate-200 ${
                 canDrag ? 'select-none' : ''
-              }`}
+              } ${canEdit ? 'pb-24' : ''}`}
             >
               {days.map((dayNum) => {
                 const dayStops = stops.filter((s) => s.dayNumber === dayNum);
+                const isEmptyDropTarget = Boolean(
+                  draggingStopId &&
+                    draggedStop &&
+                    draggedStop.dayNumber !== dayNum &&
+                    hoverEmptyDay === dayNum
+                );
                 return (
                   <section key={dayNum} className="bg-white">
-                    {renderDayHeader(dayNum, true)}
+                    {renderDayHeader(dayNum)}
                     {dayStops.length === 0 ? (
-                      <div className="px-3 sm:px-4 py-3 text-xs text-slate-400 flex items-center justify-between gap-2">
-                        <span>No places planned for Day {dayNum}.</span>
-                        {canEdit && (
+                      insertMode ? (
+                        <div className="px-2 sm:px-4 py-2 bg-blue-50/45 hover:bg-blue-50 transition-colors">
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditMode(false);
-                              onAddStop(dayNum);
-                            }}
-                            className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
+                            onClick={() => handleInsertAt(dayNum, null, null)}
+                            className="w-full flex items-center gap-2 py-0.5 group cursor-pointer"
+                            aria-label={`Insert place on Day ${dayNum}`}
                           >
-                            + Add Place
+                            <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
+                            <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-blue-600 group-hover:bg-blue-700 text-white shadow-sm group-hover:scale-110 transition-all shrink-0">
+                              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            </span>
+                            <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <div
+                          ref={(el) => {
+                            if (el) emptyDayRefs.current.set(dayNum, el);
+                            else emptyDayRefs.current.delete(dayNum);
+                          }}
+                          className={`px-3 sm:px-4 py-3 text-xs flex items-center justify-between gap-2 transition-colors ${
+                            isEmptyDropTarget
+                              ? 'bg-blue-50 text-blue-700 font-medium border-2 border-dashed border-blue-500 rounded-lg m-1.5'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          <span>
+                            {isEmptyDropTarget
+                              ? `Drop here to move to Day ${dayNum}`
+                              : `No places planned for Day ${dayNum}.`}
+                          </span>
+                        </div>
+                      )
                     ) : (
                       renderDayTable(dayStops, dayNum)
                     )}
@@ -1453,8 +1925,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         }
 
         return (
-          <div className={`w-full ${canDrag ? 'select-none' : ''}`}>
-            {renderDayHeader(selectedDay, false)}
+          <div className={`w-full ${canDrag ? 'select-none' : ''} ${canEdit ? 'pb-24' : ''}`}>
+            {renderDayHeader(selectedDay)}
             {visibleStops.length === 0 ? (
               <div className="p-6 sm:p-10 text-center">
                 <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
@@ -1463,16 +1935,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 <h3 className="text-sm font-semibold text-slate-900">
                   Nothing planned for Day {selectedDay}
                 </h3>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => onAddStop(selectedDay)}
-                    className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add First Place</span>
-                  </button>
-                )}
               </div>
             ) : (
               renderDayTable(visibleStops, selectedDay)
@@ -1480,6 +1942,124 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           </div>
         );
       })()}
+
+      {/* Floating Action Button (Bottom-Right): Edit & Add Place */}
+      {canEdit && (
+        <>
+          {fabOpen && (
+            <div
+              className="fixed inset-0 z-20"
+              aria-hidden="true"
+              onClick={() => setFabOpen(false)}
+            />
+          )}
+          <div className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1.25rem,env(safe-area-inset-right))] z-30 flex flex-col items-end gap-2.5">
+            {fabOpen && viewMode === 'list' && !editMode && !insertMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFabOpen(false);
+                    setEditMode(false);
+                    if (visibleStops.length === 0) {
+                      onAddStop(selectedDay === 'all' ? 1 : selectedDay);
+                    } else {
+                      setInsertMode(true);
+                    }
+                  }}
+                  className="inline-flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-lg hover:bg-blue-50 transition-all active:scale-95"
+                >
+                  <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">
+                    Add Place
+                  </span>
+                  <span className="w-9 h-9 rounded-full bg-blue-700 text-white flex items-center justify-center">
+                    <Plus className="w-4 h-4" />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFabOpen(false);
+                    setInsertMode(false);
+                    setEditMode(true);
+                  }}
+                  className="inline-flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-lg hover:bg-slate-50 transition-all active:scale-95"
+                >
+                  <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">
+                    Edit
+                  </span>
+                  <span className="w-9 h-9 rounded-full bg-slate-900 text-white flex items-center justify-center">
+                    <Edit3 className="w-4 h-4" />
+                  </span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (viewMode === 'map') {
+                  onAddStop(selectedDay === 'all' ? 1 : selectedDay);
+                  return;
+                }
+                if (editMode) {
+                  setEditMode(false);
+                  return;
+                }
+                if (insertMode) {
+                  setInsertMode(false);
+                  return;
+                }
+                setFabOpen((prev) => !prev);
+              }}
+              aria-expanded={viewMode === 'list' && !editMode && !insertMode ? fabOpen : undefined}
+              aria-label={
+                viewMode === 'map'
+                  ? 'Add place'
+                  : editMode
+                    ? 'Done editing'
+                    : insertMode
+                      ? 'Cancel adding place'
+                      : fabOpen
+                        ? 'Close actions'
+                        : 'Open actions'
+              }
+              title={
+                viewMode === 'map'
+                  ? 'Add place'
+                  : editMode
+                    ? 'Done editing'
+                    : insertMode
+                      ? 'Cancel adding place'
+                      : 'Actions'
+              }
+              className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full shadow-lg flex items-center justify-center transition-all active:scale-95 ${
+                editMode
+                  ? 'bg-blue-700 hover:bg-blue-800 text-white ring-4 ring-blue-700/20'
+                  : insertMode
+                    ? 'bg-slate-700 hover:bg-slate-800 text-white ring-4 ring-slate-700/20'
+                    : fabOpen
+                      ? 'bg-slate-800 hover:bg-slate-900 text-white'
+                      : 'bg-blue-700 hover:bg-blue-800 text-white'
+              }`}
+            >
+              {viewMode === 'map' ? (
+                <Plus className="w-6 h-6" />
+              ) : editMode ? (
+                <Check className="w-6 h-6" />
+              ) : insertMode ? (
+                <X className="w-6 h-6" />
+              ) : (
+                <Plus
+                  className={`w-6 h-6 transition-transform duration-200 ${
+                    fabOpen ? 'rotate-45' : 'rotate-0'
+                  }`}
+                />
+              )}
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Floating Lifted Row Clone */}
       {draggedStop && dragPointer && dragBox && (() => {
@@ -1505,13 +2085,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         const isCrossDay = Boolean(
           targetStop && targetStop.dayNumber !== draggedStop.dayNumber
         );
-        const targetBadge = targetStop
-          ? isCrossDay
-            ? `Day ${targetStop.dayNumber}`
-            : draggedIsTransit
-              ? 'Move leg'
-              : 'Drop here'
-          : 'Hold & drag';
+        const targetBadge =
+          hoverEmptyDay !== null && hoverEmptyDay !== draggedStop.dayNumber
+            ? `Move to Day ${hoverEmptyDay}`
+            : targetStop
+              ? isCrossDay
+                ? `Move to Day ${targetStop.dayNumber}`
+                : draggedIsTransit
+                  ? 'Move leg'
+                  : 'Drop here'
+              : 'Hold & drag';
 
         return (
           <div
@@ -1584,12 +2167,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           <span className={`font-medium ${catMeta.color}`}>
                             {catMeta.label}
                           </span>
-                          {draggedStop.formattedAddress && (
-                            <span className="hidden sm:inline">
-                              {' '}
-                              · {draggedStop.formattedAddress}
-                            </span>
-                          )}
                         </div>
                       )}
                     </>
@@ -1599,14 +2176,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  targetStop
+                  targetStop || (hoverEmptyDay !== null && hoverEmptyDay !== draggedStop.dayNumber)
                     ? 'bg-blue-600 text-white'
                     : highlight
                       ? 'bg-white/15 text-white/90'
                       : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                {isCrossDay && <ArrowLeftRight className="w-2.5 h-2.5" />}
                 <span>{targetBadge}</span>
               </span>
             </div>

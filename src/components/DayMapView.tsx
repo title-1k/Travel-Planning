@@ -14,7 +14,6 @@ import {
   ExternalLink,
   MapPin,
   Navigation,
-  Plus,
 } from 'lucide-react';
 import { CATEGORY_META, type MapStopItem } from '../types/trip';
 import {
@@ -30,7 +29,7 @@ interface DayMapViewProps {
   onSelectStop: (id: string) => void;
   canEdit: boolean;
   onEditStop?: (stop: MapStopItem) => void;
-  onAddStop: (day: number) => void;
+  onAddStop?: (day: number) => void;
   onSwitchBackupToMain?: (backupStop: MapStopItem) => Promise<void>;
 }
 
@@ -615,7 +614,6 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
   onSelectStop,
   canEdit,
   onEditStop,
-  onAddStop,
   onSwitchBackupToMain,
 }) => {
   const apiStatus = useApiLoadingStatus();
@@ -698,16 +696,6 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
             ? 'No places on the map yet'
             : `No places planned for Day ${selectedDay}`}
         </h3>
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => onAddStop(selectedDay === 'all' ? 1 : selectedDay)}
-            className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Place</span>
-          </button>
-        )}
       </div>
     );
   }

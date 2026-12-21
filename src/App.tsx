@@ -45,6 +45,7 @@ import {
   deleteUserSavedLocation,
   ensureTripStartAndEndMilestones,
   fetchSharedTripSnapshot,
+  moveStopToEmptyDay,
   publishOrSyncShareLink,
   reorderTimetableStops,
   saveUserLocation,
@@ -61,7 +62,9 @@ import {
   updateTripDetails,
   updateTripStop,
   uploadTripAlbumPhoto,
+  type AddTripStopOptions,
   type CreateTripInput,
+  type ReorderStopOptions,
   type RouteDurationResolver,
   type TravelStopShiftUpdate,
   type UpsertStopInput,
@@ -510,7 +513,8 @@ function WorkspaceApp() {
 
   const handleSaveStop = async (
     input: UpsertStopInput,
-    shifts: TravelStopShiftUpdate[] = []
+    shifts: TravelStopShiftUpdate[] = [],
+    options?: AddTripStopOptions
   ) => {
     if (!user || !activeTrip) return;
     if (editingStop) {
@@ -529,7 +533,8 @@ function WorkspaceApp() {
         user.uid,
         input,
         stops,
-        activeRouteResolver
+        activeRouteResolver,
+        options
       );
       setSelectedDay(input.dayNumber);
       setSelectedStopId(stopId);
@@ -550,7 +555,11 @@ function WorkspaceApp() {
     }
   };
 
-  const handleSwapStopTimes = async (stopA: MapStopItem, stopB: MapStopItem) => {
+  const handleSwapStopTimes = async (
+    stopA: MapStopItem,
+    stopB: MapStopItem,
+    options?: ReorderStopOptions
+  ) => {
     if (!activeTrip) return;
     const fullA = stops.find((s) => s.id === stopA.id);
     const fullB = stops.find((s) => s.id === stopB.id);
@@ -560,6 +569,25 @@ function WorkspaceApp() {
       stops,
       fullA,
       fullB,
+      user?.uid ?? '',
+      activeRouteResolver,
+      options
+    );
+    setSelectedStopId(stopA.id);
+  };
+
+  const handleMoveStopToEmptyDay = async (
+    stopA: MapStopItem,
+    targetDay: number
+  ) => {
+    if (!activeTrip) return;
+    const fullA = stops.find((s) => s.id === stopA.id);
+    if (!fullA) return;
+    await moveStopToEmptyDay(
+      activeTrip.id,
+      stops,
+      fullA,
+      targetDay,
       user?.uid ?? '',
       activeRouteResolver
     );
@@ -1436,10 +1464,20 @@ function WorkspaceApp() {
                     selectedStopId={selectedStopId}
                     onSelectStop={setSelectedStopId}
                     canEdit={isEditor}
-                    onAddStop={(day) => {
+                    onAddStop={(day, preset) => {
                       setEditingStop(null);
-                      setStopModalPreset(null);
                       setStopModalDefaultDay(day);
+                      if (preset) {
+                        setStopModalPreset({
+                          dayNumber: day,
+                          startTime: preset.startTime,
+                          endTime: preset.endTime,
+                          isBackup: false,
+                          insertBetween: preset.insertBetween,
+                        });
+                      } else {
+                        setStopModalPreset(null);
+                      }
                       setStopModalOpen(true);
                     }}
                     onAddBackupStop={(anchorStop) => {
@@ -1499,6 +1537,7 @@ function WorkspaceApp() {
                     }}
                     onDeleteStop={(stop) => void handleDeleteStop(stop)}
                     onSwapStopTimes={handleSwapStopTimes}
+                    onMoveStopToEmptyDay={handleMoveStopToEmptyDay}
                   />
                 )}
               </>
