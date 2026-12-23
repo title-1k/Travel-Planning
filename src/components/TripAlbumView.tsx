@@ -25,6 +25,7 @@ interface TripAlbumViewProps {
     input: { title: string; tag: TripAlbumPhoto['tag']; dayNumber: number }
   ) => Promise<void>;
   onDeletePhoto: (photoId: string) => Promise<void>;
+  externalUploadSignal?: number;
 }
 
 function cleanDefaultTitle(filename: string): string {
@@ -39,9 +40,16 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
   onUploadPhoto,
   onUpdatePhotoMeta,
   onDeletePhoto,
+  externalUploadSignal = 0,
 }) => {
   const days = Array.from({ length: dayCount }, (_, i) => i + 1);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (externalUploadSignal > 0 && canEdit) {
+      fileInputRef.current?.click();
+    }
+  }, [externalUploadSignal, canEdit]);
 
   const [filterDay, setFilterDay] = useState<number | 'all'>('all');
 
@@ -120,8 +128,8 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
         const file = files[i];
         setUploadProgressText(
           files.length > 1
-            ? `Compressing & saving ${i + 1} of ${files.length}…`
-            : 'Compressing & saving picture…'
+            ? `กำลังย่อและบันทึกรูปที่ ${i + 1} จาก ${files.length}…`
+            : 'กำลังย่อและบันทึกรูป…'
         );
         const dataUrl = await compressAlbumImageFile(file);
 
@@ -134,7 +142,7 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
       }
     } catch (err: unknown) {
       setUploadError(
-        err instanceof Error ? err.message : 'Unable to upload picture.'
+        err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดรูปได้'
       );
     } finally {
       setIsUploading(false);
@@ -181,27 +189,25 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+    <div className="bg-white border border-[#E6E8F2] rounded-3xl overflow-hidden flex flex-col shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
       {/* Header + Quick Upload Bar */}
-      <div className="p-3 sm:p-5 border-b border-slate-200 space-y-3 bg-white">
+      <div className="p-4 sm:p-5 border-b border-[#ECEEF6] space-y-3 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900">
-              Trip Album
-            </h2>
+            <h2 className="text-base sm:text-lg font-bold text-[#222638]">อัลบั้ม</h2>
           </div>
           {canEdit && (
             <div className="flex items-center gap-2 shrink-0">
               <select
                 value={uploadDay}
                 onChange={(e) => setUploadDay(Number(e.target.value))}
-                aria-label="Day for new upload"
-                className="px-2.5 py-1.5 sm:py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                aria-label="เลือกวันสำหรับรูปที่จะอัปโหลด"
+                className="min-h-[42px] px-3 text-xs sm:text-sm bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
               >
-                <option value={0}>Whole Trip</option>
+                <option value={0}>ทั้งทริป</option>
                 {days.map((d) => (
                   <option key={d} value={d}>
-                    Day {d}
+                    วันที่ {d}
                   </option>
                 ))}
               </select>
@@ -217,23 +223,23 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                 type="button"
                 disabled={isUploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 min-h-[42px] px-4 text-xs sm:text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] disabled:opacity-60 rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" />
-                <span>{isUploading ? 'Uploading…' : 'Upload Pictures'}</span>
+                <span>{isUploading ? 'กำลังอัปโหลด…' : 'อัปโหลด'}</span>
               </button>
             </div>
           )}
         </div>
 
         {uploadProgressText && (
-          <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800 font-medium">
+          <div className="px-3.5 py-2.5 rounded-2xl bg-[#EEF1FF] border border-[#D8E0FF] text-xs text-[#2F3E8E] font-medium">
             {uploadProgressText}
           </div>
         )}
 
         {uploadError && (
-          <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+          <div className="px-3.5 py-2.5 rounded-2xl bg-[#FDECEF] border border-[#F4C4CF] text-xs text-[#8F243E]">
             {uploadError}
           </div>
         )}
@@ -241,22 +247,22 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
         {/* Day Filter */}
         {photos.length > 0 && (
           <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-xs text-slate-500 font-medium">
-              {filteredPhotos.length} {filteredPhotos.length === 1 ? 'picture' : 'pictures'}
+            <span className="text-xs sm:text-sm text-[#6B738C] font-medium tabular-nums">
+              {filteredPhotos.length} รูป
             </span>
             <select
               value={filterDay === 'all' ? 'all' : String(filterDay)}
               onChange={(e) =>
                 setFilterDay(e.target.value === 'all' ? 'all' : Number(e.target.value))
               }
-              aria-label="Filter album by day"
-              className="px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              aria-label="กรองรูปตามวัน"
+              className="min-h-[38px] px-3 text-xs font-semibold bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl text-[#3E4660] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
             >
-              <option value="all">All Days ({photos.length})</option>
-              <option value="0">Whole Trip</option>
+              <option value="all">ทั้งหมด ({photos.length})</option>
+              <option value="0">ทั้งทริป</option>
               {days.map((d) => (
                 <option key={d} value={String(d)}>
-                  Day {d}
+                  วันที่ {d}
                 </option>
               ))}
             </select>
@@ -267,54 +273,50 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
       {/* Album Grid */}
       {photos.length === 0 ? (
         <div className="p-8 sm:p-12 text-center">
-          <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-3">
-            <Images className="w-5 h-5" />
+          <div className="w-14 h-14 rounded-2xl bg-[#FDECEF] text-[#8F243E] flex items-center justify-center mx-auto mb-3">
+            <Images className="w-7 h-7" />
           </div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            No pictures in this trip album yet
-          </h3>
+          <h3 className="text-base font-semibold text-[#2A2F45]">ยังไม่มีรูป</h3>
           {canEdit && (
             <button
               type="button"
               disabled={isUploading}
               onClick={() => fileInputRef.current?.click()}
-              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+              className="mt-4 inline-flex items-center gap-2 min-h-[44px] px-5 text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl transition-colors cursor-pointer"
             >
               <ImagePlus className="w-4 h-4" />
-              <span>Upload First Picture</span>
+              <span>อัปโหลดรูป</span>
             </button>
           )}
         </div>
       ) : filteredPhotos.length === 0 ? (
-        <div className="p-8 text-center text-xs text-slate-500">
-          No pictures match the current filter.
-        </div>
+        <div className="p-8 text-center text-sm text-[#7A829A]">ไม่มีรูปในวันนี้</div>
       ) : (
-        <div className="p-3 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <div className="p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filteredPhotos.map((photo) => {
             const isEditing = editingPhotoId === photo.id;
             const isConfirmingDelete = confirmDeleteId === photo.id;
-            const dayText = photo.dayNumber === 0 ? 'Whole Trip' : `Day ${photo.dayNumber}`;
+            const dayText = photo.dayNumber === 0 ? 'ทั้งทริป' : `วันที่ ${photo.dayNumber}`;
 
             return (
               <div
                 key={photo.id}
-                className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col hover:border-slate-300 transition-colors"
+                className="rounded-2xl border border-[#E6E8F2] bg-white overflow-hidden flex flex-col hover:border-[#CFD5EB] transition-colors"
               >
                 <button
                   type="button"
                   onClick={() => openViewer(photo.id)}
-                  className="group relative aspect-[4/3] w-full bg-slate-100 overflow-hidden text-left"
+                  className="group relative aspect-[4/3] w-full bg-[#F1F2FA] overflow-hidden text-left cursor-pointer"
                 >
                   <img
                     src={photo.dataUrl}
                     alt={`${dayText} album picture`}
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-end p-2.5">
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-900/80 text-white text-[11px] font-medium">
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#1F243B]/45 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-end p-2.5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 text-[#222638] text-xs font-semibold">
                       <ZoomIn className="w-3.5 h-3.5" />
-                      <span>Open &amp; Zoom</span>
+                      <span>ซูม</span>
                     </span>
                   </div>
                 </button>
@@ -325,30 +327,30 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                       <select
                         value={editDay}
                         onChange={(e) => setEditDay(Number(e.target.value))}
-                        aria-label="Edit photo day"
-                        className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-white"
+                        aria-label="แก้ไขวันของรูป"
+                        className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-[#DCE0EE] rounded-lg bg-[#F6F7FB]"
                       >
-                        <option value={0}>Whole Trip</option>
+                        <option value={0}>ทั้งทริป</option>
                         {days.map((d) => (
                           <option key={d} value={d}>
-                            Day {d}
+                            วันที่ {d}
                           </option>
                         ))}
                       </select>
                       <button
                         type="button"
                         onClick={() => setEditingPhotoId(null)}
-                        className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                        className="px-2 py-1 text-[11px] font-medium text-[#6B738C] hover:text-[#222638]"
                       >
-                        Cancel
+                        ยกเลิก
                       </button>
                       <button
                         type="button"
                         disabled={savingEdit}
                         onClick={() => void handleSaveMeta(photo)}
-                        className="px-2.5 py-1 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md disabled:opacity-60"
+                        className="px-2.5 py-1 text-[11px] font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-lg disabled:opacity-60"
                       >
-                        {savingEdit ? 'Saving…' : 'Save'}
+                        {savingEdit ? 'กำลังบันทึก…' : 'บันทึก'}
                       </button>
                     </div>
                   ) : (
@@ -361,10 +363,10 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                         <button
                           type="button"
                           onClick={() => openViewer(photo.id)}
-                          className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-blue-700 hover:text-blue-800 rounded-md hover:bg-blue-50 transition-colors"
+                          className="inline-flex items-center gap-1 min-h-[36px] px-2.5 text-xs font-semibold text-[#5B6FE0] hover:bg-[#EEF1FF] rounded-xl transition-colors cursor-pointer"
                         >
                           <ZoomIn className="w-3.5 h-3.5" />
-                          <span>View</span>
+                          <span>ดู</span>
                         </button>
 
                         {canEdit && (
@@ -374,16 +376,16 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                                 type="button"
                                 disabled={deletingId === photo.id}
                                 onClick={() => void handleDelete(photo.id)}
-                                className="px-2 py-0.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md"
+                                className="min-h-[34px] px-2.5 text-xs font-semibold text-[#8F243E] bg-[#FDECEF] hover:bg-[#FBDCE3] rounded-xl cursor-pointer"
                               >
-                                {deletingId === photo.id ? 'Removing…' : 'Confirm'}
+                                {deletingId === photo.id ? 'กำลังลบ…' : 'ลบ'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="text-[11px] text-slate-500 hover:text-slate-900"
+                                className="text-xs text-[#6B738C] hover:text-[#222638] cursor-pointer"
                               >
-                                Cancel
+                                ยกเลิก
                               </button>
                             </div>
                           ) : (
@@ -391,18 +393,18 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => openEditor(photo)}
-                                aria-label={`Edit day for ${dayText} photo`}
-                                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                                aria-label={`แก้ไขวันของรูป${dayText}`}
+                                className="p-2 text-[#6B738C] hover:text-[#222638] hover:bg-[#F3F4FA] rounded-xl transition-colors cursor-pointer"
                               >
-                                <Edit3 className="w-3.5 h-3.5" />
+                                <Edit3 className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(photo.id)}
-                                aria-label={`Delete ${dayText} photo`}
-                                className="p-1.5 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
+                                aria-label={`ลบรูป${dayText}`}
+                                className="p-2 text-[#6B738C] hover:text-[#8F243E] hover:bg-[#FDECEF] rounded-xl transition-colors cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </>
                           )
@@ -431,8 +433,8 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
               <div className="text-xs sm:text-sm font-medium text-slate-200 flex items-center gap-1.5">
                 <span>
                   {viewingPhoto.dayNumber === 0
-                    ? 'Whole Trip'
-                    : `Day ${viewingPhoto.dayNumber}`}
+                    ? 'ทั้งทริป'
+                    : `วันที่ ${viewingPhoto.dayNumber}`}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono">
@@ -556,7 +558,7 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 transition-colors"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span>Previous</span>
+                <span>ก่อนหน้า</span>
               </button>
               <button
                 type="button"
@@ -567,7 +569,7 @@ export const TripAlbumView: React.FC<TripAlbumViewProps> = ({
                 }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 transition-colors"
               >
-                <span>Next</span>
+                <span>ถัดไป</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>

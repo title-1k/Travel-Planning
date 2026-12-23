@@ -69,6 +69,7 @@ export interface TripStop {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  openingHours?: string;
   isBackup?: boolean;
   transitLegs?: TransitLeg[];
   createdByUid: string;
@@ -125,20 +126,143 @@ export const ALBUM_TAG_META: Record<
   { label: string; badgeClass: string }
 > = {
   timetable: {
-    label: 'Train Timetable',
-    badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    label: 'ตารางรถไฟ',
+    badgeClass: 'bg-[#E7F6F9] text-[#155A6B] border-[#C5E8EF]',
   },
   map: {
-    label: 'Town Map',
-    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    label: 'แผนที่เมือง',
+    badgeClass: 'bg-[#E5F6EE] text-[#17553B] border-[#C2E7D6]',
   },
   ticket: {
-    label: 'Ticket / Pass',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    label: 'ตั๋ว / พาส',
+    badgeClass: 'bg-[#FFF3DC] text-[#7B4B0D] border-[#F4DFB4]',
   },
   other: {
-    label: 'Photo / Note',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    label: 'รูปภาพ / โน้ต',
+    badgeClass: 'bg-[#F1F2F7] text-[#4A5068] border-[#E0E3EE]',
+  },
+};
+
+export type BudgetCurrency = 'THB' | 'JPY' | 'USD' | 'EUR' | 'GBP' | 'KRW' | 'SGD';
+
+export type ExpenseCategory = 'stay' | 'food' | 'transit' | 'tickets' | 'shopping' | 'other';
+
+export type ExpenseSplitMethod = 'equal' | 'selected' | 'custom';
+
+export interface ExpenseSplitEntry {
+  name: string;
+  amount: number;
+}
+
+export interface TripExpense {
+  id: string;
+  tripId: string;
+  title: string;
+  amount: number;
+  currency: BudgetCurrency;
+  category: ExpenseCategory;
+  dayNumber: number;
+  paidBy: string;
+  notes: string;
+  stopId?: string;
+  splitMethod?: ExpenseSplitMethod;
+  splitMembers?: string[];
+  customSplits?: ExpenseSplitEntry[];
+  createdByUid: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface TripBudgetSettings {
+  id: string;
+  tripId: string;
+  targetAmount: number;
+  currency: BudgetCurrency;
+  memberNames?: string[];
+  updatedAt?: Timestamp | null;
+}
+
+export interface TripFlight {
+  id: string;
+  tripId: string;
+  airline: string;
+  flightNumber: string;
+  fromAirport: string;
+  toAirport: string;
+  departDate: string;
+  departTime: string;
+  arriveDate: string;
+  arriveTime: string;
+  bookingRef: string;
+  seat: string;
+  terminal: string;
+  baggage: string;
+  notes: string;
+  createdByUid: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface TripDayHeader {
+  id: string;
+  tripId: string;
+  dayNumber: number;
+  title: string;
+  updatedAt?: Timestamp | null;
+}
+
+export const BUDGET_CURRENCY_META: Record<
+  BudgetCurrency,
+  { code: BudgetCurrency; symbol: string; label: string; decimals: number }
+> = {
+  THB: { code: 'THB', symbol: '฿', label: 'THB · บาท', decimals: 0 },
+  JPY: { code: 'JPY', symbol: '¥', label: 'JPY · เยน', decimals: 0 },
+  USD: { code: 'USD', symbol: '$', label: 'USD · ดอลลาร์', decimals: 2 },
+  EUR: { code: 'EUR', symbol: '€', label: 'EUR · ยูโร', decimals: 2 },
+  GBP: { code: 'GBP', symbol: '£', label: 'GBP · ปอนด์', decimals: 2 },
+  KRW: { code: 'KRW', symbol: '₩', label: 'KRW · วอน', decimals: 0 },
+  SGD: { code: 'SGD', symbol: 'S$', label: 'SGD · ดอลลาร์สิงคโปร์', decimals: 2 },
+};
+
+export const EXPENSE_CATEGORY_META: Record<
+  ExpenseCategory,
+  { label: string; chipBg: string; chipText: string; barColor: string }
+> = {
+  stay: {
+    label: 'ที่พัก',
+    chipBg: 'bg-[#F1ECFF]',
+    chipText: 'text-[#4C328E]',
+    barColor: '#9B82E0',
+  },
+  food: {
+    label: 'อาหาร',
+    chipBg: 'bg-[#FFF3DC]',
+    chipText: 'text-[#7B4B0D]',
+    barColor: '#E5AE58',
+  },
+  transit: {
+    label: 'เดินทาง',
+    chipBg: 'bg-[#E7F6F9]',
+    chipText: 'text-[#155A6B]',
+    barColor: '#66B5C6',
+  },
+  tickets: {
+    label: 'ตั๋วเข้าชม',
+    chipBg: 'bg-[#EEF1FF]',
+    chipText: 'text-[#2F3E8E]',
+    barColor: '#7889E6',
+  },
+  shopping: {
+    label: 'ช้อปปิ้ง',
+    chipBg: 'bg-[#FDECEF]',
+    chipText: 'text-[#8F243E]',
+    barColor: '#E08298',
+  },
+  other: {
+    label: 'อื่นๆ',
+    chipBg: 'bg-[#E5F6EE]',
+    chipText: 'text-[#17553B]',
+    barColor: '#68BA95',
   },
 };
 
@@ -157,6 +281,7 @@ export interface MapStopItem {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  openingHours?: string;
   isBackup?: boolean;
   transitLegs?: TransitLeg[];
 }
@@ -194,6 +319,7 @@ export interface SharedTripStop {
   customPhotoUrl: string;
   hasUploadedPhoto: boolean;
   notes: string;
+  openingHours?: string;
   isBackup?: boolean;
   transitLegs?: TransitLeg[];
   createdAt?: Timestamp | null;
@@ -210,24 +336,24 @@ export interface SharedStopPhoto {
 
 export const COVER_IMAGES: Record<CoverPreset, { label: string; src: string; alt: string }> = {
   kyoto: {
-    label: 'Heritage Street',
+    label: 'เมืองเก่าเกียวโต',
     src: kyotoCover,
-    alt: 'Quiet wooden machiya street in Kyoto at morning light',
+    alt: 'ถนนไม้เก่าแก่ในเกียวโตยามเช้า',
   },
   coast: {
-    label: 'Coastal Terrace',
+    label: 'ทะเลและหน้าผา',
     src: coastCover,
-    alt: 'Limestone cliffs overlooking calm Mediterranean sea at golden hour',
+    alt: 'หน้าผาหินปูนริมทะเลสีครามยามเย็น',
   },
   alpine: {
-    label: 'Alpine Rail',
+    label: 'รถไฟเทือกเขา',
     src: alpineCover,
-    alt: 'Scenic alpine mountain railway winding through pine valleys',
+    alt: 'ทางรถไฟสายภูเขาผ่านหุบเขาและป่าสน',
   },
   city: {
-    label: 'City Boulevard',
+    label: 'ถนนในเมือง',
     src: cityCover,
-    alt: 'Sunlit European avenue with classic stone facades and cafe seating',
+    alt: 'ถนนในเมืองยุโรปพร้อมอาคารหินและคาเฟ่',
   },
 };
 
@@ -236,39 +362,39 @@ export const CATEGORY_META: Record<
   { label: string; color: string; pinBg: string; pinBorder: string }
 > = {
   sightseeing: {
-    label: 'Sightseeing',
-    color: 'text-blue-700',
-    pinBg: '#1D4ED8',
-    pinBorder: '#1E3A8A',
+    label: 'ท่องเที่ยว',
+    color: 'text-[#394A9E]',
+    pinBg: '#6B7FE3',
+    pinBorder: '#4354B3',
   },
   dining: {
-    label: 'Food & Drinks',
-    color: 'text-amber-700',
-    pinBg: '#B45309',
-    pinBorder: '#78350F',
+    label: 'อาหารและคาเฟ่',
+    color: 'text-[#845313]',
+    pinBg: '#E2A853',
+    pinBorder: '#B07B29',
   },
   lodging: {
-    label: 'Stay',
-    color: 'text-slate-700',
-    pinBg: '#334155',
-    pinBorder: '#0F172A',
+    label: 'ที่พัก',
+    color: 'text-[#523996]',
+    pinBg: '#947DDD',
+    pinBorder: '#6951B5',
   },
   transit: {
-    label: 'Transit',
-    color: 'text-cyan-700',
-    pinBg: '#0E7490',
-    pinBorder: '#164E63',
+    label: 'เดินทาง',
+    color: 'text-[#186073]',
+    pinBg: '#5CAFC2',
+    pinBorder: '#358295',
   },
   activity: {
-    label: 'Activity',
-    color: 'text-emerald-700',
-    pinBg: '#047857',
-    pinBorder: '#064E3B',
+    label: 'กิจกรรม',
+    color: 'text-[#1B6043]',
+    pinBg: '#60B791',
+    pinBorder: '#358966',
   },
   shopping: {
-    label: 'Shopping',
-    color: 'text-rose-700',
-    pinBg: '#BE123C',
-    pinBorder: '#881337',
+    label: 'ช้อปปิ้ง',
+    color: 'text-[#952A44]',
+    pinBg: '#E07D95',
+    pinBorder: '#B34D67',
   },
 };

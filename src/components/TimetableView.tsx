@@ -4,14 +4,21 @@ import {
   Check,
   Clock,
   Edit3,
+  Flag,
   GripVertical,
+  Home,
   List,
+  LogIn,
+  LogOut,
   Map as MapIcon,
+  Pencil,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
-import { CATEGORY_META, type MapStopItem } from '../types/trip';
+import { CATEGORY_META, type MapStopItem, type TripExpense } from '../types/trip';
+import { CategoryTagIcon } from '../lib/categoryIcons';
+import { formatMoneyShort } from '../lib/expenseSplit';
 import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsUrl,
@@ -24,6 +31,7 @@ import {
   TRAVEL_MODE_LABELS,
 } from '../lib/travelMeta';
 import { DayMapView } from './DayMapView';
+import { AlternativeSheet } from './AlternativeSheet';
 import { TransitLineBadge, parseTransitLegDisplay } from './TransitLineBadge';
 import type { TravelPairSelection } from './TravelModal';
 
@@ -58,6 +66,16 @@ interface TimetableViewProps {
     options?: { insertPosition?: 'before' | 'after' }
   ) => Promise<void>;
   onMoveStopToEmptyDay?: (stop: MapStopItem, targetDay: number) => Promise<void>;
+  viewMode?: 'list' | 'map';
+  onViewModeChange?: (mode: 'list' | 'map') => void;
+  editMode?: boolean;
+  onEditModeChange?: (next: boolean) => void;
+  insertMode?: boolean;
+  onInsertModeChange?: (next: boolean) => void;
+  hideFab?: boolean;
+  expensesByStopId?: Record<string, TripExpense>;
+  dayHeaders?: Record<number, string>;
+  onSaveDayHeader?: (dayNumber: number, title: string) => Promise<void>;
 }
 
 const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -92,11 +110,22 @@ function formatDayHeadingDate(startDate: string | undefined, dayNumber: number):
   const base = new Date(`${startDate}T00:00:00`);
   if (Number.isNaN(base.getTime())) return '';
   base.setDate(base.getDate() + (dayNumber - 1));
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat('th-TH', {
     weekday: 'short',
-    month: 'short',
     day: 'numeric',
+    month: 'short',
     year: 'numeric',
+  }).format(base);
+}
+
+function formatDayTabDate(startDate: string | undefined, dayNumber: number): string {
+  if (!startDate) return '';
+  const base = new Date(`${startDate}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return '';
+  base.setDate(base.getDate() + (dayNumber - 1));
+  return new Intl.DateTimeFormat('th-TH', {
+    day: 'numeric',
+    month: 'short',
   }).format(base);
 }
 
@@ -117,6 +146,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onDeleteStop,
   onSwapStopTimes,
   onMoveStopToEmptyDay,
+  viewMode: controlledViewMode,
+  onViewModeChange,
+  editMode: controlledEditMode,
+  onEditModeChange,
+  insertMode: controlledInsertMode,
+  onInsertModeChange,
+  hideFab = false,
+  expensesByStopId = {},
+  dayHeaders = {},
+  onSaveDayHeader,
 }) => {
   const days = Array.from({ length: dayCount }, (_, i) => i + 1);
   const visibleStops =
@@ -124,10 +163,29 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       ? stops
       : stops.filter((s) => s.dayNumber === selectedDay);
 
-  const [editMode, setEditMode] = useState(false);
-  const [insertMode, setInsertMode] = useState(false);
+  const [internalEditMode, setInternalEditMode] = useState(false);
+  const [internalInsertMode, setInternalInsertMode] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
+  const [internalViewMode, setInternalViewMode] = useState<'list' | 'map'>('list');
+  const [editingHeaderDay, setEditingHeaderDay] = useState<number | null>(null);
+  const [headerDraft, setHeaderDraft] = useState('');
+  const [savingHeaderDay, setSavingHeaderDay] = useState<number | null>(null);
+
+  const editMode = controlledEditMode !== undefined ? controlledEditMode : internalEditMode;
+  const setEditMode = (next: boolean) => {
+    setInternalEditMode(next);
+    onEditModeChange?.(next);
+  };
+  const insertMode = controlledInsertMode !== undefined ? controlledInsertMode : internalInsertMode;
+  const setInsertMode = (next: boolean) => {
+    setInternalInsertMode(next);
+    onInsertModeChange?.(next);
+  };
+  const viewMode = controlledViewMode !== undefined ? controlledViewMode : internalViewMode;
+  const setViewMode = (next: 'list' | 'map') => {
+    setInternalViewMode(next);
+    onViewModeChange?.(next);
+  };
 
   const showDragColumn = Boolean(canEdit && onSwapStopTimes && stops.length >= 2 && !insertMode);
   const canDrag = Boolean(
@@ -179,8 +237,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   } | null>(null);
   const [isSwapping, setIsSwapping] = useState(false);
   const [switchingBackupId, setSwitchingBackupId] = useState<string | null>(null);
+  const [altSheetAnchorId, setAltSheetAnchorId] = useState<string | null>(null);
 
-  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+  const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const tableWrapperRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const emptyDayRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
@@ -378,8 +437,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     if (!dragged || !draggedEl) return;
 
     const draggedRect = draggedEl.getBoundingClientRect();
-    const tableEl = draggedEl.closest('table');
-    const tableRect = tableEl ? tableEl.getBoundingClientRect() : draggedRect;
+    const listEl = draggedEl.closest('[data-day-list="true"]');
+    const tableRect = listEl ? listEl.getBoundingClientRect() : draggedRect;
     const grabOffsetY = Math.max(
       10,
       Math.min(draggedRect.height - 10, clientY - draggedRect.top)
@@ -933,9 +992,68 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     });
   };
 
-  const handleStopClick = (stopId: string) => {
+  const getAlternativesForAnchor = (anchor: MapStopItem): MapStopItem[] => {
+    const dayMains = stops.filter(
+      (s) => s.dayNumber === anchor.dayNumber && s.category !== 'transit' && !s.isBackup
+    );
+    return stops.filter((s) => {
+      if (!s.isBackup || s.category === 'transit' || s.dayNumber !== anchor.dayNumber) {
+        return false;
+      }
+      if (s.startTime === anchor.startTime) return true;
+      // Fallback: match backup to nearest preceding main stop on same day if no exact time match exists
+      const hasExactMatch = dayMains.some((m) => m.startTime === s.startTime);
+      if (hasExactMatch) return false;
+      const dayBackupsAndMains = stops.filter(
+        (x) => x.dayNumber === anchor.dayNumber && x.category !== 'transit'
+      );
+      const bIdx = dayBackupsAndMains.findIndex((x) => x.id === s.id);
+      if (bIdx < 0) return false;
+      for (let i = bIdx - 1; i >= 0; i -= 1) {
+        if (!dayBackupsAndMains[i].isBackup) {
+          return dayBackupsAndMains[i].id === anchor.id;
+        }
+      }
+      return false;
+    });
+  };
+
+  const findAnchorForBackup = (backup: MapStopItem): MapStopItem | null => {
+    const exact = stops.find(
+      (s) =>
+        s.dayNumber === backup.dayNumber &&
+        s.category !== 'transit' &&
+        !s.isBackup &&
+        s.startTime === backup.startTime
+    );
+    if (exact) return exact;
+    const dayNonTransit = stops.filter(
+      (s) => s.dayNumber === backup.dayNumber && s.category !== 'transit'
+    );
+    const bIdx = dayNonTransit.findIndex((s) => s.id === backup.id);
+    if (bIdx >= 0) {
+      for (let i = bIdx - 1; i >= 0; i -= 1) {
+        if (!dayNonTransit[i].isBackup) return dayNonTransit[i];
+      }
+    }
+    return null;
+  };
+
+  const handleStopClick = (stop: MapStopItem) => {
     if (suppressClickRef.current || draggingStopIdRef.current || insertModeRef.current) return;
-    onSelectStop(stopId);
+    onSelectStop(stop.id);
+    const isTransit = stop.category === 'transit';
+    const isBackup = Boolean(stop.isBackup && !isTransit);
+    if (isBackup) {
+      const anchor = findAnchorForBackup(stop);
+      if (anchor) {
+        setAltSheetAnchorId(anchor.id);
+        return;
+      }
+    }
+    if (canEdit && onEditStop && !isTransit) {
+      onEditStop(stop);
+    }
   };
 
   const draggedStop = draggingStopId
@@ -947,47 +1065,63 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       : null;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+    <div className="flex flex-col gap-3 sm:gap-3.5">
       {/* Toolbar: Day Tabs + View Switcher */}
-      <div className="px-2.5 sm:px-4 py-2 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-white">
-        <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+      <div className="bg-white border border-[#E6E8F2] rounded-3xl px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 py-0.5">
           <button
             type="button"
             onClick={() => onSelectDay('all')}
-            className={`px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md sm:rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] px-3.5 rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer flex flex-col items-center justify-center leading-tight ${
               selectedDay === 'all'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                ? 'bg-[#3A4366] text-white shadow-xs'
+                : 'bg-[#F5F6FB] text-[#555D77] hover:text-[#222638] hover:bg-[#ECEEF7]'
             }`}
           >
-            All ({stops.length})
+            <span className="text-xs sm:text-sm font-semibold">ทั้งหมด</span>
+            <span
+              className={`text-[10px] font-medium tabular-nums ${
+                selectedDay === 'all' ? 'text-white/80' : 'text-[#7A829A]'
+              }`}
+            >
+              {stops.length} จุด
+            </span>
           </button>
           {days.map((d) => {
             const count = stops.filter((s) => s.dayNumber === d).length;
             const active = selectedDay === d;
+            const tabDate = formatDayTabDate(startDate, d);
             return (
               <button
                 key={d}
                 type="button"
                 onClick={() => onSelectDay(d)}
-                className={`px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md sm:rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[44px] px-3.5 rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer flex flex-col items-center justify-center leading-tight ${
                   active
-                    ? 'bg-blue-700 text-white'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    ? 'bg-[#5B6FE0] text-white shadow-xs'
+                    : 'bg-[#F5F6FB] text-[#555D77] hover:text-[#222638] hover:bg-[#ECEEF7]'
                 }`}
               >
-                D{d}
-                {count > 0 ? ` (${count})` : ''}
+                <span className="text-xs sm:text-sm font-semibold">
+                  วันที่ {d}
+                </span>
+                <span
+                  className={`text-[10px] font-medium tabular-nums ${
+                    active ? 'text-white/85' : 'text-[#7A829A]'
+                  }`}
+                >
+                  {tabDate || (count > 0 ? `${count} จุด` : 'ว่าง')}
+                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div
             role="group"
-            aria-label="Timetable view mode"
-            className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 bg-slate-50 shrink-0"
+            aria-label="รูปแบบการแสดงตาราง"
+            className="inline-flex items-center p-1 rounded-2xl border border-[#E6E8F2] bg-[#F5F6FB] shrink-0"
           >
             <button
               type="button"
@@ -996,14 +1130,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 setViewMode('list');
               }}
               aria-pressed={viewMode === 'list'}
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'list'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#222638] shadow-xs'
+                  : 'text-[#666E88] hover:text-[#222638]'
               }`}
             >
-              <List className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden sm:inline">List</span>
+              <List className="w-4 h-4" />
+              <span className="hidden sm:inline">รายการ</span>
             </button>
             <button
               type="button"
@@ -1014,14 +1148,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 setViewMode('map');
               }}
               aria-pressed={viewMode === 'map'}
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'map'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#5B6FE0] shadow-xs'
+                  : 'text-[#666E88] hover:text-[#222638]'
               }`}
             >
-              <MapIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden sm:inline">Map</span>
+              <MapIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">แผนที่</span>
             </button>
           </div>
         </div>
@@ -1029,44 +1163,40 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
       {/* Insert Mode Helper Strip */}
       {viewMode === 'list' && insertMode && (
-        <div className="px-3 sm:px-4 py-2 border-b bg-blue-50 border-blue-200 flex items-center justify-between gap-2 text-xs text-blue-900">
-          <span className="font-medium">
-            Tap a + button where you want to add a place.
-          </span>
+        <div className="px-4 py-2.5 rounded-2xl border bg-[#EEF1FF] border-[#D8E0FF] flex items-center justify-between gap-2 text-xs sm:text-sm text-[#2F3E8E]">
+          <span className="font-semibold">แตะ + เพื่อแทรกสถานที่</span>
           <button
             type="button"
             onClick={() => setInsertMode(false)}
-            className="text-xs font-semibold text-blue-700 hover:text-blue-900 whitespace-nowrap shrink-0"
+            className="text-xs sm:text-sm font-bold text-[#495BD0] hover:text-[#2F3E8E] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Cancel
+            ยกเลิก
           </button>
         </div>
       )}
 
       {/* Updating Status Strip */}
       {viewMode === 'list' && isSwapping && (
-        <div className="px-2.5 py-1 border-b bg-blue-50 border-blue-100 text-[10px] text-blue-700 font-medium">
-          Updating…
+        <div className="px-4 py-2 rounded-2xl border bg-[#EEF1FF] border-[#D8E0FF] text-xs text-[#3C4DBB] font-medium">
+          กำลังอัปเดต…
         </div>
       )}
 
       {/* Map View or Timetable Body */}
       {viewMode === 'map' ? (
-        <DayMapView
-          stops={visibleStops}
-          selectedDay={selectedDay}
-          selectedStopId={selectedStopId}
-          onSelectStop={onSelectStop}
-          canEdit={canEdit}
-          onEditStop={onEditStop}
-          onSwitchBackupToMain={onSwitchBackupToMain}
-        />
+        <div className="bg-white border border-[#E6E8F2] rounded-3xl overflow-hidden shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+          <DayMapView
+            stops={visibleStops}
+            selectedDay={selectedDay}
+            selectedStopId={selectedStopId}
+            onSelectStop={onSelectStop}
+            canEdit={canEdit}
+            onEditStop={onEditStop}
+            onSwitchBackupToMain={onSwitchBackupToMain}
+          />
+        </div>
       ) : (() => {
         const renderDayTable = (dayStops: MapStopItem[], dayNumber: number) => {
-          const hasBackupInDay = dayStops.some(
-            (s) => Boolean(s.isBackup && s.category !== 'transit')
-          );
-          const showActionsColumn = canEdit && (editMode || hasBackupInDay);
           const sameDayShiftActive = Boolean(
             draggingStopId &&
               dragBox &&
@@ -1097,8 +1227,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               dragBox.insertLineTop !== null
           );
 
-          const colCount = 2 + (showActionsColumn ? 1 : 0);
-
           const mainPlaceIndices: number[] = [];
           dayStops.forEach((s, i) => {
             if (s.category !== 'transit' && !s.isBackup) {
@@ -1118,33 +1246,28 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             ? detectStopHighlight(lastMainStop.placeName, lastMainStop.notes)
             : null;
 
-          const renderInsertSlotRow = (
+          const renderInsertSlotButton = (
             slotKey: string,
             prevPlace: MapStopItem | null,
             nextPlace: MapStopItem | null
           ) => (
-            <tr
-              key={slotKey}
-              className="bg-blue-50/45 hover:bg-blue-50 transition-colors"
-            >
-              <td colSpan={colCount} className="py-1 px-2 sm:px-4">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleInsertAt(dayNumber, prevPlace, nextPlace);
-                  }}
-                  className="w-full flex items-center gap-2 py-0.5 group cursor-pointer"
-                  aria-label={`Insert place on Day ${dayNumber}`}
-                >
-                  <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
-                  <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-blue-600 group-hover:bg-blue-700 text-white shadow-sm group-hover:scale-110 transition-all shrink-0">
-                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  </span>
-                  <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
-                </button>
-              </td>
-            </tr>
+            <div key={slotKey} className="py-1.5 px-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleInsertAt(dayNumber, prevPlace, nextPlace);
+                }}
+                className="w-full flex items-center gap-2 py-0.5 group cursor-pointer"
+                aria-label={`แทรกสถานที่ในวันที่ ${dayNumber}`}
+              >
+                <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#5B6FE0] group-hover:bg-[#4B5ECD] text-white shadow-sm group-hover:scale-105 transition-all shrink-0">
+                  <Plus className="w-4 h-4" />
+                </span>
+                <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
+              </button>
+            </div>
           );
 
           return (
@@ -1153,7 +1276,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 if (el) tableWrapperRefs.current.set(dayNumber, el);
                 else tableWrapperRefs.current.delete(dayNumber);
               }}
-              className="relative bg-white overflow-x-clip"
+              data-day-list="true"
+              className={`relative overflow-x-clip px-0.5 pt-2 pb-1 ${
+                canEdit || canDrag ? 'no-ios-callout' : ''
+              }`}
             >
               {showInsertLine && dragBox && dragBox.insertLineTop !== null && (
                 <div
@@ -1164,10 +1290,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   }}
                   className="absolute left-0 right-0 z-30 pointer-events-none flex items-center"
                 >
-                  <span className="w-2.5 h-2.5 -ml-1 rounded-full bg-blue-600 ring-2 ring-white shadow-xs shrink-0" />
-                  <div className="flex-1 h-0.5 bg-blue-600 shadow-xs" />
-                  <span className="mr-2 -mt-6 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-semibold shadow-sm whitespace-nowrap">
-                    Insert here · Day {dayNumber}
+                  <span className="w-2.5 h-2.5 -ml-1 rounded-full bg-[#5B6FE0] ring-2 ring-white shadow-xs shrink-0" />
+                  <div className="flex-1 h-0.5 bg-[#5B6FE0] shadow-xs" />
+                  <span className="mr-2 -mt-6 px-2 py-0.5 rounded-full bg-[#5B6FE0] text-white text-[10px] font-semibold shadow-sm whitespace-nowrap">
+                    แทรกที่นี่ · วันที่ {dayNumber}
                   </span>
                 </div>
               )}
@@ -1175,193 +1301,195 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 <div
                   aria-hidden="true"
                   style={{
-                    top: `${dragBox.targetSlotTop + 3}px`,
-                    height: `${Math.max(24, dragBox.height - 6)}px`,
+                    top: `${dragBox.targetSlotTop + 2}px`,
+                    height: `${Math.max(36, dragBox.height - 4)}px`,
                     transition: 'top 180ms cubic-bezier(0.2, 0.9, 0.2, 1)',
                   }}
-                  className="absolute left-1.5 right-1.5 z-0 pointer-events-none rounded-lg border-2 border-dashed border-blue-400/90 bg-blue-50/80 flex items-center justify-center animate-drop-slot"
+                  className="absolute left-1 right-1 z-0 pointer-events-none rounded-2xl border-2 border-dashed border-[#8E9EF0] bg-[#EEF1FF]/85 flex items-center justify-center animate-drop-slot"
                 >
-                  <span className="text-[11px] font-medium text-blue-700/80">
-                    {targetStop ? 'Drop here' : 'Current slot'}
+                  <span className="text-[11px] font-medium text-[#3C4DBB]">
+                    {targetStop ? 'วางตรงนี้' : 'ตำแหน่งเดิม'}
                   </span>
                 </div>
               )}
-              <table
-                className={`relative z-10 w-full text-left border-collapse table-fixed ${
-                  canEdit || canDrag ? 'no-ios-callout' : ''
-                }`}
-              >
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-500">
-                    <th
-                      className={`py-2 px-2 sm:px-3 whitespace-nowrap ${
-                        showDragColumn ? 'w-[78px] sm:w-[116px]' : 'w-[62px] sm:w-[92px]'
-                      }`}
-                    >
-                      Time
-                    </th>
-                    <th className="py-2 px-2 sm:px-3">Place</th>
-                    {showActionsColumn && (
-                      <th
-                        className={`py-2 px-2 sm:px-4 text-right whitespace-nowrap ${
-                          editMode ? 'w-[92px] sm:w-[144px]' : 'w-[52px] sm:w-[76px]'
-                        }`}
-                      >
-                        <span className="sr-only sm:not-sr-only">Actions</span>
-                      </th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                  {dayStops.map((stop, idx) => {
-                    const isSelected = selectedStopId === stop.id;
-                    const isDragged = draggingStopId === stop.id;
-                    const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
-                    const isTransit = stop.category === 'transit';
-                    const isBackup = Boolean(stop.isBackup && !isTransit);
-                    const travelInfo = isTransit ? parseTravelStopTitle(stop.placeName) : null;
-                    const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
-                    const travelDuration = isTransit
-                      ? formatTravelDuration(stop.startTime, stop.endTime)
-                      : '';
-                    const highlight =
-                      !isTransit && !isBackup
-                        ? detectStopHighlight(stop.placeName, stop.notes)
-                        : null;
-                    const isPinnedMilestone =
-                      highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
 
-                    let transitPrevPlace: MapStopItem | null = null;
-                    let transitNextPlace: MapStopItem | null = null;
-                    if (isTransit) {
-                      for (let i = idx - 1; i >= 0; i -= 1) {
-                        const candidate = dayStops[i];
-                        if (candidate.category !== 'transit' && !candidate.isBackup) {
-                          transitPrevPlace = candidate;
-                          break;
-                        }
-                      }
-                      for (let i = idx + 1; i < dayStops.length; i += 1) {
-                        const candidate = dayStops[i];
-                        if (candidate.category !== 'transit' && !candidate.isBackup) {
-                          transitNextPlace = candidate;
-                          break;
-                        }
+              <div className="relative z-10 flex flex-col">
+                {dayStops.map((stop, idx) => {
+                  const isSelected = selectedStopId === stop.id;
+                  const isDragged = draggingStopId === stop.id;
+                  const catMeta = CATEGORY_META[stop.category] ?? CATEGORY_META.sightseeing;
+                  const isTransit = stop.category === 'transit';
+                  const isBackup = Boolean(stop.isBackup && !isTransit);
+                  const travelInfo = isTransit ? parseTravelStopTitle(stop.placeName) : null;
+                  const TravelIcon = travelInfo ? TRAVEL_MODE_ICONS[travelInfo.mode] : null;
+                  const travelDuration = isTransit
+                    ? formatTravelDuration(stop.startTime, stop.endTime)
+                    : '';
+                  const highlight =
+                    !isTransit && !isBackup
+                      ? detectStopHighlight(stop.placeName, stop.notes)
+                      : null;
+                  const isPinnedMilestone =
+                    highlight?.type === 'start_trip' || highlight?.type === 'arrive_home';
+
+                  let transitPrevPlace: MapStopItem | null = null;
+                  let transitNextPlace: MapStopItem | null = null;
+                  if (isTransit) {
+                    for (let i = idx - 1; i >= 0; i -= 1) {
+                      const candidate = dayStops[i];
+                      if (candidate.category !== 'transit' && !candidate.isBackup) {
+                        transitPrevPlace = candidate;
+                        break;
                       }
                     }
-                    const isRequiredTransit = Boolean(
+                    for (let i = idx + 1; i < dayStops.length; i += 1) {
+                      const candidate = dayStops[i];
+                      if (candidate.category !== 'transit' && !candidate.isBackup) {
+                        transitNextPlace = candidate;
+                        break;
+                      }
+                    }
+                  }
+                  const isRequiredTransit = Boolean(
+                    isTransit &&
+                      transitPrevPlace &&
+                      transitNextPlace &&
+                      !(
+                        detectStopHighlight(
+                          transitPrevPlace.placeName,
+                          transitPrevPlace.notes
+                        )?.type === 'start_trip' &&
+                        detectStopHighlight(
+                          transitNextPlace.placeName,
+                          transitNextPlace.notes
+                        )?.type === 'arrive_home'
+                      )
+                  );
+                  const canAdjustExistingTransit = Boolean(
+                    editMode &&
+                      canEdit &&
+                      onOpenTravelPair &&
                       isTransit &&
-                        transitPrevPlace &&
-                        transitNextPlace &&
-                        !(
-                          detectStopHighlight(
-                            transitPrevPlace.placeName,
-                            transitPrevPlace.notes
-                          )?.type === 'start_trip' &&
-                          detectStopHighlight(
-                            transitNextPlace.placeName,
-                            transitNextPlace.notes
-                          )?.type === 'arrive_home'
-                        )
-                    );
-                    const canAdjustExistingTransit = Boolean(
-                      editMode &&
-                        canEdit &&
-                        onOpenTravelPair &&
-                        isTransit &&
-                        transitPrevPlace &&
-                        transitNextPlace
-                    );
-                    const isCompactTransit = isTransit && !editMode;
-                    const isCompactRow = isCompactTransit || isBackup;
+                      transitPrevPlace &&
+                      transitNextPlace
+                  );
+                  const isCompactTransit = isTransit && !editMode;
 
-                    const rowCanDrag = canDrag && !isPinnedMilestone && !isBackup;
-                    const rowCanHaptic = Boolean(canEdit && !insertMode && !draggingStopId);
-                    const isPressing = pressingStopId === stop.id;
-                    const isHapticTarget = hapticMenu?.stopId === stop.id;
+                  const rowCanDrag = canDrag && !isPinnedMilestone && !isBackup;
+                  const rowCanHaptic = Boolean(canEdit && !insertMode && !draggingStopId);
+                  const isPressing = pressingStopId === stop.id;
+                  const isHapticTarget = hapticMenu?.stopId === stop.id;
 
-                    let shiftY = 0;
+                  let shiftY = 0;
+                  if (
+                    sameDayShiftActive &&
+                    dragBox &&
+                    dragIdxInDay >= 0 &&
+                    targetIdxInDay >= 0 &&
+                    dragIdxInDay !== targetIdxInDay
+                  ) {
                     if (
-                      sameDayShiftActive &&
-                      dragBox &&
-                      dragIdxInDay >= 0 &&
-                      targetIdxInDay >= 0 &&
-                      dragIdxInDay !== targetIdxInDay
+                      dragIdxInDay < targetIdxInDay &&
+                      idx > dragIdxInDay &&
+                      idx <= targetIdxInDay
                     ) {
-                      if (
-                        dragIdxInDay < targetIdxInDay &&
-                        idx > dragIdxInDay &&
-                        idx <= targetIdxInDay
-                      ) {
-                        shiftY = -dragBox.height;
-                      } else if (
-                        dragIdxInDay > targetIdxInDay &&
-                        idx >= targetIdxInDay &&
-                        idx < dragIdxInDay
-                      ) {
-                        shiftY = dragBox.height;
-                      }
+                      shiftY = -dragBox.height;
+                    } else if (
+                      dragIdxInDay > targetIdxInDay &&
+                      idx >= targetIdxInDay &&
+                      idx < dragIdxInDay
+                    ) {
+                      shiftY = dragBox.height;
                     }
+                  }
 
-                    const rowStyle: React.CSSProperties = {
-                      ...(rowCanDrag || rowCanHaptic
-                        ? {
-                            WebkitTouchCallout: 'none',
-                            WebkitUserSelect: 'none',
-                            userSelect: 'none',
-                          }
-                        : {}),
-                      ...(draggingStopId
-                        ? {
-                            transform: `translate3d(0, ${shiftY}px, 0)`,
+                  const cardStyle: React.CSSProperties = {
+                    ...(rowCanDrag || rowCanHaptic
+                      ? {
+                          WebkitTouchCallout: 'none',
+                          WebkitUserSelect: 'none',
+                          userSelect: 'none',
+                        }
+                      : {}),
+                    ...(draggingStopId
+                      ? {
+                          transform: `translate3d(0, ${shiftY}px, 0)`,
+                          transition:
+                            'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
+                        }
+                      : isPressing
+                        ? undefined
+                        : {
                             transition:
-                              'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
-                          }
-                        : isPressing
-                          ? undefined
-                          : {
-                              transition:
-                                'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
-                            }),
-                    };
+                              'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
+                          }),
+                  };
 
-                    const mainPos = mainPlaceIndices.indexOf(idx);
-                    const showInsertBeforeThis =
-                      insertMode &&
-                      mainPos >= 0 &&
-                      ((mainPos === 0 && firstMainHl?.type !== 'start_trip') ||
-                        mainPos > 0);
-                    const prevMainForInsert =
-                      mainPos > 0 ? dayStops[mainPlaceIndices[mainPos - 1]] : null;
-                    const showInsertAfterLast =
-                      insertMode &&
-                      mainPlaceIndices.length > 0 &&
-                      idx === dayStops.length - 1 &&
-                      lastMainHl?.type !== 'arrive_home';
+                  const mainPos = mainPlaceIndices.indexOf(idx);
+                  const showInsertBeforeThis =
+                    insertMode &&
+                    mainPos >= 0 &&
+                    ((mainPos === 0 && firstMainHl?.type !== 'start_trip') ||
+                      mainPos > 0);
+                  const prevMainForInsert =
+                    mainPos > 0 ? dayStops[mainPlaceIndices[mainPos - 1]] : null;
+                  const showInsertAfterLast =
+                    insertMode &&
+                    mainPlaceIndices.length > 0 &&
+                    idx === dayStops.length - 1 &&
+                    lastMainHl?.type !== 'arrive_home';
+
+                  const placeMapsHref =
+                    !isTransit && (stop.mapsUrl || stop.hasCoords)
+                      ? buildGoogleMapsUrl(stop)
+                      : null;
+                  const transitMapsHref =
+                    isTransit && editMode
+                      ? stop.mapsUrl ||
+                        (transitPrevPlace && transitNextPlace && travelInfo
+                          ? buildGoogleMapsDirectionsUrl(
+                              transitPrevPlace,
+                              transitNextPlace,
+                              travelInfo.mode
+                            )
+                          : null)
+                      : null;
+
+                  const linkedExpense = !isTransit ? expensesByStopId[stop.id] : undefined;
+                  const prevStop = idx > 0 ? dayStops[idx - 1] : null;
+                  const isAfterTransit = prevStop?.category === 'transit';
+                  const topSpacingClass =
+                    idx === 0
+                      ? ''
+                      : isTransit
+                        ? ''
+                        : isBackup
+                          ? 'mt-1.5'
+                          : isAfterTransit
+                            ? ''
+                            : 'mt-2.5';
+
+                  // Render travel duration connector between rounded place blocks
+                  if (isTransit && travelInfo && TravelIcon) {
+                    const transitLegs = stop.transitLegs ?? [];
+                    const showTransitDetails =
+                      (travelInfo.mode === 'Transit' ||
+                        travelInfo.mode === 'Bus' ||
+                        travelInfo.mode === 'Train') &&
+                      transitLegs.length > 0;
 
                     return (
                       <React.Fragment key={stop.id}>
-                        {showInsertBeforeThis &&
-                          renderInsertSlotRow(
-                            `ins-before-${stop.id}`,
-                            prevMainForInsert,
-                            stop
-                          )}
-                        <tr
+                        <div
                           ref={(el) => {
                             if (el) rowRefs.current.set(stop.id, el);
                             else rowRefs.current.delete(stop.id);
                           }}
-                          data-stop-id={isPinnedMilestone || isBackup ? undefined : stop.id}
                           onPointerDown={
-                            rowCanHaptic
-                              ? (e) => startHapticWatch(e, stop.id)
-                              : undefined
+                            rowCanHaptic ? (e) => startHapticWatch(e, stop.id) : undefined
                           }
                           onContextMenu={
-                            rowCanHaptic
-                              ? (e) => handleRowContextMenu(e, stop.id)
-                              : undefined
+                            rowCanHaptic ? (e) => handleRowContextMenu(e, stop.id) : undefined
                           }
                           onClick={() => {
                             if (canAdjustExistingTransit && transitPrevPlace && transitNextPlace) {
@@ -1374,351 +1502,139 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               });
                               return;
                             }
-                            handleStopClick(stop.id);
+                            handleStopClick(stop);
                           }}
-                          style={rowStyle}
-                          className={`cursor-pointer ${
+                          style={cardStyle}
+                          className={`relative pl-4 sm:pl-6 py-1.5 cursor-pointer flex items-center gap-2 ${
                             isDragged
                               ? 'opacity-0 pointer-events-none relative z-0'
                               : isHapticTarget
                                 ? 'opacity-25 relative z-0'
-                                : `${isPressing ? 'animate-haptic-hold relative z-30 rounded-xl' : 'relative z-10'} ${
-                                    highlight
-                                      ? `${highlight.rowClass}${isSelected ? ' ring-2 ring-inset ring-white/75' : ''}`
-                                      : isSelected
-                                        ? 'bg-blue-50'
-                                        : isTransit
-                                          ? editMode
-                                            ? 'bg-cyan-50 hover:bg-cyan-100/80'
-                                            : 'bg-cyan-50/90 hover:bg-cyan-50'
-                                          : isBackup
-                                            ? 'bg-amber-50/45 hover:bg-amber-50/75'
-                                            : 'bg-white hover:bg-slate-50'
-                                  }`
+                                : isPressing
+                                  ? 'animate-haptic-hold relative z-30'
+                                  : 'relative z-10'
                           }`}
                         >
-                          <td
-                            className={`${
-                              isCompactRow ? 'py-1 px-1.5 sm:px-3' : 'py-2 px-1.5 sm:px-3'
-                            } align-middle overflow-hidden ${
-                              highlight ? highlight.firstCellShadow : ''
+                          {/* Subtle vertical timeline line */}
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-[29px] sm:left-[37px] top-0 bottom-0 w-0.5 bg-[#D4DFEE] rounded-full"
+                          />
+
+                          <div
+                            className={`relative z-10 flex flex-wrap items-center gap-1.5 rounded-2xl px-2.5 py-1.5 border transition-colors min-w-0 max-w-full ${
+                              editMode
+                                ? 'bg-[#DFF2F6] hover:bg-[#D2ECF2] border-[#9CD4E0] shadow-xs'
+                                : 'bg-[#EFF8FB]/95 hover:bg-[#E2F3F8] border-[#CFE8EE]'
                             }`}
                           >
-                            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-                              {showDragColumn && (
-                                rowCanDrag ? (
-                                  <div
-                                    data-drag-handle="true"
-                                    onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
-                                    style={{ touchAction: 'none' }}
-                                    className={`p-0.5 cursor-grab active:cursor-grabbing shrink-0 ${
-                                      highlight
-                                        ? 'text-white/60 hover:text-white'
-                                        : 'text-slate-300 hover:text-slate-600'
-                                    }`}
-                                    aria-label="Hold and drag to reorder"
-                                  >
-                                    <GripVertical className="w-3.5 h-3.5" />
-                                  </div>
-                                ) : (
-                                  <div className="w-4.5 shrink-0" aria-hidden="true" />
-                                )
-                              )}
-                              <div className="min-w-0">
-                                {isTransit ? (
-                                  <div
-                                    className={`font-mono tabular-nums leading-tight ${
-                                      editMode
-                                        ? 'text-xs sm:text-sm font-bold text-cyan-900'
-                                        : 'text-[10px] sm:text-[11px] font-semibold text-cyan-800'
-                                    }`}
-                                  >
-                                    {travelDuration || '—'}
-                                  </div>
-                                ) : isBackup ? (
-                                  <div className="font-mono text-[10px] sm:text-[11px] font-semibold text-amber-800/90 tabular-nums leading-tight">
-                                    ↳ {stop.startTime}
-                                  </div>
-                                ) : isPinnedMilestone ? (
-                                  <div className="font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight text-white">
-                                    {stop.startTime}
-                                  </div>
-                                ) : (
-                                  <>
-                                    <div
-                                      className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
-                                        highlight ? 'text-white' : 'text-slate-900'
-                                      }`}
-                                    >
-                                      {stop.startTime}
-                                    </div>
-                                    <div
-                                      className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
-                                        highlight ? highlight.subTextClass : 'text-slate-500'
-                                      }`}
-                                    >
-                                      {stop.endTime}
-                                    </div>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </td>
+                            <TravelIcon
+                              className="w-3.5 h-3.5 text-[#186073] shrink-0"
+                              aria-label={TRAVEL_MODE_LABELS[travelInfo.mode]}
+                            />
 
-                          <td
-                            className={`${
-                              isCompactRow ? 'py-1 px-2 sm:px-3' : 'py-2 px-2 sm:px-3'
-                            } align-middle min-w-0`}
-                          >
-                            <div className="min-w-0">
-                              {(() => {
-                                const placeMapsHref =
-                                  !isTransit && (stop.mapsUrl || stop.hasCoords)
-                                    ? buildGoogleMapsUrl(stop)
-                                    : null;
-                                const transitMapsHref =
-                                  isTransit && editMode
-                                    ? stop.mapsUrl ||
-                                      (transitPrevPlace && transitNextPlace && travelInfo
-                                        ? buildGoogleMapsDirectionsUrl(
-                                            transitPrevPlace,
-                                            transitNextPlace,
-                                            travelInfo.mode
-                                          )
-                                        : null)
-                                    : null;
+                            <span className="font-mono text-[11px] sm:text-xs font-bold text-[#155A6B] tabular-nums whitespace-nowrap">
+                              {travelDuration || '—'}
+                            </span>
 
-                                if (isTransit && travelInfo && TravelIcon) {
-                                  const transitLegs = stop.transitLegs ?? [];
-                                  const showTransitDetails =
-                                    (travelInfo.mode === 'Transit' ||
-                                      travelInfo.mode === 'Bus' ||
-                                      travelInfo.mode === 'Train') &&
-                                    transitLegs.length > 0;
-
-                                  if (isCompactTransit) {
-                                    return (
-                                      <div className="flex flex-wrap items-center gap-1.5 min-w-0 py-0.5">
-                                        <TravelIcon
-                                          className="w-3.5 h-3.5 text-cyan-700 shrink-0"
-                                          aria-label={TRAVEL_MODE_LABELS[travelInfo.mode]}
-                                        />
-                                        {showTransitDetails &&
-                                          transitLegs.map((leg, legIdx) => {
-                                            const { badgeCode, displayLine } =
-                                              parseTransitLegDisplay(leg);
-                                            const tooltipParts = [
-                                              [badgeCode, displayLine]
-                                                .filter(Boolean)
-                                                .join(' · ') || leg.line,
-                                              leg.departTime && leg.arriveTime
-                                                ? `${leg.departTime}–${leg.arriveTime}`
-                                                : leg.departTime,
-                                              [leg.departStop, leg.arriveStop]
-                                                .filter(Boolean)
-                                                .join(' → '),
-                                            ].filter(Boolean);
-                                            return (
-                                              <React.Fragment
-                                                key={`${leg.line}-${leg.departTime}-${legIdx}`}
-                                              >
-                                                {legIdx > 0 && (
-                                                  <span
-                                                    aria-hidden="true"
-                                                    className="text-[10px] text-cyan-400 font-medium"
-                                                  >
-                                                    →
-                                                  </span>
-                                                )}
-                                                <span
-                                                  className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-white border border-cyan-200/90 text-[10px] sm:text-[11px] leading-tight text-cyan-950 max-w-full shadow-2xs"
-                                                  title={tooltipParts.join(' · ')}
-                                                >
-                                                  <TransitLineBadge leg={leg} compact />
-                                                  {displayLine && (
-                                                    <span className="font-semibold truncate max-w-[100px] sm:max-w-[160px]">
-                                                      {displayLine}
-                                                    </span>
-                                                  )}
-                                                  {leg.departTime && (
-                                                    <span className="font-mono tabular-nums font-semibold text-cyan-700 shrink-0">
-                                                      {leg.departTime}
-                                                    </span>
-                                                  )}
-                                                </span>
-                                              </React.Fragment>
-                                            );
-                                          })}
-                                      </div>
-                                    );
-                                  }
-                                  return (
-                                    <>
-                                      <div className="font-medium text-cyan-950 text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5 min-w-0">
-                                        <TravelIcon
-                                          className="w-4 h-4 text-cyan-700 shrink-0"
-                                          aria-label={TRAVEL_MODE_LABELS[travelInfo.mode]}
-                                        />
-                                        <span className="break-words min-w-0">{travelInfo.route}</span>
-                                        {transitMapsHref && (
-                                          <a
-                                            href={transitMapsHref}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="inline-flex items-center justify-center p-1 bg-white/90 hover:bg-white border border-cyan-200 rounded-md transition-colors shrink-0"
-                                            title="Open route in Google Maps"
-                                            aria-label={`Open ${travelInfo.route} in Google Maps`}
-                                          >
-                                            <GoogleMapsIcon className="w-3.5 h-3.5" />
-                                          </a>
-                                        )}
-                                      </div>
-                                      {showTransitDetails && (
-                                        <div className="mt-1 space-y-1">
-                                          {transitLegs.map((leg, legIdx) => {
-                                            const { displayLine } =
-                                              parseTransitLegDisplay(leg);
-                                            return (
-                                              <div
-                                                key={`${leg.line}-${leg.departTime}-${legIdx}`}
-                                                className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-cyan-950"
-                                              >
-                                                <TransitLineBadge leg={leg} />
-                                                {displayLine && (
-                                                  <span className="font-semibold">
-                                                    {displayLine}
-                                                  </span>
-                                                )}
-                                                {(leg.departTime || leg.arriveTime) && (
-                                                  <span className="font-mono tabular-nums font-medium text-cyan-800">
-                                                    {leg.departTime}
-                                                    {leg.arriveTime ? `–${leg.arriveTime}` : ''}
-                                                  </span>
-                                                )}
-                                                {(leg.departStop || leg.arriveStop) && (
-                                                  <span className="text-slate-600 truncate max-w-[240px]">
-                                                    {[leg.departStop, leg.arriveStop]
-                                                      .filter(Boolean)
-                                                      .join(' → ')}
-                                                  </span>
-                                                )}
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-                                      {stop.notes && (
-                                        <div className="text-[11px] text-slate-500 leading-[1.6] break-words max-w-[240px]">
-                                          {stop.notes}
-                                        </div>
-                                      )}
-                                    </>
-                                  );
-                                }
-
-                                if (highlight) {
-                                  return (
-                                    <>
-                                      <div className="font-semibold text-white text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5">
-                                        <span className="break-words">{stop.placeName}</span>
-                                        {placeMapsHref && (
-                                          <a
-                                            href={placeMapsHref}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="inline-flex items-center justify-center p-1 bg-white/90 hover:bg-white rounded-md transition-colors shrink-0"
-                                            title="Open in Google Maps"
-                                            aria-label={`Open ${stop.placeName} in Google Maps`}
-                                          >
-                                            <GoogleMapsIcon className="w-3.5 h-3.5" />
-                                          </a>
-                                        )}
-                                      </div>
-                                      {stop.notes && (
-                                        <div
-                                          className={`text-[11px] leading-[1.6] break-words ${highlight.subTextClass}`}
-                                        >
-                                          {stop.notes}
-                                        </div>
-                                      )}
-                                    </>
-                                  );
-                                }
-
-                                if (isBackup) {
-                                  return (
-                                    <div className="flex flex-wrap items-center gap-1.5 min-w-0 py-0.5">
-                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100/90 border border-amber-200/90 text-[10px] font-semibold text-amber-800 leading-none shrink-0">
-                                        Backup
-                                      </span>
-                                      <span className="font-medium text-slate-800 text-[11px] sm:text-xs leading-tight break-words min-w-0">
-                                        {stop.placeName}
-                                      </span>
-                                      <span
-                                        className={`text-[10px] sm:text-[11px] font-medium leading-tight shrink-0 ${catMeta.color}`}
-                                      >
-                                        {catMeta.label}
-                                      </span>
-                                      {placeMapsHref && (
-                                        <a
-                                          href={placeMapsHref}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          onClick={(e) => e.stopPropagation()}
-                                          className="inline-flex items-center justify-center p-0.5 hover:bg-amber-100/70 rounded transition-colors shrink-0"
-                                          title="Open in Google Maps"
-                                          aria-label={`Open ${stop.placeName} in Google Maps`}
-                                        >
-                                          <GoogleMapsIcon className="w-3.5 h-3.5" />
-                                        </a>
-                                      )}
-                                    </div>
-                                  );
-                                }
-
+                            {isCompactTransit ? (
+                              showTransitDetails &&
+                              transitLegs.map((leg, legIdx) => {
+                                const { badgeCode, displayLine } =
+                                  parseTransitLegDisplay(leg);
+                                const tooltipParts = [
+                                  [badgeCode, displayLine].filter(Boolean).join(' · ') ||
+                                    leg.line,
+                                  leg.departTime && leg.arriveTime
+                                    ? `${leg.departTime}–${leg.arriveTime}`
+                                    : leg.departTime,
+                                  [leg.departStop, leg.arriveStop]
+                                    .filter(Boolean)
+                                    .join(' → '),
+                                ].filter(Boolean);
                                 return (
-                                  <>
-                                    <div className="font-medium text-slate-900 text-xs sm:text-sm leading-[1.65] flex flex-wrap items-center gap-1.5">
-                                      <span className="break-words">{stop.placeName}</span>
-                                      {placeMapsHref && (
-                                        <a
-                                          href={placeMapsHref}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          onClick={(e) => e.stopPropagation()}
-                                          className="inline-flex items-center justify-center p-1 hover:bg-slate-100 rounded-md transition-colors shrink-0"
-                                          title="Open in Google Maps"
-                                          aria-label={`Open ${stop.placeName} in Google Maps`}
-                                        >
-                                          <GoogleMapsIcon className="w-4 h-4" />
-                                        </a>
+                                  <React.Fragment
+                                    key={`${leg.line}-${leg.departTime}-${legIdx}`}
+                                  >
+                                    {legIdx > 0 && (
+                                      <span
+                                        aria-hidden="true"
+                                        className="text-[10px] text-cyan-500 font-medium"
+                                      >
+                                        →
+                                      </span>
+                                    )}
+                                    <span
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-white border border-cyan-200/90 text-[10px] sm:text-[11px] leading-tight text-cyan-950 max-w-full"
+                                      title={tooltipParts.join(' · ')}
+                                    >
+                                      <TransitLineBadge leg={leg} compact />
+                                      {displayLine && (
+                                        <span className="font-semibold truncate max-w-[96px] sm:max-w-[150px]">
+                                          {displayLine}
+                                        </span>
                                       )}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500 leading-[1.6] flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                                      <span className={`font-medium ${catMeta.color}`}>{catMeta.label}</span>
-                                      {stop.notes && (
-                                        <>
-                                          <span aria-hidden="true">·</span>
-                                          <span className="break-words">{stop.notes}</span>
-                                        </>
+                                      {leg.departTime && (
+                                        <span className="font-mono tabular-nums font-semibold text-cyan-700 shrink-0">
+                                          {leg.departTime}
+                                        </span>
                                       )}
-                                    </div>
-                                  </>
+                                    </span>
+                                  </React.Fragment>
                                 );
-                              })()}
-                            </div>
-                          </td>
+                              })
+                            ) : (
+                              <>
+                                <span className="text-xs font-medium text-[#155A6B] break-words min-w-0">
+                                  {travelInfo.route}
+                                </span>
+                                {transitMapsHref && (
+                                  <a
+                                    href={transitMapsHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="inline-flex items-center justify-center p-1 bg-white hover:bg-[#F5FBFC] border border-[#BDE0E8] rounded-lg transition-colors shrink-0"
+                                    title="เปิดเส้นทางใน Google Maps"
+                                    aria-label={`เปิดเส้นทาง ${travelInfo.route} ใน Google Maps`}
+                                  >
+                                    <GoogleMapsIcon className="w-3.5 h-3.5" />
+                                  </a>
+                                )}
+                                {showTransitDetails && (
+                                  <div className="w-full pt-1 space-y-1">
+                                    {transitLegs.map((leg, legIdx) => {
+                                      const { displayLine } = parseTransitLegDisplay(leg);
+                                      return (
+                                        <div
+                                          key={`${leg.line}-${leg.departTime}-${legIdx}`}
+                                          className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-cyan-950"
+                                        >
+                                          <TransitLineBadge leg={leg} />
+                                          {displayLine && (
+                                            <span className="font-semibold">{displayLine}</span>
+                                          )}
+                                          {(leg.departTime || leg.arriveTime) && (
+                                            <span className="font-mono tabular-nums font-medium text-cyan-800">
+                                              {leg.departTime}
+                                              {leg.arriveTime ? `–${leg.arriveTime}` : ''}
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
 
-                          {showActionsColumn && (
-                            <td
-                              className={`${
-                                isCompactRow ? 'py-0.5 px-1.5 sm:px-4' : 'py-2 px-1.5 sm:px-4'
-                              } align-middle text-right whitespace-nowrap`}
+                          {editMode && canEdit && (
+                            <div
+                              className="relative z-10 ml-auto flex items-center gap-1 shrink-0"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {canAdjustExistingTransit && transitPrevPlace && transitNextPlace ? (
+                              {canAdjustExistingTransit && transitPrevPlace && transitNextPlace && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1730,120 +1646,470 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                       existingTravelStopId: stop.id,
                                     });
                                   }}
-                                  className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg transition-colors"
-                                  aria-label={`Adjust travel ${stop.placeName}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#155A6B] bg-[#D1EEF4] hover:bg-[#BDE6EF] rounded-xl transition-colors cursor-pointer"
+                                  aria-label={`ปรับเวลาเดินทาง ${stop.placeName}`}
                                 >
                                   <Edit3 className="w-3 h-3" />
-                                  <span className="hidden sm:inline">Adjust</span>
+                                  <span className="hidden sm:inline">ปรับ</span>
                                 </button>
-                              ) : (
-                                <div className="inline-flex items-center gap-0.5 sm:gap-1">
-                                  {canEdit && isBackup && onSwitchBackupToMain && (
-                                    <button
-                                      type="button"
-                                      disabled={switchingBackupId === stop.id}
-                                      onClick={() => {
-                                        setSwitchingBackupId(stop.id);
-                                        void onSwitchBackupToMain(stop).finally(() => {
-                                          setSwitchingBackupId((curr) =>
-                                            curr === stop.id ? null : curr
-                                          );
-                                        });
-                                      }}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
-                                      title="Use this place as main plan"
-                                      aria-label={`Use ${stop.placeName} as main plan`}
-                                    >
-                                      <ArrowLeftRight className="w-3 h-3" />
-                                      <span className="hidden sm:inline">
-                                        {switchingBackupId === stop.id ? 'Switching…' : 'Use'}
-                                      </span>
-                                    </button>
-                                  )}
-                                  {canEdit &&
-                                    editMode &&
-                                    !isTransit &&
-                                    !isBackup &&
-                                    !isPinnedMilestone &&
-                                    onAddBackupStop && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditMode(false);
-                                          onAddBackupStop(stop);
-                                        }}
-                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 rounded-md transition-colors whitespace-nowrap"
-                                        title="Add backup option for this time slot"
-                                        aria-label={`Add backup option for ${stop.placeName}`}
-                                      >
-                                        <Plus className="w-3 h-3" />
-                                        <span className="hidden sm:inline">Alt</span>
-                                      </button>
-                                    )}
-                                  {canEdit && editMode && onEditStop && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onEditStop(stop)}
-                                      className={`${
-                                        isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
-                                      } rounded-md transition-colors ${
-                                        highlight
-                                          ? 'text-white/80 hover:text-white hover:bg-white/15'
-                                          : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
-                                      }`}
-                                      aria-label={`Edit ${stop.placeName}`}
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                  {canEdit && editMode && onDeleteStop && (!isTransit || !isRequiredTransit) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onDeleteStop(stop)}
-                                      className={`${
-                                        isCompactRow ? 'p-0.5 sm:p-1' : 'p-1 sm:p-1.5'
-                                      } rounded-md transition-colors ${
-                                        highlight
-                                          ? 'text-white/80 hover:text-white hover:bg-white/15'
-                                          : 'text-slate-500 hover:text-red-700 hover:bg-red-50'
-                                      }`}
-                                      aria-label={`Remove ${stop.placeName}`}
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
                               )}
-                            </td>
+                              {onDeleteStop && !isRequiredTransit && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteStop(stop)}
+                                  className="p-1.5 rounded-xl text-[#666E88] hover:text-[#A12645] hover:bg-[#FDECEF] transition-colors cursor-pointer"
+                                  aria-label={`ลบ ${stop.placeName}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           )}
-                        </tr>
+                        </div>
                         {showInsertAfterLast &&
-                          renderInsertSlotRow(
+                          renderInsertSlotButton(
                             `ins-after-last-${dayNumber}`,
                             lastMainStop,
                             null
                           )}
                       </React.Fragment>
                     );
-                  })}
-                </tbody>
-              </table>
+                  }
+
+                  // Render compact backup place block tucked underneath main place
+                  if (isBackup) {
+                    return (
+                      <React.Fragment key={stop.id}>
+                        <div
+                          ref={(el) => {
+                            if (el) rowRefs.current.set(stop.id, el);
+                            else rowRefs.current.delete(stop.id);
+                          }}
+                          onPointerDown={
+                            rowCanHaptic ? (e) => startHapticWatch(e, stop.id) : undefined
+                          }
+                          onContextMenu={
+                            rowCanHaptic ? (e) => handleRowContextMenu(e, stop.id) : undefined
+                          }
+                          onClick={() => handleStopClick(stop)}
+                          style={cardStyle}
+                          className={`${topSpacingClass} ml-5 sm:ml-8 rounded-2xl border border-[#F2D5A0] bg-[#FFF8EA] hover:bg-[#FFF0D3] px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isDragged
+                              ? 'opacity-0 pointer-events-none relative z-0'
+                              : isHapticTarget
+                                ? 'opacity-25 relative z-0'
+                                : isPressing
+                                  ? 'animate-haptic-hold relative z-30'
+                                  : 'relative z-10'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span className="font-mono text-[11px] font-semibold text-[#8A5613] shrink-0">
+                              ↳
+                            </span>
+                            <CategoryTagIcon
+                              category={stop.category}
+                              size="xs"
+                              title={catMeta.label}
+                            />
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-white/85 border border-[#F0D5A0] text-[10px] font-semibold text-[#7B4B0D] leading-none shrink-0">
+                              สำรอง
+                            </span>
+                            <span className="font-medium text-[#2E344A] text-xs sm:text-[13px] truncate min-w-0">
+                              {stop.placeName}
+                            </span>
+                            {placeMapsHref && (
+                              <a
+                                href={placeMapsHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center justify-center p-1 hover:bg-[#FCE8C2] rounded-lg transition-colors shrink-0"
+                                title="เปิดใน Google Maps"
+                                aria-label={`เปิด ${stop.placeName} ใน Google Maps`}
+                              >
+                                <GoogleMapsIcon className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
+
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {canEdit && onSwitchBackupToMain && (
+                              <button
+                                type="button"
+                                disabled={switchingBackupId === stop.id}
+                                onClick={() => {
+                                  setSwitchingBackupId(stop.id);
+                                  void onSwitchBackupToMain(stop).finally(() => {
+                                    setSwitchingBackupId((curr) =>
+                                      curr === stop.id ? null : curr
+                                    );
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 text-[11px] font-semibold text-[#7B4B0D] bg-[#FCE8C2] hover:bg-[#F9DCA6] rounded-xl transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                                title="สลับใช้เป็นแผนหลัก"
+                              >
+                                <ArrowLeftRight className="w-3 h-3" />
+                                <span className="hidden sm:inline">
+                                  {switchingBackupId === stop.id ? 'สลับ…' : 'ใช้แทน'}
+                                </span>
+                              </button>
+                            )}
+                            {canEdit && editMode && onDeleteStop && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteStop(stop)}
+                                className="p-1.5 rounded-xl text-[#8A5613] hover:text-[#A12645] hover:bg-[#FDECEF] transition-colors cursor-pointer"
+                                aria-label={`ลบ ${stop.placeName}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {showInsertAfterLast &&
+                          renderInsertSlotButton(
+                            `ins-after-last-${dayNumber}`,
+                            lastMainStop,
+                            null
+                          )}
+                      </React.Fragment>
+                    );
+                  }
+
+                  // Render main / milestone place as a clean rounded card block
+                  const altList = !highlight ? getAlternativesForAnchor(stop) : [];
+                  return (
+                    <React.Fragment key={stop.id}>
+                      {showInsertBeforeThis &&
+                        renderInsertSlotButton(
+                          `ins-before-${stop.id}`,
+                          prevMainForInsert,
+                          stop
+                        )}
+                      <div
+                        ref={(el) => {
+                          if (el) rowRefs.current.set(stop.id, el);
+                          else rowRefs.current.delete(stop.id);
+                        }}
+                        data-stop-id={isPinnedMilestone ? undefined : stop.id}
+                        onPointerDown={
+                          rowCanHaptic ? (e) => startHapticWatch(e, stop.id) : undefined
+                        }
+                        onContextMenu={
+                          rowCanHaptic ? (e) => handleRowContextMenu(e, stop.id) : undefined
+                        }
+                        onClick={() => handleStopClick(stop)}
+                        style={cardStyle}
+                        className={`${topSpacingClass} rounded-2xl border px-3 sm:px-4 py-3 flex items-center gap-2.5 sm:gap-3 cursor-pointer transition-colors shadow-[0_2px_10px_rgba(40,48,88,0.04)] ${
+                          isDragged
+                            ? 'opacity-0 pointer-events-none relative z-0'
+                            : isHapticTarget
+                              ? 'opacity-25 relative z-0'
+                              : `${isPressing ? 'animate-haptic-hold relative z-30' : 'relative z-10'} ${
+                                  highlight
+                                    ? `${highlight.rowClass} border-black/10${isSelected ? ' ring-2 ring-inset ring-black/15' : ''}`
+                                    : isSelected
+                                      ? 'bg-[#EEF1FF] border-[#C5CFF7]'
+                                      : 'bg-white hover:bg-[#FAFBFD] border-[#E6E8F2]'
+                                }`
+                        }`}
+                      >
+                        {/* Drag Grip Handle */}
+                        {showDragColumn &&
+                          (rowCanDrag ? (
+                            <div
+                              data-drag-handle="true"
+                              onPointerDown={(e) => startHoldWatch(e, stop.id, true)}
+                              style={{ touchAction: 'none' }}
+                              className={`p-1 -ml-1 cursor-grab active:cursor-grabbing shrink-0 ${
+                                highlight
+                                  ? `${highlight.textClass} opacity-60 hover:opacity-100`
+                                  : 'text-[#BCC3D6] hover:text-[#4D5570]'
+                              }`}
+                              aria-label="กดค้างแล้วลากเพื่อสลับลำดับ"
+                            >
+                              <GripVertical className="w-4 h-4" />
+                            </div>
+                          ) : null)}
+
+                        {/* Category Tag Icon Logo + Time */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          {!highlight && (
+                            <CategoryTagIcon
+                              category={stop.category}
+                              size="sm"
+                              title={catMeta.label}
+                            />
+                          )}
+                          <div className="w-[46px] sm:w-[52px] shrink-0">
+                            {isPinnedMilestone ? (
+                              <div
+                                className={`font-mono text-xs sm:text-[13px] font-bold tabular-nums leading-tight ${
+                                  highlight ? highlight.textClass : 'text-[#222638]'
+                                }`}
+                              >
+                                {stop.startTime}
+                              </div>
+                            ) : (
+                              <>
+                                <div
+                                  className={`font-mono text-xs sm:text-[13px] font-bold tabular-nums leading-tight ${
+                                    highlight ? highlight.textClass : 'text-[#222638]'
+                                  }`}
+                                >
+                                  {stop.startTime}
+                                </div>
+                                <div
+                                  className={`font-mono text-[11px] tabular-nums leading-tight ${
+                                    highlight ? highlight.subTextClass : 'text-[#7A829A]'
+                                  }`}
+                                >
+                                  {stop.endTime}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Place Details */}
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`font-semibold text-[13.5px] sm:text-[15px] leading-snug flex flex-wrap items-center gap-1.5 ${
+                              highlight ? highlight.textClass : 'text-[#222638]'
+                            }`}
+                          >
+                            <span className="break-words">{stop.placeName}</span>
+                            {placeMapsHref && (
+                              <a
+                                href={placeMapsHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center justify-center p-1 bg-white/85 hover:bg-white rounded-lg shadow-2xs transition-colors shrink-0"
+                                title="เปิดใน Google Maps"
+                                aria-label={`เปิด ${stop.placeName} ใน Google Maps`}
+                              >
+                                <GoogleMapsIcon className="w-4 h-4" />
+                              </a>
+                            )}
+                            {altList.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setAltSheetAnchorId(stop.id);
+                                }}
+                                className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 rounded-full bg-[#FFF3DC] hover:bg-[#FCE6BD] border border-[#F2D59D] text-[10px] sm:text-[11px] font-semibold text-[#7B4B0D] transition-colors shrink-0 cursor-pointer"
+                                aria-label={`ดูสถานที่สำรอง ${altList.length} แห่งของ ${stop.placeName}`}
+                              >
+                                <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                                <span>สำรอง {altList.length}</span>
+                              </button>
+                            )}
+                          </div>
+
+                          <div
+                            className={`mt-0.5 text-[11px] sm:text-xs leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${
+                              highlight ? highlight.subTextClass : 'text-[#6B738C]'
+                            }`}
+                          >
+                            {highlight ? (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold leading-tight shrink-0 ${highlight.badgeClass}`}
+                              >
+                                {highlight.type === 'start_trip' && <Flag className="w-2.5 h-2.5" />}
+                                {highlight.type === 'arrive_home' && <Home className="w-2.5 h-2.5" />}
+                                {highlight.type === 'checkin' && <LogIn className="w-2.5 h-2.5" />}
+                                {highlight.type === 'checkout' && <LogOut className="w-2.5 h-2.5" />}
+                                <span>{highlight.label}</span>
+                              </span>
+                            ) : (
+                              <span className={`font-semibold ${catMeta.color}`}>
+                                {catMeta.label}
+                              </span>
+                            )}
+                            {linkedExpense && linkedExpense.amount > 0 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#E5F6EE] text-[#17553B] font-semibold text-[10px] sm:text-[11px] tabular-nums">
+                                {formatMoneyShort(linkedExpense.amount, linkedExpense.currency)}
+                              </span>
+                            )}
+                            {stop.notes && (
+                              <span className="break-words">{stop.notes}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Edit Mode Quick Actions */}
+                        {canEdit && editMode && (
+                          <div
+                            className="flex items-center gap-0.5 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {!isPinnedMilestone && onAddBackupStop && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditMode(false);
+                                  setAltSheetAnchorId(stop.id);
+                                }}
+                                className="p-2 rounded-xl text-[#7B4B0D] hover:bg-[#FFF3DC] transition-colors cursor-pointer"
+                                title="จัดการสถานที่สำรอง"
+                                aria-label={`จัดการสถานที่สำรองของ ${stop.placeName}`}
+                              >
+                                <ArrowLeftRight className="w-4 h-4" />
+                              </button>
+                            )}
+                            {onEditStop && (
+                              <button
+                                type="button"
+                                onClick={() => onEditStop(stop)}
+                                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                                  highlight
+                                    ? `${highlight.textClass} opacity-80 hover:opacity-100 hover:bg-black/5`
+                                    : 'text-[#666E88] hover:text-[#5B6FE0] hover:bg-[#EEF1FF]'
+                                }`}
+                                aria-label={`แก้ไข ${stop.placeName}`}
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                            )}
+                            {onDeleteStop && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteStop(stop)}
+                                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                                  highlight
+                                    ? `${highlight.textClass} opacity-80 hover:opacity-100 hover:bg-black/5`
+                                    : 'text-[#666E88] hover:text-[#A12645] hover:bg-[#FDECEF]'
+                                }`}
+                                aria-label={`ลบ ${stop.placeName}`}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      {showInsertAfterLast &&
+                        renderInsertSlotButton(
+                          `ins-after-last-${dayNumber}`,
+                          lastMainStop,
+                          null
+                        )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
           );
         };
 
+        const submitHeaderEdit = async (dayNumber: number) => {
+          if (!onSaveDayHeader || savingHeaderDay === dayNumber) {
+            setEditingHeaderDay(null);
+            return;
+          }
+          setSavingHeaderDay(dayNumber);
+          try {
+            await onSaveDayHeader(dayNumber, headerDraft.trim());
+          } finally {
+            setSavingHeaderDay(null);
+            setEditingHeaderDay(null);
+          }
+        };
+
         const renderDayHeader = (dayNumber: number) => {
           const formattedDate = formatDayHeadingDate(startDate, dayNumber);
+          const customTitle = (dayHeaders[dayNumber] || '').trim();
+          const isEditingThis = editingHeaderDay === dayNumber;
+          const canEditHeader = Boolean(canEdit && onSaveDayHeader);
+
           return (
-            <div className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="inline-flex items-center px-2 py-0.5 text-[11px] sm:text-xs font-bold text-white bg-slate-900 rounded-md whitespace-nowrap shrink-0">
-                  Day {dayNumber}
+            <div className="px-1.5 pb-1.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
+                <span className="inline-flex items-center px-3 py-1 text-xs font-bold text-[#2F3E8E] bg-[#E8ECFF] rounded-xl whitespace-nowrap shrink-0">
+                  วันที่ {dayNumber}
                 </span>
                 {formattedDate && (
-                  <span className="text-xs sm:text-sm font-medium text-slate-700 truncate">
+                  <span className="text-xs font-medium text-[#7A829A] whitespace-nowrap shrink-0">
                     {formattedDate}
                   </span>
+                )}
+                {isEditingThis ? (
+                  <form
+                    className="flex items-center gap-1.5 flex-1 min-w-[160px]"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void submitHeaderEdit(dayNumber);
+                    }}
+                  >
+                    <input
+                      type="text"
+                      value={headerDraft}
+                      onChange={(e) => setHeaderDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setEditingHeaderDay(null);
+                        }
+                      }}
+                      maxLength={120}
+                      autoFocus
+                      placeholder="เช่น โอซาก้า · นัมบะ"
+                      className="flex-1 min-w-0 min-h-[34px] px-3 text-xs sm:text-sm font-semibold text-[#222638] bg-white border border-[#B9C5F5] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingHeaderDay === dayNumber}
+                      className="w-8 h-8 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+                      aria-label="บันทึกหัวข้อวัน"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingHeaderDay(null)}
+                      className="w-8 h-8 rounded-xl bg-[#F3F4FA] hover:bg-[#E6E8F2] text-[#5A627A] flex items-center justify-center shrink-0 cursor-pointer"
+                      aria-label="ยกเลิก"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {customTitle ? (
+                      <button
+                        type="button"
+                        disabled={!canEditHeader}
+                        onClick={() => {
+                          if (!canEditHeader) return;
+                          setHeaderDraft(customTitle);
+                          setEditingHeaderDay(dayNumber);
+                        }}
+                        className={`inline-flex items-center gap-1 text-sm sm:text-[15px] font-bold text-[#222638] truncate ${
+                          canEditHeader ? 'hover:text-[#5B6FE0] cursor-pointer' : 'cursor-default'
+                        }`}
+                      >
+                        <span className="truncate">{customTitle}</span>
+                        {canEditHeader && <Pencil className="w-3.5 h-3.5 text-[#8B93AB] shrink-0" />}
+                      </button>
+                    ) : canEditHeader ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderDraft('');
+                          setEditingHeaderDay(dayNumber);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-[#7A829A] hover:text-[#5B6FE0] hover:bg-[#EEF1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>เพิ่มหัวข้อวัน</span>
+                      </button>
+                    ) : null}
+                  </div>
                 )}
               </div>
             </div>
@@ -1853,22 +2119,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         if (selectedDay === 'all') {
           if (visibleStops.length === 0) {
             return (
-              <div className={`p-6 sm:p-10 text-center ${canEdit ? 'pb-24' : ''}`}>
-                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
-                  <Clock className="w-5 h-5" />
+              <div className="bg-white border border-[#E6E8F2] rounded-3xl p-8 sm:p-12 text-center shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+                <div className="w-12 h-12 rounded-2xl bg-[#EEF1FF] text-[#5B6FE0] flex items-center justify-center mx-auto mb-2.5">
+                  <Clock className="w-6 h-6" />
                 </div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Nothing in your timetable yet
-                </h3>
+                <h3 className="text-base font-semibold text-[#2A2F45]">ยังไม่มีสถานที่</h3>
               </div>
             );
           }
 
           return (
             <div
-              className={`w-full divide-y divide-slate-200 ${
+              className={`w-full space-y-5 ${
                 canDrag || canEdit ? 'select-none' : ''
-              } ${canEdit ? 'pb-24' : ''}`}
+              }`}
             >
               {days.map((dayNum) => {
                 const dayStops = stops.filter((s) => s.dayNumber === dayNum);
@@ -1879,22 +2143,22 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     hoverEmptyDay === dayNum
                 );
                 return (
-                  <section key={dayNum} className="bg-white">
+                  <section key={dayNum}>
                     {renderDayHeader(dayNum)}
                     {dayStops.length === 0 ? (
                       insertMode ? (
-                        <div className="px-2 sm:px-4 py-2 bg-blue-50/45 hover:bg-blue-50 transition-colors">
+                        <div className="px-2 py-2 bg-[#EEF1FF]/60 hover:bg-[#EEF1FF] rounded-2xl transition-colors">
                           <button
                             type="button"
                             onClick={() => handleInsertAt(dayNum, null, null)}
                             className="w-full flex items-center gap-2 py-0.5 group cursor-pointer"
-                            aria-label={`Insert place on Day ${dayNum}`}
+                            aria-label={`แทรกสถานที่ในวันที่ ${dayNum}`}
                           >
-                            <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
-                            <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-blue-600 group-hover:bg-blue-700 text-white shadow-sm group-hover:scale-110 transition-all shrink-0">
-                              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
+                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#5B6FE0] group-hover:bg-[#4B5ECD] text-white shadow-sm group-hover:scale-105 transition-all shrink-0">
+                              <Plus className="w-4 h-4" />
                             </span>
-                            <span className="flex-1 h-px bg-blue-300/90 group-hover:bg-blue-500 transition-colors" />
+                            <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
                           </button>
                         </div>
                       ) : (
@@ -1903,16 +2167,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             if (el) emptyDayRefs.current.set(dayNum, el);
                             else emptyDayRefs.current.delete(dayNum);
                           }}
-                          className={`px-3 sm:px-4 py-3 text-xs flex items-center justify-between gap-2 transition-colors ${
+                          className={`mt-1.5 px-4 py-4 rounded-2xl text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors border ${
                             isEmptyDropTarget
-                              ? 'bg-blue-50 text-blue-700 font-medium border-2 border-dashed border-blue-500 rounded-lg m-1.5'
-                              : 'text-slate-400'
+                              ? 'bg-[#EEF1FF] text-[#3C4DBB] font-semibold border-2 border-dashed border-[#7F90EC]'
+                              : 'bg-white/70 border-[#E6E8F2] border-dashed text-[#8B93AB]'
                           }`}
                         >
                           <span>
-                            {isEmptyDropTarget
-                              ? `Drop here to move to Day ${dayNum}`
-                              : `No places planned for Day ${dayNum}.`}
+                            {isEmptyDropTarget ? `วางลงวันที่ ${dayNum}` : 'ว่าง'}
                           </span>
                         </div>
                       )
@@ -1927,15 +2189,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         }
 
         return (
-          <div className={`w-full ${canDrag || canEdit ? 'select-none' : ''} ${canEdit ? 'pb-24' : ''}`}>
+          <div className={`w-full ${canDrag || canEdit ? 'select-none' : ''}`}>
             {renderDayHeader(selectedDay)}
             {visibleStops.length === 0 ? (
-              <div className="p-6 sm:p-10 text-center">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
-                  <Clock className="w-5 h-5" />
+              <div className="mt-2 bg-white border border-[#E6E8F2] rounded-3xl p-8 sm:p-12 text-center shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+                <div className="w-12 h-12 rounded-2xl bg-[#EEF1FF] text-[#5B6FE0] flex items-center justify-center mx-auto mb-2.5">
+                  <Clock className="w-6 h-6" />
                 </div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Nothing planned for Day {selectedDay}
+                <h3 className="text-base font-semibold text-[#2A2F45]">
+                  วันที่ {selectedDay} ยังไม่มีสถานที่
                 </h3>
               </div>
             ) : (
@@ -1946,7 +2208,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       })()}
 
       {/* Floating Action Button (Bottom-Right): Edit & Add Place */}
-      {canEdit && (
+      {canEdit && !hideFab && (
         <>
           {fabOpen && (
             <div
@@ -1972,9 +2234,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   className="inline-flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-lg hover:bg-blue-50 transition-all active:scale-95"
                 >
                   <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">
-                    Add Place
+                    เพิ่มสถานที่
                   </span>
-                  <span className="w-9 h-9 rounded-full bg-blue-700 text-white flex items-center justify-center">
+                  <span className="w-9 h-9 rounded-full bg-[#5B6FE0] text-white flex items-center justify-center">
                     <Plus className="w-4 h-4" />
                   </span>
                 </button>
@@ -1988,9 +2250,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   className="inline-flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-lg hover:bg-slate-50 transition-all active:scale-95"
                 >
                   <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">
-                    Edit
+                    แก้ไข
                   </span>
-                  <span className="w-9 h-9 rounded-full bg-slate-900 text-white flex items-center justify-center">
+                  <span className="w-9 h-9 rounded-full bg-[#3A4366] text-white flex items-center justify-center">
                     <Edit3 className="w-4 h-4" />
                   </span>
                 </button>
@@ -2017,32 +2279,32 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               aria-expanded={viewMode === 'list' && !editMode && !insertMode ? fabOpen : undefined}
               aria-label={
                 viewMode === 'map'
-                  ? 'Add place'
+                  ? 'เพิ่มสถานที่'
                   : editMode
-                    ? 'Done editing'
+                    ? 'เสร็จสิ้นการแก้ไข'
                     : insertMode
-                      ? 'Cancel adding place'
+                      ? 'ยกเลิกการเพิ่มสถานที่'
                       : fabOpen
-                        ? 'Close actions'
-                        : 'Open actions'
+                        ? 'ปิดเมนู'
+                        : 'เปิดเมนู'
               }
               title={
                 viewMode === 'map'
-                  ? 'Add place'
+                  ? 'เพิ่มสถานที่'
                   : editMode
-                    ? 'Done editing'
+                    ? 'เสร็จสิ้นการแก้ไข'
                     : insertMode
-                      ? 'Cancel adding place'
-                      : 'Actions'
+                      ? 'ยกเลิกการเพิ่มสถานที่'
+                      : 'จัดการ'
               }
               className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full shadow-lg flex items-center justify-center transition-all active:scale-95 ${
                 editMode
-                  ? 'bg-blue-700 hover:bg-blue-800 text-white ring-4 ring-blue-700/20'
+                  ? 'bg-[#5B6FE0] hover:bg-[#4E61CC] text-white ring-4 ring-[#5B6FE0]/20'
                   : insertMode
-                    ? 'bg-slate-700 hover:bg-slate-800 text-white ring-4 ring-slate-700/20'
+                    ? 'bg-[#4E5670] hover:bg-[#3E455B] text-white ring-4 ring-[#4E5670]/20'
                     : fabOpen
-                      ? 'bg-slate-800 hover:bg-slate-900 text-white'
-                      : 'bg-blue-700 hover:bg-blue-800 text-white'
+                      ? 'bg-[#3A4366] hover:bg-[#2F3654] text-white'
+                      : 'bg-[#5B6FE0] hover:bg-[#4E61CC] text-white'
               }`}
             >
               {viewMode === 'map' ? (
@@ -2089,14 +2351,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         );
         const targetBadge =
           hoverEmptyDay !== null && hoverEmptyDay !== draggedStop.dayNumber
-            ? `Move to Day ${hoverEmptyDay}`
+            ? `ย้ายไปวันที่ ${hoverEmptyDay}`
             : targetStop
               ? isCrossDay
-                ? `Move to Day ${targetStop.dayNumber}`
+                ? `ย้ายไปวันที่ ${targetStop.dayNumber}`
                 : draggedIsTransit
-                  ? 'Move leg'
-                  : 'Drop here'
-              : 'Hold & drag';
+                  ? 'ย้ายช่วงเดินทาง'
+                  : 'วางตรงนี้'
+              : 'กดค้างแล้วลาก';
 
         return (
           <div
@@ -2110,28 +2372,28 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           >
             <div
               style={{ minHeight: `${dragBox.height}px` }}
-              className={`animate-drag-lift rounded-xl border px-2 sm:px-3 py-1.5 flex items-center justify-between gap-2 sm:gap-3 ${
+              className={`animate-drag-lift rounded-2xl border px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2 sm:gap-3 ${
                 highlight
-                  ? `${highlight.rowClass} border-slate-600 text-white`
+                  ? `${highlight.rowClass} border-black/10`
                   : draggedIsTransit
-                    ? 'bg-cyan-50 border-cyan-400 text-cyan-950'
-                    : 'bg-white border-blue-400 text-slate-900 ring-2 ring-blue-500/25'
+                    ? 'bg-[#E7F6F9] border-[#8ED0DD] text-[#155A6B]'
+                    : 'bg-white border-[#8E9EF0] text-[#222638] ring-2 ring-[#5B6FE0]/25'
               }`}
             >
               <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
                 <GripVertical
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    highlight ? 'text-blue-300' : 'text-blue-600'
+                    highlight ? `${highlight.textClass} opacity-70` : 'text-[#5B6FE0]'
                   }`}
                 />
                 <div className="w-[46px] sm:w-[68px] shrink-0">
                   <div
                     className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums leading-tight ${
                       highlight
-                        ? 'text-white'
+                        ? highlight.textClass
                         : draggedIsTransit
-                          ? 'text-cyan-900'
-                          : 'text-slate-900'
+                          ? 'text-[#155A6B]'
+                          : 'text-[#222638]'
                     }`}
                   >
                     {draggedTimeLabel}
@@ -2139,7 +2401,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   {!draggedIsTransit && (
                     <div
                       className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
-                        highlight ? highlight.subTextClass : 'text-slate-500'
+                        highlight ? highlight.subTextClass : 'text-[#737B94]'
                       }`}
                     >
                       {draggedStop.endTime}
@@ -2150,7 +2412,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 <div className="min-w-0 flex-1">
                   {draggedIsTransit && travelInfo && TravelIcon ? (
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <TravelIcon className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                      <TravelIcon className="w-3.5 h-3.5 text-[#155A6B] shrink-0" />
                       <span className="text-xs sm:text-sm font-medium truncate">
                         {travelInfo.route}
                       </span>
@@ -2159,13 +2421,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     <>
                       <div
                         className={`text-xs sm:text-sm font-semibold truncate ${
-                          highlight ? 'text-white' : 'text-slate-900'
+                          highlight ? highlight.textClass : 'text-[#222638]'
                         }`}
                       >
                         {draggedStop.placeName}
                       </div>
                       {!highlight && (
-                        <div className="text-[11px] text-slate-500 truncate">
+                        <div className="text-[11px] text-[#737B94] truncate">
                           <span className={`font-medium ${catMeta.color}`}>
                             {catMeta.label}
                           </span>
@@ -2177,12 +2439,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               </div>
 
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   targetStop || (hoverEmptyDay !== null && hoverEmptyDay !== draggedStop.dayNumber)
-                    ? 'bg-blue-600 text-white'
+                    ? 'bg-[#5B6FE0] text-white'
                     : highlight
-                      ? 'bg-white/15 text-white/90'
-                      : 'bg-slate-100 text-slate-600'
+                      ? `bg-white/75 ${highlight.textClass}`
+                      : 'bg-[#F2F3F9] text-[#555D77]'
                 }`}
               >
                 <span>{targetBadge}</span>
@@ -2311,7 +2573,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             const toStopId = transitNextPlace.id;
             menuItems.push({
               key: 'adjust-travel',
-              label: 'Adjust Travel',
+              label: 'ปรับการเดินทาง',
               icon: <Edit3 className="w-4 h-4 text-cyan-700" />,
               className: 'text-slate-900 hover:bg-cyan-50/90 active:bg-cyan-100/80',
               onSelect: () => {
@@ -2328,7 +2590,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           if (onDeleteStop && !isRequiredTransit) {
             menuItems.push({
               key: 'delete-travel',
-              label: 'Delete Travel',
+              label: 'ลบการเดินทาง',
               icon: <Trash2 className="w-4 h-4 text-red-600" />,
               className: 'text-red-600 hover:bg-red-50/90 active:bg-red-100/80',
               onSelect: () => onDeleteStop(menuStop),
@@ -2338,7 +2600,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           if (isBackup && onSwitchBackupToMain) {
             menuItems.push({
               key: 'use-main',
-              label: 'Use as Main Plan',
+              label: 'สลับเป็นแผนหลัก',
               icon: <ArrowLeftRight className="w-4 h-4 text-amber-700" />,
               className: 'text-amber-900 hover:bg-amber-50/90 active:bg-amber-100/80',
               onSelect: () => {
@@ -2354,7 +2616,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           if (onEditStop) {
             menuItems.push({
               key: 'edit',
-              label: 'Edit Place',
+              label: 'แก้ไขสถานที่',
               icon: <Edit3 className="w-4 h-4 text-slate-700" />,
               className: 'text-slate-900 hover:bg-slate-100/90 active:bg-slate-200/70',
               onSelect: () => onEditStop(menuStop),
@@ -2362,17 +2624,17 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           }
           if (!isBackup && !isPinnedMilestone && onAddBackupStop) {
             menuItems.push({
-              key: 'add-alt',
-              label: 'Add Alternative Place',
-              icon: <Plus className="w-4 h-4 text-amber-700" />,
+              key: 'alt-sheet',
+              label: 'จัดการสถานที่สำรอง',
+              icon: <ArrowLeftRight className="w-4 h-4 text-amber-700" />,
               className: 'text-slate-900 hover:bg-amber-50/90 active:bg-amber-100/80',
-              onSelect: () => onAddBackupStop(menuStop),
+              onSelect: () => setAltSheetAnchorId(menuStop.id),
             });
           }
           if (onDeleteStop) {
             menuItems.push({
               key: 'delete',
-              label: 'Delete Place',
+              label: 'ลบสถานที่',
               icon: <Trash2 className="w-4 h-4 text-red-600" />,
               className: 'text-red-600 hover:bg-red-50/90 active:bg-red-100/80',
               onSelect: () => onDeleteStop(menuStop),
@@ -2404,39 +2666,43 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               }}
               className={`fixed z-10 pointer-events-none animate-haptic-preview rounded-2xl px-3.5 py-2.5 flex items-center gap-3 shadow-2xl border ${
                 highlight
-                  ? `${highlight.rowClass} border-white/25 text-white`
+                  ? `${highlight.rowClass} border-black/10`
                   : isTransit
-                    ? 'bg-cyan-50 border-cyan-300 text-cyan-950'
+                    ? 'bg-[#E7F6F9] border-[#A7DFE9] text-[#155A6B]'
                     : isBackup
-                      ? 'bg-amber-50 border-amber-300 text-slate-900'
-                      : 'bg-white border-white/80 text-slate-900'
+                      ? 'bg-[#FFF3DC] border-[#F0D5A2] text-[#7B4B0D]'
+                      : 'bg-white border-white/80 text-[#222638]'
               }`}
             >
               <div className="w-[54px] sm:w-[68px] shrink-0">
                 {isTransit ? (
-                  <div className="font-mono text-xs font-bold tabular-nums text-cyan-900 leading-tight">
+                  <div className="font-mono text-xs font-bold tabular-nums text-[#155A6B] leading-tight">
                     {travelDuration || '—'}
                   </div>
                 ) : isBackup ? (
-                  <div className="font-mono text-[11px] font-semibold tabular-nums text-amber-800 leading-tight">
+                  <div className="font-mono text-[11px] font-semibold tabular-nums text-[#7B4B0D] leading-tight">
                     ↳ {menuStop.startTime}
                   </div>
                 ) : isPinnedMilestone ? (
-                  <div className="font-mono text-xs font-semibold tabular-nums text-white leading-tight">
+                  <div
+                    className={`font-mono text-xs font-bold tabular-nums leading-tight ${
+                      highlight ? highlight.textClass : 'text-[#222638]'
+                    }`}
+                  >
                     {menuStop.startTime}
                   </div>
                 ) : (
                   <>
                     <div
                       className={`font-mono text-xs font-semibold tabular-nums leading-tight ${
-                        highlight ? 'text-white' : 'text-slate-900'
+                        highlight ? highlight.textClass : 'text-[#222638]'
                       }`}
                     >
                       {menuStop.startTime}
                     </div>
                     <div
                       className={`font-mono text-[11px] tabular-nums leading-tight ${
-                        highlight ? highlight.subTextClass : 'text-slate-500'
+                        highlight ? highlight.subTextClass : 'text-[#737B94]'
                       }`}
                     >
                       {menuStop.endTime}
@@ -2448,17 +2714,17 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               <div className="min-w-0 flex-1">
                 {isTransit && travelInfo && TravelIcon ? (
                   <div className="flex items-center gap-2 min-w-0">
-                    <TravelIcon className="w-4 h-4 text-cyan-700 shrink-0" />
+                    <TravelIcon className="w-4 h-4 text-[#155A6B] shrink-0" />
                     <span className="text-sm font-semibold truncate">
                       {travelInfo.route}
                     </span>
                   </div>
                 ) : isBackup ? (
                   <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 border border-amber-200 text-[10px] font-semibold text-amber-800 leading-none shrink-0">
-                      Backup
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 border border-[#F0D5A2] text-[10px] font-semibold text-[#7B4B0D] leading-none shrink-0">
+                      สำรอง
                     </span>
-                    <span className="text-sm font-semibold text-slate-900 truncate">
+                    <span className="text-sm font-semibold text-[#222638] truncate">
                       {menuStop.placeName}
                     </span>
                   </div>
@@ -2466,7 +2732,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   <>
                     <div
                       className={`text-sm font-semibold truncate ${
-                        highlight ? 'text-white' : 'text-slate-900'
+                        highlight ? highlight.textClass : 'text-[#222638]'
                       }`}
                     >
                       {menuStop.placeName}
@@ -2497,7 +2763,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             {/* Floating Context Menu */}
             <div
               role="menu"
-              aria-label={`Actions for ${menuStop.placeName}`}
+              aria-label={`จัดการ ${menuStop.placeName}`}
               style={{
                 left: `${menuLeft}px`,
                 top: `${menuTop}px`,
@@ -2525,6 +2791,41 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               ))}
             </div>
           </div>
+        );
+      })()}
+
+      {/* iOS Alternative Places Sheet */}
+      {(() => {
+        const anchorStop = altSheetAnchorId
+          ? stops.find((s) => s.id === altSheetAnchorId) ?? null
+          : null;
+        return (
+          <AlternativeSheet
+            isOpen={Boolean(anchorStop)}
+            anchorStop={anchorStop}
+            alternatives={anchorStop ? getAlternativesForAnchor(anchorStop) : []}
+            canEdit={canEdit}
+            switchingId={switchingBackupId}
+            onClose={() => setAltSheetAnchorId(null)}
+            onSwitchToMain={async (backup) => {
+              if (!onSwitchBackupToMain) return;
+              setSwitchingBackupId(backup.id);
+              try {
+                await onSwitchBackupToMain(backup);
+              } finally {
+                setSwitchingBackupId((curr) => (curr === backup.id ? null : curr));
+              }
+            }}
+            onAddAlternative={(anchor) => {
+              onAddBackupStop?.(anchor);
+            }}
+            onEditStop={(s) => {
+              onEditStop?.(s);
+            }}
+            onDeleteStop={(s) => {
+              onDeleteStop?.(s);
+            }}
+          />
         );
       })()}
     </div>

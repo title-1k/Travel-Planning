@@ -37,7 +37,7 @@ export const PlacePhoto: React.FC<PlacePhotoProps> = ({
 
   if (activeSrc) {
     return (
-      <div className={`relative overflow-hidden bg-slate-100 ${className}`}>
+      <div className={`relative overflow-hidden bg-[#F1F2FA] ${className}`}>
         <img
           src={activeSrc}
           alt={placeName}
@@ -58,12 +58,9 @@ export const PlacePhoto: React.FC<PlacePhotoProps> = ({
 
   return (
     <div
-      className={`flex flex-col items-center justify-center bg-slate-100 text-slate-400 select-none ${className}`}
+      className={`flex flex-col items-center justify-center bg-[#F1F2FA] text-[#8B93B0] select-none ${className}`}
     >
       <FallbackIcon className="w-5 h-5" />
-      <span className="mt-1 text-[10px] font-medium text-slate-400 px-2 text-center truncate max-w-full">
-        No photo
-      </span>
     </div>
   );
 };

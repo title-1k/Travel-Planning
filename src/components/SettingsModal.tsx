@@ -18,41 +18,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1E243B]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
+      onClick={onClose}
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden shadow-xl">
-        <div className="px-4 py-3 sm:px-5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center shrink-0">
-              <Settings className="w-3.5 h-3.5" />
+      <div
+        className="animate-sheet-up bg-white border border-[#E6E8F2] rounded-t-3xl sm:rounded-3xl w-full max-w-md overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="pt-2.5 pb-1 flex justify-center sm:hidden" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-[#DCE0EE]" />
+        </div>
+        <div className="px-5 py-3.5 border-b border-[#ECEEF6] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-[#F3F4FA] text-[#4A526B] flex items-center justify-center shrink-0">
+              <Settings className="w-4 h-4" />
             </div>
-            <h2 id="settings-modal-title" className="text-base font-semibold text-slate-900">
-              Settings
+            <h2 id="settings-modal-title" className="text-base sm:text-lg font-bold text-[#222638]">
+              ตั้งค่า
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
-            aria-label="Close settings"
+            className="w-10 h-10 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="ปิดการตั้งค่า"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-cyan-50 text-cyan-700 border border-cyan-200 flex items-center justify-center shrink-0 mt-0.5">
-                  <Navigation className="w-3.5 h-3.5" />
+        <div className="p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE5F0] bg-[#F5F9FC] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#DDF2F6] text-[#155A6B] flex items-center justify-center shrink-0">
+                  <Navigation className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-900">
-                    Auto travel time adjustment (Google Maps)
+                  <div className="text-sm font-semibold text-[#1E243B]">
+                    ปรับเวลาเดินทางอัตโนมัติ (Google Maps)
                   </div>
                 </div>
               </div>
@@ -61,42 +68,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 role="switch"
                 aria-checked={autoMapsTravel}
-                aria-label="Auto travel time adjustment by Google Maps"
+                aria-label="เปิดปิดการปรับเวลาเดินทางอัตโนมัติ"
                 onClick={() => onChangeAutoMapsTravel(!autoMapsTravel)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-md border transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-1 ${
-                  autoMapsTravel
-                    ? 'bg-cyan-700 border-cyan-700'
-                    : 'bg-slate-300 border-slate-300'
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#5B6FE0] focus:ring-offset-1 ${
+                  autoMapsTravel ? 'bg-[#34A0B5]' : 'bg-[#CDD3E2]'
                 }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded bg-white shadow-xs transition-transform ${
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
                     autoMapsTravel ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>
             </div>
 
-            <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
-              <span className="text-slate-500">Status</span>
+            <div className="pt-2.5 border-t border-[#E2EAF0] flex items-center justify-between text-xs">
+              <span className="text-[#667085]">สถานะ</span>
               <span
                 className={`font-semibold ${
-                  autoMapsTravel ? 'text-cyan-800' : 'text-slate-700'
+                  autoMapsTravel ? 'text-[#155A6B]' : 'text-[#5A627A]'
                 }`}
               >
-                {autoMapsTravel ? 'On' : 'Off'}
+                {autoMapsTravel ? 'เปิดใช้งาน' : 'ปิดอยู่'}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="px-4 py-3 sm:px-5 border-t border-slate-200 bg-white flex justify-end">
+        <div className="px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#ECEEF6] bg-white flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+            className="w-full sm:w-auto min-h-[46px] px-6 text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl transition-colors cursor-pointer"
           >
-            Done
+            เสร็จสิ้น
           </button>
         </div>
       </div>

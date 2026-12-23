@@ -4,12 +4,16 @@ import {
   Bookmark,
   Camera,
   ChevronDown,
+  Clock,
   ExternalLink,
   Link2,
+  LogIn,
+  LogOut,
   MapPin,
   Search,
   Trash2,
   Upload,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
@@ -20,6 +24,9 @@ import {
   matchesLanguageScript,
   parseGoogleMapsUrl,
 } from '../lib/googleMaps';
+import {
+  mapPlaceCategoryToExpenseCategory,
+} from '../lib/expenseSplit';
 import { compressImageFile } from '../lib/imageUtils';
 import {
   applyHighlightToPlaceName,
@@ -27,14 +34,23 @@ import {
   STOP_HIGHLIGHTS,
   type StopHighlightType,
 } from '../lib/stopHighlight';
-import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
+import type {
+  TravelStopShiftUpdate,
+  UpsertStopInput,
+  UpsertTripExpenseInput,
+} from '../services/tripService';
+import { ExpenseSplitEditor } from './ExpenseSplitEditor';
 import { IosDurationWheelPicker, IosTimeWheelPicker } from './IosWheelPicker';
 import {
   CATEGORY_META,
+  type BudgetCurrency,
+  type ExpenseSplitEntry,
+  type ExpenseSplitMethod,
   type MapStopItem,
   type PlaceCategory,
   type SavedLocation,
   type SaveLocationInput,
+  type TripExpense,
   type TripStop,
 } from '../types/trip';
 
@@ -43,10 +59,25 @@ export interface StopSlotPreset {
   startTime: string;
   endTime: string;
   isBackup: boolean;
+  category?: PlaceCategory;
+  highlightPreset?: StopHighlightType;
+  prefillPlace?: {
+    placeName: string;
+    formattedAddress: string;
+    hasCoords: boolean;
+    lat: number;
+    lng: number;
+    mapsUrl: string;
+  };
   insertBetween?: {
     afterStopId?: string | null;
     beforeStopId?: string | null;
   };
+}
+
+export interface StopExpenseDraft {
+  existingExpenseId: string | null;
+  expense: UpsertTripExpenseInput | null; // null = remove existing expense if any
 }
 
 interface StopModalProps {
@@ -57,10 +88,16 @@ interface StopModalProps {
   initialStop: TripStop | null;
   initialSlotPreset?: StopSlotPreset | null;
   initialUploadedPhoto?: string;
+  initialExpense?: TripExpense | null;
+  defaultCurrency?: BudgetCurrency;
+  tripMembers?: string[];
+  currentUserName?: string;
   savedLocations?: SavedLocation[];
   onSaveLocation?: (input: SaveLocationInput, existingId?: string) => Promise<void>;
   onDeleteSavedLocation?: (locationId: string) => Promise<void>;
   onClose: () => void;
+  onDeleteStop?: (stop: TripStop) => void;
+  onAddBackupFromEdit?: (stop: TripStop) => void;
   onSave: (
     input: UpsertStopInput,
     shifts?: TravelStopShiftUpdate[],
@@ -69,6 +106,7 @@ interface StopModalProps {
         afterStopId?: string | null;
         beforeStopId?: string | null;
       };
+      expenseDraft?: StopExpenseDraft;
     }
   ) => Promise<void>;
 }
@@ -212,6 +250,47 @@ const PLACE_DURATION_PRESETS = [
   { label: '3h', mins: 180 },
 ] as const;
 
+const CURRENCY_ORDER: BudgetCurrency[] = ['THB', 'JPY', 'USD', 'EUR', 'GBP', 'KRW', 'SGD'];
+
+function formatWeekdayHoursCompact(weekdayDescriptions?: string[] | null): string {
+  if (!Array.isArray(weekdayDescriptions) || weekdayDescriptions.length === 0) return '';
+  const clean = weekdayDescriptions.map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (clean.length === 0) return '';
+  const joined = clean.join('\n');
+  if (joined.length <= 500) return joined;
+  return joined.slice(0, 497) + '…';
+}
+
+const openingHoursCache = new Map<string, { hours: string; address: string }>();
+
+function buildOpeningHoursCacheKey(
+  placeName: string,
+  hasCoords: boolean,
+  lat: number,
+  lng: number,
+  formattedAddress: string
+): string {
+  const cleanName = placeName.trim().toLowerCase();
+  if (hasCoords) {
+    return `${cleanName}|${lat.toFixed(4)},${lng.toFixed(4)}`;
+  }
+  return `${cleanName}|${formattedAddress.trim().toLowerCase()}`;
+}
+
+function getTodayHoursLine(hoursText: string): { summary: string; lines: string[] } {
+  const lines = hoursText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return { summary: '', lines: [] };
+  if (lines.length === 1) return { summary: lines[0], lines };
+  // Google Places weekdayDescriptions usually start with Monday = index 0 (or Sunday depending on locale)
+  const jsDay = new Date().getDay(); // 0=Sun..6=Sat
+  const mondayBasedIdx = (jsDay + 6) % 7;
+  const summary = lines[mondayBasedIdx] || lines[0];
+  return { summary, lines };
+}
+
 export const StopModal: React.FC<StopModalProps> = ({
   isOpen,
   defaultDay,
@@ -219,10 +298,16 @@ export const StopModal: React.FC<StopModalProps> = ({
   initialStop,
   initialSlotPreset = null,
   initialUploadedPhoto = '',
+  initialExpense = null,
+  defaultCurrency = 'THB',
+  tripMembers = [],
+  currentUserName = '',
   savedLocations = [],
   onSaveLocation,
   onDeleteSavedLocation,
   onClose,
+  onDeleteStop,
+  onAddBackupFromEdit,
   onSave,
 }) => {
   const [dayNumber, setDayNumber] = useState(defaultDay);
@@ -252,7 +337,19 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [uploadedPhotoDataUrl, setUploadedPhotoDataUrl] = useState<string | null>(null);
   const [removeUploadedPhoto, setRemoveUploadedPhoto] = useState(false);
   const [notes, setNotes] = useState('');
+  const [openingHours, setOpeningHours] = useState('');
+  const [isLoadingHours, setIsLoadingHours] = useState(false);
+  const [showAllHours, setShowAllHours] = useState(false);
   const [isBackup, setIsBackup] = useState(false);
+
+  // Per-place budget & split state
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseCurrency, setExpenseCurrency] = useState<BudgetCurrency>(defaultCurrency);
+  const [expensePaidBy, setExpensePaidBy] = useState('');
+  const [expenseSplitMethod, setExpenseSplitMethod] = useState<ExpenseSplitMethod>('equal');
+  const [expenseSplitMembers, setExpenseSplitMembers] = useState<string[]>([]);
+  const [expenseCustomSplits, setExpenseCustomSplits] = useState<ExpenseSplitEntry[]>([]);
+  const [extraMembers, setExtraMembers] = useState<string[]>([]);
 
   const [showMapsTab, setShowMapsTab] = useState(false);
   const [pictureMenuOpen, setPictureMenuOpen] = useState(false);
@@ -264,6 +361,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pictureMenuRef = useRef<HTMLDivElement | null>(null);
+  const autoFetchedHoursForIdRef = useRef<string | null>(null);
 
   const placesLib = useMapsLibrary('places');
   const hasMapsApiKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
@@ -292,8 +390,41 @@ export const StopModal: React.FC<StopModalProps> = ({
     setShowMapsTab(false);
     setPictureMenuOpen(false);
     setShowPhotoUrlInput(false);
+    setShowAllHours(false);
+    setIsLoadingHours(false);
+    setExtraMembers([]);
+    autoFetchedHoursForIdRef.current = null;
     resetSession();
     setTimeMode('range');
+
+    const seedMembers =
+      tripMembers.length > 0
+        ? Array.from(new Set(tripMembers.map((s) => (s || '').trim()).filter(Boolean)))
+        : currentUserName.trim()
+          ? [currentUserName.trim()]
+          : [];
+
+    if (initialExpense) {
+      setExpenseAmount(initialExpense.amount > 0 ? String(initialExpense.amount) : '');
+      setExpenseCurrency(initialExpense.currency || defaultCurrency);
+      setExpensePaidBy(initialExpense.paidBy || seedMembers[0] || '');
+      setExpenseSplitMethod(initialExpense.splitMethod || 'equal');
+      setExpenseSplitMembers(
+        Array.isArray(initialExpense.splitMembers) && initialExpense.splitMembers.length > 0
+          ? initialExpense.splitMembers
+          : seedMembers
+      );
+      setExpenseCustomSplits(
+        Array.isArray(initialExpense.customSplits) ? initialExpense.customSplits : []
+      );
+    } else {
+      setExpenseAmount('');
+      setExpenseCurrency(defaultCurrency);
+      setExpensePaidBy(seedMembers[0] || '');
+      setExpenseSplitMethod('equal');
+      setExpenseSplitMembers(seedMembers);
+      setExpenseCustomSplits([]);
+    }
 
     if (initialStop) {
       const initHl = detectStopHighlight(initialStop.placeName, initialStop.notes);
@@ -321,24 +452,34 @@ export const StopModal: React.FC<StopModalProps> = ({
       );
       setRemoveUploadedPhoto(false);
       setNotes(initialStop.notes);
+      setOpeningHours(initialStop.openingHours || '');
       setIsBackup(Boolean(initialStop.isBackup));
     } else if (initialSlotPreset) {
+      const prefill = initialSlotPreset.prefillPlace;
+      const prefix = initialSlotPreset.highlightPreset
+        ? STOP_HIGHLIGHTS[initialSlotPreset.highlightPreset].prefix
+        : '';
       setLocationLabel('');
       setDayNumber(initialSlotPreset.dayNumber);
       setStartTime(initialSlotPreset.startTime);
       setEndTime(initialSlotPreset.endTime);
       setHasCustomTime(true);
-      setPlaceName('');
-      setFormattedAddress('');
-      setHasCoords(false);
-      setLat(0);
-      setLng(0);
-      setMapsUrl('');
-      setCategory('sightseeing');
+      setPlaceName(
+        prefill?.placeName
+          ? `${prefix}${prefill.placeName}`
+          : prefix
+      );
+      setFormattedAddress(prefill?.formattedAddress || '');
+      setHasCoords(Boolean(prefill?.hasCoords));
+      setLat(prefill?.hasCoords ? prefill.lat : 0);
+      setLng(prefill?.hasCoords ? prefill.lng : 0);
+      setMapsUrl(prefill?.mapsUrl || '');
+      setCategory(initialSlotPreset.category ?? 'sightseeing');
       setCustomPhotoUrl('');
       setUploadedPhotoDataUrl(null);
       setRemoveUploadedPhoto(false);
       setNotes('');
+      setOpeningHours('');
       setIsBackup(initialSlotPreset.isBackup);
     } else {
       const suggested = getSuggestedSlotForDay(existingStops, defaultDay);
@@ -358,9 +499,22 @@ export const StopModal: React.FC<StopModalProps> = ({
       setUploadedPhotoDataUrl(null);
       setRemoveUploadedPhoto(false);
       setNotes('');
+      setOpeningHours('');
       setIsBackup(false);
     }
-  }, [isOpen, initialStop, initialSlotPreset, initialUploadedPhoto, defaultDay, existingStops, resetSession]);
+  }, [
+    isOpen,
+    initialStop,
+    initialSlotPreset,
+    initialUploadedPhoto,
+    initialExpense,
+    defaultCurrency,
+    tripMembers,
+    currentUserName,
+    defaultDay,
+    existingStops,
+    resetSession,
+  ]);
 
   useEffect(() => {
     if (!pictureMenuOpen) return;
@@ -386,6 +540,109 @@ export const StopModal: React.FC<StopModalProps> = ({
   const isStartTrip = activeHighlight?.type === 'start_trip';
   const isArriveHome = activeHighlight?.type === 'arrive_home';
   const isSpotTimeMilestone = isStartTrip || isArriveHome;
+
+  // Auto-fetch opening hours from Google Maps Places API when editing an existing place that doesn't have cached hours
+  useEffect(() => {
+    if (!isOpen || !placesLib || !initialStop || isSpotTimeMilestone) return;
+    if (initialStop.openingHours) return;
+    if (autoFetchedHoursForIdRef.current === initialStop.id) return;
+    const queryText = initialStop.placeName.trim();
+    if (!queryText || queryText.length < 2) return;
+    const hasInitialAddress = Boolean(initialStop.formattedAddress.trim());
+    if (!initialStop.hasCoords && !hasInitialAddress) return;
+
+    const cacheKey = buildOpeningHoursCacheKey(
+      queryText,
+      Boolean(initialStop.hasCoords),
+      initialStop.lat,
+      initialStop.lng,
+      initialStop.formattedAddress
+    );
+    const cached = openingHoursCache.get(cacheKey);
+    if (cached) {
+      autoFetchedHoursForIdRef.current = initialStop.id;
+      if (cached.hours) setOpeningHours(cached.hours);
+      if (!hasInitialAddress && cached.address) setFormattedAddress(cached.address);
+      return;
+    }
+
+    autoFetchedHoursForIdRef.current = initialStop.id;
+    let cancelled = false;
+    setIsLoadingHours(true);
+
+    const request: google.maps.places.SearchByTextRequest = {
+      textQuery: initialStop.hasCoords
+        ? queryText
+        : `${queryText} ${initialStop.formattedAddress}`,
+      fields: hasInitialAddress
+        ? ['regularOpeningHours']
+        : ['regularOpeningHours', 'formattedAddress'],
+      maxResultCount: 1,
+    };
+    if (initialStop.hasCoords) {
+      request.locationBias = {
+        lat: initialStop.lat,
+        lng: initialStop.lng,
+      };
+    }
+
+    placesLib.Place.searchByText(request)
+      .then((res) => {
+        if (cancelled) return;
+        const found = res.places?.[0];
+        const hoursStr = found
+          ? formatWeekdayHoursCompact(found.regularOpeningHours?.weekdayDescriptions)
+          : '';
+        const addrStr = found?.formattedAddress?.trim() || '';
+        openingHoursCache.set(cacheKey, { hours: hoursStr, address: addrStr });
+        if (hoursStr) {
+          setOpeningHours(hoursStr);
+        }
+        if (!hasInitialAddress && addrStr) {
+          setFormattedAddress(addrStr);
+        }
+      })
+      .catch(() => {
+        openingHoursCache.set(cacheKey, { hours: '', address: '' });
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingHours(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, placesLib, initialStop, isSpotTimeMilestone]);
+
+  const availableMembers = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const add = (raw?: string | null) => {
+      const clean = (raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(clean);
+    };
+    if (tripMembers.length > 0) {
+      tripMembers.forEach(add);
+    } else {
+      add(currentUserName);
+    }
+    extraMembers.forEach(add);
+    add(expensePaidBy);
+    expenseSplitMembers.forEach(add);
+    expenseCustomSplits.forEach((c) => add(c.name));
+    return out.slice(0, 12);
+  }, [
+    tripMembers,
+    currentUserName,
+    extraMembers,
+    expensePaidBy,
+    expenseSplitMembers,
+    expenseCustomSplits,
+  ]);
 
   const dayStops = useMemo(
     () =>
@@ -678,7 +935,13 @@ export const StopModal: React.FC<StopModalProps> = ({
     try {
       const place = suggestion.placePrediction.toPlace();
       await place.fetchFields({
-        fields: ['displayName', 'formattedAddress', 'location', 'googleMapsURI'],
+        fields: [
+          'displayName',
+          'formattedAddress',
+          'location',
+          'googleMapsURI',
+          'regularOpeningHours',
+        ],
       });
       const fetchedName = predictionMainText || place.displayName?.trim() || '';
       if (fetchedName) {
@@ -702,12 +965,25 @@ export const StopModal: React.FC<StopModalProps> = ({
       } else if (predictionSecondaryText) {
         setFormattedAddress(predictionSecondaryText);
       }
+      const fetchedHours = formatWeekdayHoursCompact(
+        place.regularOpeningHours?.weekdayDescriptions
+      );
+      setOpeningHours(fetchedHours);
+      setShowAllHours(false);
       if (place.location) {
         const nextLat = place.location.lat();
         const nextLng = place.location.lng();
         setLat(nextLat);
         setLng(nextLng);
         setHasCoords(true);
+        const finalName = activeHighlight
+          ? `${activeHighlight.prefix}${fetchedName}`
+          : fetchedName;
+        const finalAddr = fetchedAddress || predictionSecondaryText || '';
+        openingHoursCache.set(
+          buildOpeningHoursCacheKey(finalName, true, nextLat, nextLng, finalAddr),
+          { hours: fetchedHours, address: finalAddr }
+        );
       }
       const nextUri =
         place.googleMapsURI ||
@@ -720,7 +996,7 @@ export const StopModal: React.FC<StopModalProps> = ({
       setPlaceSearchQuery('');
       resetSession();
       if (place.location) {
-        setMapsNotice('Place linked from Google Maps.');
+        setMapsNotice('เชื่อมต่อสถานที่จาก Google Maps แล้ว');
       }
     } catch (err: unknown) {
       dispatchQuotaExceededIfNeeded(err);
@@ -889,6 +1165,52 @@ export const StopModal: React.FC<StopModalProps> = ({
 
     const effectiveBackup = activeHighlight ? false : isBackup;
 
+    const parsedExpenseAmount = Number(expenseAmount.replace(/,/g, '').trim());
+    const hasExpenseValue =
+      expenseAmount.trim() !== '' &&
+      Number.isFinite(parsedExpenseAmount) &&
+      parsedExpenseAmount > 0;
+
+    let expenseDraft: StopExpenseDraft | undefined;
+    if (hasExpenseValue) {
+      const membersForSave =
+        expenseSplitMethod === 'equal'
+          ? expenseSplitMembers.length > 0
+            ? expenseSplitMembers
+            : availableMembers
+          : expenseSplitMembers;
+
+      if (expenseSplitMethod === 'selected' && membersForSave.length === 0) {
+        setFormError('กรุณาเลือกคนที่ร่วมหารอย่างน้อย 1 คน');
+        return;
+      }
+
+      expenseDraft = {
+        existingExpenseId: initialExpense?.id ?? null,
+        expense: {
+          title: placeName.trim().slice(0, 120),
+          amount: Math.round(parsedExpenseAmount * 100) / 100,
+          currency: expenseCurrency,
+          category: initialExpense?.category || mapPlaceCategoryToExpenseCategory(category),
+          dayNumber,
+          paidBy: expensePaidBy.trim() || availableMembers[0] || '',
+          notes: initialExpense?.notes || '',
+          stopId: initialStop?.id,
+          splitMethod: expenseSplitMethod,
+          splitMembers: expenseSplitMethod === 'custom' ? [] : membersForSave,
+          customSplits:
+            expenseSplitMethod === 'custom'
+              ? expenseCustomSplits.filter((c) => c.name.trim() && c.amount >= 0)
+              : [],
+        },
+      };
+    } else if (initialExpense?.id) {
+      expenseDraft = {
+        existingExpenseId: initialExpense.id,
+        expense: null,
+      };
+    }
+
     setIsSubmitting(true);
     try {
       const hasExistingUpload = Boolean(initialStop?.hasUploadedPhoto && !removeUploadedPhoto);
@@ -912,16 +1234,20 @@ export const StopModal: React.FC<StopModalProps> = ({
               : null,
           removeUploadedPhoto,
           notes: notes.trim(),
+          openingHours: openingHours.trim().slice(0, 500),
           isBackup: effectiveBackup,
         },
         effectiveBackup ? [] : editShiftsInfo.shifts,
-        hasInsertBetween && !effectiveBackup
-          ? { insertBetween: initialSlotPreset?.insertBetween }
-          : undefined
+        {
+          ...(hasInsertBetween && !effectiveBackup
+            ? { insertBetween: initialSlotPreset?.insertBetween }
+            : {}),
+          ...(expenseDraft ? { expenseDraft } : {}),
+        }
       );
       onClose();
     } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : 'Failed to save stop.');
+      setFormError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกสถานที่ได้');
     } finally {
       setIsSubmitting(false);
     }
@@ -933,83 +1259,153 @@ export const StopModal: React.FC<StopModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1E243B]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="stop-modal-title"
+      onClick={onClose}
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+      <div
+        className="animate-sheet-up bg-white border border-[#E6E8F2] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* iOS grab handle */}
+        <div className="pt-2.5 pb-1 flex justify-center sm:hidden shrink-0" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-[#DCE0EE]" />
+        </div>
+
+        <div className="px-5 py-3 sm:px-6 sm:py-4 border-b border-[#ECEEF6] flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <h2 id="stop-modal-title" className="text-base font-semibold text-slate-900">
-              {initialStop ? 'Edit Stop' : isBackup ? 'Add Backup Place' : 'Add a Place'}
+            <h2 id="stop-modal-title" className="text-base sm:text-lg font-bold text-[#222638]">
+              {initialStop ? 'แก้ไขสถานที่' : isBackup ? 'เพิ่มสถานที่สำรอง' : 'เพิ่มสถานที่'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 rounded-lg transition-colors shrink-0"
-            aria-label="Close modal"
+            className="w-10 h-10 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            aria-label="ปิดหน้าต่าง"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3.5 sm:space-y-4">
-            {/* Place Name */}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Place Name
-              </label>
-              <input
-                type="text"
-                value={placeName}
-                onChange={(e) => setPlaceName(e.target.value)}
-                maxLength={160}
-                required
-                placeholder="e.g., น้ำตกพลิ้ว or Check-in Hotel"
-                className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
+            {/* Section 1: Place Name + Google Maps Collapsible */}
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                  ชื่อสถานที่
+                </label>
+                <input
+                  type="text"
+                  value={placeName}
+                  onChange={(e) => setPlaceName(e.target.value)}
+                  maxLength={160}
+                  required
+                  placeholder="เช่น วัดอรุณ, คาเฟ่, Check-in โรงแรม"
+                  className="w-full min-h-[48px] px-4 text-base sm:text-[15px] font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
+                />
+              </div>
 
-              {/* Google Maps Place Search & Link (Collapsible Tab) */}
-              <div className="mt-2.5 border border-slate-200 rounded-xl overflow-hidden bg-slate-50/60">
+              {/* Minimal Google Maps location & opening hours summary below place name */}
+              {(formattedAddress.trim() || openingHours.trim() || isLoadingHours) && (() => {
+                const { summary: hoursSummary, lines: hourLines } = getTodayHoursLine(openingHours);
+                const canExpandHours = hourLines.length > 1;
+                return (
+                  <div className="px-1 space-y-1.5 text-xs text-[#5A627A]">
+                    {formattedAddress.trim() && (
+                      <div className="flex items-start gap-2 min-w-0">
+                        <MapPin className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0 mt-0.5" />
+                        <span className="leading-snug break-words min-w-0">
+                          {formattedAddress.trim()}
+                        </span>
+                      </div>
+                    )}
+                    {(openingHours.trim() || isLoadingHours) && (
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Clock className="w-3.5 h-3.5 text-[#176846] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          {isLoadingHours && !openingHours.trim() ? (
+                            <span className="text-[#8B93AB]">กำลังดึงเวลาเปิด-ปิด...</span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={!canExpandHours}
+                                onClick={() => canExpandHours && setShowAllHours((p) => !p)}
+                                className={`inline-flex items-center gap-1 text-left leading-snug ${
+                                  canExpandHours
+                                    ? 'hover:text-[#222638] cursor-pointer'
+                                    : 'cursor-default'
+                                }`}
+                              >
+                                <span>{hoursSummary}</span>
+                                {canExpandHours && (
+                                  <ChevronDown
+                                    className={`w-3.5 h-3.5 text-[#8B93AB] shrink-0 transition-transform ${
+                                      showAllHours ? 'rotate-180' : ''
+                                    }`}
+                                  />
+                                )}
+                              </button>
+                              {showAllHours && canExpandHours && (
+                                <ul className="mt-1.5 space-y-0.5 text-[11px] text-[#6B738C] pl-0.5">
+                                  {hourLines.map((line, i) => (
+                                    <li key={i} className="leading-snug">
+                                      {line}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Edit Location (Google Maps Search & Link Collapsible) */}
+              <div className="rounded-2xl border border-[#E6E8F2] overflow-hidden bg-[#FAFBFD]">
                 <button
                   type="button"
                   onClick={() => setShowMapsTab((prev) => !prev)}
                   aria-expanded={showMapsTab}
-                  className="w-full px-3 py-2.5 sm:px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F1F3FA] transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <MapPin className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                    <span className="text-xs font-semibold text-slate-800 truncate">
-                      Google Maps Place &amp; Link
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MapPin className="w-4 h-4 text-[#5B6FE0] shrink-0" />
+                    <span className="text-xs sm:text-sm font-semibold text-[#2E344A] truncate">
+                      แก้ไขสถานที่
                     </span>
                     {hasCoords && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-800 shrink-0">
-                        Pinned
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#E5F6EE] text-[10px] font-semibold text-[#17553B] shrink-0">
+                        ปักหมุดแล้ว
                       </span>
                     )}
                     {!hasCoords && mapsUrl.trim() && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-semibold text-blue-700 shrink-0">
-                        Linked
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#EEF1FF] text-[10px] font-semibold text-[#2F3E8E] shrink-0">
+                        มีลิงก์แล้ว
                       </span>
                     )}
                   </div>
                   <ChevronDown
-                    className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
+                    className={`w-4 h-4 text-[#737B94] shrink-0 transition-transform duration-200 ${
                       showMapsTab ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
 
                 {showMapsTab && (
-                  <div className="px-3 pb-3 pt-2 sm:px-3.5 sm:pb-3.5 border-t border-slate-200/80 space-y-2.5">
+                  <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#ECEEF6] space-y-2.5 bg-white">
                     {hasCoords && (
                       <div className="flex justify-end">
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-800">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#E5F6EE] text-[11px] font-semibold text-[#17553B]">
                           <span>
-                            Pinned {lat.toFixed(4)}, {lng.toFixed(4)}
+                            {lat.toFixed(4)}, {lng.toFixed(4)}
                           </span>
                           <button
                             type="button"
@@ -1019,8 +1415,8 @@ export const StopModal: React.FC<StopModalProps> = ({
                               setLng(0);
                               setMapsNotice(null);
                             }}
-                            className="text-emerald-700 hover:text-emerald-950 font-semibold"
-                            aria-label="Clear coordinates"
+                            className="text-[#17553B] hover:opacity-70 font-bold cursor-pointer"
+                            aria-label="ลบพิกัด"
                           >
                             ×
                           </button>
@@ -1030,7 +1426,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
                     <div className="relative">
                       <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Search className="w-4 h-4 text-[#8B93AB] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
                           value={placeSearchQuery}
@@ -1041,35 +1437,35 @@ export const StopModal: React.FC<StopModalProps> = ({
                           }}
                           placeholder={
                             placesLib
-                              ? 'Search Google Maps to auto-fill place, address & pin...'
+                              ? 'ค้นหาชื่อสถานที่บน Google Maps...'
                               : hasMapsApiKey
-                                ? 'Loading Google Maps place search…'
-                                : 'Paste a Google Maps link below (VITE_GOOGLE_MAPS_API_KEY not set in this build)'
+                                ? 'กำลังโหลดระบบค้นหา...'
+                                : 'วางลิงก์ Google Maps ด้านล่าง'
                           }
-                          className="w-full pl-8 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          className="w-full min-h-[44px] pl-10 pr-3 text-base sm:text-xs bg-[#F6F7FB] border border-[#E2E5F0] disabled:text-[#8B93AB] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                         />
                         {(isSearchingPlaces || isFetchingPlace) && (
-                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
-                            {isFetchingPlace ? 'Loading…' : 'Searching…'}
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-[#737B94]">
+                            {isFetchingPlace ? 'กำลังโหลด…' : 'กำลังค้นหา…'}
                           </span>
                         )}
                       </div>
 
                       {autocompleteError && (
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          <span>Could not search Google Maps right now.</span>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#8F243E] bg-[#FDECEF] border border-[#F4C4CF] rounded-xl px-3 py-2">
+                          <span>ค้นหาแผนที่ไม่ได้ในขณะนี้</span>
                           <button
                             type="button"
                             onClick={retryAutocomplete}
-                            className="font-semibold underline hover:text-red-900 shrink-0"
+                            className="font-semibold underline shrink-0 cursor-pointer"
                           >
-                            Retry
+                            ลองใหม่
                           </button>
                         </div>
                       )}
 
                       {placeSuggestions.length > 0 && (
-                        <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 shadow-sm">
+                        <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-[#E6E8F2] rounded-2xl divide-y divide-[#F1F3FA] shadow-sm">
                           {placeSuggestions.map((s, idx) => {
                             const pred = s.placePrediction;
                             if (!pred) return null;
@@ -1079,15 +1475,15 @@ export const StopModal: React.FC<StopModalProps> = ({
                                   type="button"
                                   disabled={isFetchingPlace}
                                   onClick={() => void handleSelectSuggestion(s)}
-                                  className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors flex items-start gap-2"
+                                  className="w-full text-left px-3.5 py-2.5 hover:bg-[#EEF1FF]/70 transition-colors flex items-start gap-2.5 cursor-pointer"
                                 >
-                                  <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                                  <MapPin className="w-4 h-4 text-[#5B6FE0] shrink-0 mt-0.5" />
                                   <span className="min-w-0">
-                                    <span className="block text-xs font-medium text-slate-900 truncate">
+                                    <span className="block text-xs sm:text-sm font-medium text-[#222638] truncate">
                                       {pred.mainText?.text || pred.text.text}
                                     </span>
                                     {pred.secondaryText?.text && (
-                                      <span className="block text-[11px] text-slate-500 truncate">
+                                      <span className="block text-[11px] text-[#737B94] truncate">
                                         {pred.secondaryText.text}
                                       </span>
                                     )}
@@ -1101,19 +1497,19 @@ export const StopModal: React.FC<StopModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        Or paste Google Maps link
+                      <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                        หรือวางลิงก์ Google Maps
                       </label>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <div className="relative flex-1 min-w-0">
-                          <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Link2 className="w-4 h-4 text-[#8B93AB] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="url"
                             value={mapsUrl}
                             onChange={(e) => handleMapsUrlChange(e.target.value)}
                             maxLength={1000}
-                            placeholder="https://maps.google.com/... or https://maps.app.goo.gl/..."
-                            className="w-full pl-8 pr-2.5 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            placeholder="https://maps.app.goo.gl/..."
+                            className="w-full min-h-[44px] pl-9 pr-3 text-base sm:text-xs bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                           />
                         </div>
                         {(() => {
@@ -1132,11 +1528,11 @@ export const StopModal: React.FC<StopModalProps> = ({
                               href={previewHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-white border border-slate-300 hover:bg-blue-50 rounded-lg transition-colors shrink-0"
-                              title="Open in Google Maps"
+                              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3.5 text-xs font-semibold text-[#2F3E8E] bg-[#EEF1FF] hover:bg-[#E0E5FF] rounded-2xl transition-colors shrink-0"
+                              title="เปิดใน Google Maps"
                             >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Open</span>
+                              <ExternalLink className="w-4 h-4" />
+                              <span className="hidden sm:inline">เปิด</span>
                             </a>
                           );
                         })()}
@@ -1144,120 +1540,147 @@ export const StopModal: React.FC<StopModalProps> = ({
                     </div>
 
                     {mapsNotice && (
-                      <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                      <p className="text-[11px] text-[#17553B] bg-[#E5F6EE] rounded-xl px-3 py-2 font-medium">
                         {mapsNotice}
                       </p>
                     )}
                     {mapsError && (
-                      <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                      <p className="text-[11px] text-[#8F243E] bg-[#FDECEF] rounded-xl px-3 py-2 font-medium">
                         {mapsError}
                       </p>
                     )}
                   </div>
                 )}
               </div>
-
-              {/* Plan Role: Main Plan vs Backup Option */}
-              {!activeHighlight && (
-                <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-medium text-slate-600">
-                    Slot Option
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Slot option type"
-                    className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setIsBackup(false)}
-                      aria-pressed={!isBackup}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                        !isBackup
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Main Plan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsBackup(true)}
-                      aria-pressed={isBackup}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                        isBackup
-                          ? 'bg-amber-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Backup Option
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Milestone Highlight Dropdown */}
-              {!isBackup && (
-                <div className="mt-2.5">
-                  <label
-                    htmlFor="highlight-milestone-select"
-                    className="block text-xs font-medium text-slate-700 mb-1"
-                  >
-                    Highlight Milestone (Optional)
-                  </label>
-                  <select
-                    id="highlight-milestone-select"
-                    value={activeHighlight?.type ?? ''}
-                    onChange={(e) =>
-                      handleSelectHighlight(e.target.value as StopHighlightType | '')
-                    }
-                    className="w-full min-w-0 px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  >
-                    <option value="">None (Regular place)</option>
-                    {(Object.keys(STOP_HIGHLIGHTS) as StopHighlightType[]).map((key) => (
-                      <option key={key} value={key}>
-                        {STOP_HIGHLIGHTS[key].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
             </div>
 
-            {/* Tag (hidden for highlight milestones; Day selector removed) */}
-            {!activeHighlight && (
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Tag
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as PlaceCategory)}
-                  className="w-full min-w-0 px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  {Object.entries(CATEGORY_META).map(([key, meta]) => (
-                    <option key={key} value={key}>
-                      {meta.label}
-                    </option>
-                  ))}
-                </select>
+            {/* Section 2: Role + Category + Milestone */}
+            {(!activeHighlight || !isBackup) && (
+              <div className="space-y-3">
+                {!activeHighlight && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#5A627A]">ประเภทแผน</span>
+                    <div
+                      role="group"
+                      aria-label="ประเภทแผน"
+                      className="inline-flex p-1 bg-[#F2F4FA] rounded-2xl"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setIsBackup(false)}
+                        aria-pressed={!isBackup}
+                        className={`min-h-[36px] px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                          !isBackup
+                            ? 'bg-white text-[#222638] shadow-xs'
+                            : 'text-[#666E88] hover:text-[#222638]'
+                        }`}
+                      >
+                        แผนหลัก
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsBackup(true)}
+                        aria-pressed={isBackup}
+                        className={`min-h-[36px] px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                          isBackup
+                            ? 'bg-[#FCE8C2] text-[#7B4B0D] shadow-xs'
+                            : 'text-[#666E88] hover:text-[#222638]'
+                        }`}
+                      >
+                        สถานที่สำรอง
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!isSpotTimeMilestone && (
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                      หมวดหมู่
+                    </label>
+                    <select
+                      value={category}
+                      onChange={(e) => {
+                        const nextCat = e.target.value as PlaceCategory;
+                        setCategory(nextCat);
+                        if (nextCat !== 'lodging') {
+                          const hl = detectStopHighlight(placeName, notes);
+                          if (hl?.type === 'checkin' || hl?.type === 'checkout') {
+                            handleSelectHighlight('');
+                          }
+                        }
+                      }}
+                      className="w-full min-w-0 min-h-[46px] px-3.5 text-base sm:text-sm bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    >
+                      {Object.entries(CATEGORY_META).map(([key, meta]) => (
+                        <option key={key} value={key}>
+                          {meta.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {category === 'lodging' && !isSpotTimeMilestone && !isBackup && (
+                  <div className="rounded-2xl bg-[#F8F5FF] border border-[#E2D9FA] p-3 space-y-2">
+                    <span className="block text-[11px] font-semibold text-[#523996]">
+                      ประเภทการเข้าพัก
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSelectHighlight(
+                            activeHighlight?.type === 'checkin' ? '' : 'checkin'
+                          )
+                        }
+                        aria-pressed={activeHighlight?.type === 'checkin'}
+                        className={`min-h-[44px] px-3 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
+                          activeHighlight?.type === 'checkin'
+                            ? 'bg-[#FFF3DC] text-[#7B4B0D] border-[#E8C078] shadow-xs'
+                            : 'bg-white text-[#555D77] border-[#E2E5F0] hover:bg-[#FFF8EB]'
+                        }`}
+                      >
+                        <LogIn className="w-4 h-4 shrink-0" />
+                        <span>เช็คอิน</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSelectHighlight(
+                            activeHighlight?.type === 'checkout' ? '' : 'checkout'
+                          )
+                        }
+                        aria-pressed={activeHighlight?.type === 'checkout'}
+                        className={`min-h-[44px] px-3 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
+                          activeHighlight?.type === 'checkout'
+                            ? 'bg-[#E5DCFE] text-[#4C328E] border-[#BDA9F1] shadow-xs'
+                            : 'bg-white text-[#555D77] border-[#E2E5F0] hover:bg-[#F3EEFF]'
+                        }`}
+                      >
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>เช็คเอาท์</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Time Selection: Spot Time for Start/End Trip OR Start & End Time / Duration */}
-            <div>
+            {/* Section 3: Time Card */}
+            <div className="rounded-2xl bg-[#F7F8FC] border border-[#EAECF5] p-3.5 sm:p-4 space-y-3">
               {isSpotTimeMilestone ? (
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                    <label className="block text-xs font-medium text-slate-700">
-                      {isStartTrip ? 'Departure Time from Home (24h)' : 'Arrival Time at Home (24h)'}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <label className="block text-xs font-semibold text-[#5A627A]">
+                      {isStartTrip ? 'เวลาออกจากบ้าน' : 'เวลาถึงบ้าน'}
                     </label>
-                    <span className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
-                      Spot time · {startTime}
+                    <span className="font-mono text-xs font-semibold text-[#2F3E8E] tabular-nums">
+                      {startTime}
                     </span>
                   </div>
                   <IosTimeWheelPicker
-                    label={isStartTrip ? 'Departure Time' : 'Arrival Time'}
+                    label={isStartTrip ? 'เวลาออกจากบ้าน' : 'เวลาถึงบ้าน'}
                     value={startTime}
                     onChange={(val) => {
                       setHasCustomTime(true);
@@ -1277,18 +1700,18 @@ export const StopModal: React.FC<StopModalProps> = ({
                 };
                 return (
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                      <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex p-1 bg-white rounded-2xl border border-[#E6E8F2]">
                         <button
                           type="button"
                           onClick={() => setTimeMode('range')}
-                          className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                          className={`min-h-[34px] px-3 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
                             timeMode === 'range'
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-[#EEF1FF] text-[#2F3E8E]'
+                              : 'text-[#666E88] hover:text-[#222638]'
                           }`}
                         >
-                          Start &amp; End Time
+                          ช่วงเวลา
                         </button>
                         <button
                           type="button"
@@ -1300,29 +1723,39 @@ export const StopModal: React.FC<StopModalProps> = ({
                             }
                             setTimeMode('duration');
                           }}
-                          className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                          className={`min-h-[34px] px-3 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
                             timeMode === 'duration'
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-[#EEF1FF] text-[#2F3E8E]'
+                              : 'text-[#666E88] hover:text-[#222638]'
                           }`}
                         >
-                          Duration
+                          ระยะเวลา
                         </button>
                       </div>
 
-                      <span className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
-                        {rawDur > 0 ? formatDurationLabel(rawDur) : '0m'} ({startTime}–{endTime})
+                      <span className="font-mono text-xs font-semibold text-[#4A526B] tabular-nums">
+                        {rawDur > 0 ? formatDurationLabel(rawDur) : '0m'} · {startTime}–{endTime}
                       </span>
                     </div>
 
                     {timeMode === 'range' ? (
-                      <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                         <div className="min-w-0">
-                          <label className="block text-xs font-medium text-slate-700 mb-1">
-                            Start Time (24h)
+                          <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                            {activeHighlight?.type === 'checkin'
+                              ? 'เวลาเช็คอิน'
+                              : activeHighlight?.type === 'checkout'
+                                ? 'เวลาเช็คเอาท์'
+                                : 'เริ่ม'}
                           </label>
                           <IosTimeWheelPicker
-                            label="Start Time"
+                            label={
+                              activeHighlight?.type === 'checkin'
+                                ? 'เวลาเช็คอิน'
+                                : activeHighlight?.type === 'checkout'
+                                  ? 'เวลาเช็คเอาท์'
+                                  : 'เวลาเริ่ม'
+                            }
                             value={startTime}
                             onChange={(val) => {
                               setHasCustomTime(true);
@@ -1331,11 +1764,19 @@ export const StopModal: React.FC<StopModalProps> = ({
                           />
                         </div>
                         <div className="min-w-0">
-                          <label className="block text-xs font-medium text-slate-700 mb-1">
-                            End Time (24h)
+                          <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                            {activeHighlight?.type === 'checkin' ||
+                            activeHighlight?.type === 'checkout'
+                              ? 'ออกจากโรงแรม'
+                              : 'จบ'}
                           </label>
                           <IosTimeWheelPicker
-                            label="End Time"
+                            label={
+                              activeHighlight?.type === 'checkin' ||
+                              activeHighlight?.type === 'checkout'
+                                ? 'เวลาออกจากโรงแรม'
+                                : 'เวลาจบ'
+                            }
                             value={endTime}
                             onChange={(val) => {
                               setHasCustomTime(true);
@@ -1352,23 +1793,23 @@ export const StopModal: React.FC<StopModalProps> = ({
                               key={preset.label}
                               type="button"
                               onClick={() => handleDurationPick(preset.mins)}
-                              className={`py-1.5 px-2 text-xs font-mono font-medium rounded-lg border transition-colors ${
+                              className={`min-h-[38px] px-2 text-xs font-mono font-semibold rounded-xl transition-colors cursor-pointer ${
                                 durationMins === preset.mins
-                                  ? 'bg-blue-700 text-white border-blue-700'
-                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                  ? 'bg-[#5B6FE0] text-white'
+                                  : 'bg-white text-[#4A526B] border border-[#E2E5F0] hover:bg-[#EEF1FF]'
                               }`}
                             >
                               {preset.label}
                             </button>
                           ))}
                         </div>
-                        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                           <div className="min-w-0">
-                            <label className="block text-xs font-medium text-slate-700 mb-1">
-                              Start Time (24h)
+                            <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                              เริ่ม
                             </label>
                             <IosTimeWheelPicker
-                              label="Start Time"
+                              label="เวลาเริ่ม"
                               value={startTime}
                               onChange={(val) => {
                                 setHasCustomTime(true);
@@ -1382,11 +1823,11 @@ export const StopModal: React.FC<StopModalProps> = ({
                             />
                           </div>
                           <div className="min-w-0">
-                            <label className="block text-xs font-medium text-slate-700 mb-1">
-                              Duration
+                            <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                              ระยะเวลา
                             </label>
                             <IosDurationWheelPicker
-                              label="Place duration"
+                              label="ระยะเวลา"
                               durationMins={durationMins}
                               onChange={handleDurationPick}
                             />
@@ -1398,90 +1839,80 @@ export const StopModal: React.FC<StopModalProps> = ({
                 );
               })()}
               {activeHighlight && (
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  {activeHighlight.timeHint}
-                </p>
+                <p className="text-[11px] text-[#6B738C]">{activeHighlight.timeHint}</p>
               )}
               {(editShiftsInfo.prevShiftsCount > 0 || editShiftsInfo.nextShiftsCount > 0) && (() => {
                 const fmtDelta = (delta: number) => {
                   const abs = Math.abs(delta);
                   const h = Math.floor(abs / 60);
                   const m = abs % 60;
-                  const txt = h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+                  const txt = h > 0 && m > 0 ? `${h}ชม. ${m}น.` : h > 0 ? `${h}ชม.` : `${m}น.`;
                   return `${delta > 0 ? '+' : '-'}${txt}`;
                 };
                 return (
-                  <div className="mt-1.5 space-y-1">
+                  <div className="space-y-1.5">
                     {editShiftsInfo.prevShiftsCount > 0 && (
-                      <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
-                        {editShiftsInfo.prevShiftsCount} previous{' '}
-                        {editShiftsInfo.prevShiftsCount === 1 ? 'entry' : 'entries'} on Day{' '}
-                        {dayNumber} will shift{' '}
+                      <p className="text-[11px] text-[#2F3E8E] bg-[#EEF1FF] rounded-xl px-3 py-2">
+                        รายการก่อนหน้า {editShiftsInfo.prevShiftsCount} รายการจะเลื่อนเวลา{' '}
                         <span className="font-mono font-semibold">
                           {fmtDelta(editShiftsInfo.startDeltaMins)}
                         </span>{' '}
-                        automatically (Start/End Trip stay fixed).
+                        อัตโนมัติ
                       </p>
                     )}
                     {editShiftsInfo.nextShiftsCount > 0 && (
-                      <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
-                        {editShiftsInfo.nextShiftsCount} following{' '}
-                        {editShiftsInfo.nextShiftsCount === 1 ? 'entry' : 'entries'} on Day{' '}
-                        {dayNumber} will shift{' '}
+                      <p className="text-[11px] text-[#2F3E8E] bg-[#EEF1FF] rounded-xl px-3 py-2">
+                        รายการถัดไป {editShiftsInfo.nextShiftsCount} รายการจะเลื่อนเวลา{' '}
                         <span className="font-mono font-semibold">
                           {fmtDelta(editShiftsInfo.endDeltaMins)}
                         </span>{' '}
-                        automatically.
+                        อัตโนมัติ
                       </p>
                     )}
                   </div>
                 );
               })()}
               {collidingSlotPreview && (
-                <p className="mt-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
-                  Same time as a previous place — saving will set this to{' '}
+                <p className="text-[11px] text-[#2F3E8E] bg-[#EEF1FF] rounded-xl px-3 py-2">
+                  เวลาชนกับรายการก่อนหน้า · จะปรับเป็น{' '}
                   <span className="font-mono font-semibold">
                     {collidingSlotPreview.startTime}–{collidingSlotPreview.endTime}
                   </span>
-                  .
                 </p>
               )}
               {autoTravelPreview && (
-                <p className="mt-1.5 text-[11px] text-cyan-800 bg-cyan-50 border border-cyan-200 rounded-lg px-2.5 py-1.5">
-                  Auto travel:{' '}
+                <p className="text-[11px] text-[#155A6B] bg-[#E7F6F9] rounded-xl px-3 py-2">
+                  เวลาเดินทางอัตโนมัติ{' '}
                   <span className="font-mono font-semibold">
                     {autoTravelPreview.durationLabel}
                   </span>{' '}
-                  ({autoTravelPreview.travelStart}–{autoTravelPreview.travelEnd}) after{' '}
+                  ({autoTravelPreview.travelStart}–{autoTravelPreview.travelEnd}) หลัง{' '}
                   <span className="font-medium">{autoTravelPreview.anchorName}</span>
                   {autoTravelPreview.adjustedPlaceTime && (
                     <>
                       {' '}
-                      — this stop starts at{' '}
+                      → เริ่ม{' '}
                       <span className="font-mono font-semibold">
                         {autoTravelPreview.placeStart}–{autoTravelPreview.placeEnd}
                       </span>
                     </>
                   )}
-                  .
                 </p>
               )}
             </div>
 
             {/* Saved Locations Quick Pick & Save (Start Trip / End Trip only) */}
             {isSpotTimeMilestone && (
-              <div className="border border-emerald-200/80 rounded-xl p-3 sm:p-3.5 space-y-2.5 bg-emerald-50/40">
+              <div className="rounded-2xl p-3.5 sm:p-4 space-y-2.5 bg-[#E5F6EE]/55 border border-[#C6E7D7]">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                    <Bookmark className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Saved Locations</span>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#17553B]">
+                    <Bookmark className="w-4 h-4" />
+                    <span>สถานที่ที่บันทึกไว้</span>
                   </div>
-                  <span className="text-[11px] text-slate-500">
-                    Home, workplace, GF home
-                  </span>
+                  <span className="text-[11px] text-[#357056]">บ้าน · ที่ทำงาน</span>
                 </div>
 
-                {savedLocations.length > 0 ? (
+                {savedLocations.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {savedLocations.map((loc) => {
                       const expectedName = `${
@@ -1494,28 +1925,19 @@ export const StopModal: React.FC<StopModalProps> = ({
                       return (
                         <div
                           key={loc.id}
-                          className={`inline-flex items-stretch rounded-lg border text-xs overflow-hidden max-w-full transition-colors ${
+                          className={`inline-flex items-stretch rounded-xl border text-xs overflow-hidden max-w-full transition-colors ${
                             isActiveMatch
-                              ? 'bg-emerald-700 border-emerald-700 text-white'
-                              : 'bg-white border-slate-200 text-slate-800 hover:border-emerald-400'
+                              ? 'bg-[#17553B] border-[#17553B] text-white'
+                              : 'bg-white border-[#C6E7D7] text-[#17553B] hover:border-[#6CC49B]'
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => handleApplySavedLocation(loc)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-left min-w-0"
-                            title={
-                              loc.formattedAddress
-                                ? `${loc.label} — ${loc.formattedAddress}`
-                                : loc.label
-                            }
+                            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-left min-w-0 cursor-pointer"
                           >
-                            <MapPin
-                              className={`w-3 h-3 shrink-0 ${
-                                isActiveMatch ? 'text-emerald-100' : 'text-emerald-700'
-                              }`}
-                            />
-                            <span className="font-medium truncate max-w-[160px]">
+                            <MapPin className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                            <span className="font-semibold truncate max-w-[160px]">
                               {loc.label}
                             </span>
                           </button>
@@ -1524,30 +1946,25 @@ export const StopModal: React.FC<StopModalProps> = ({
                               type="button"
                               disabled={isDeleting}
                               onClick={() => void handleDeleteSavedLocation(loc)}
-                              className={`px-1.5 flex items-center justify-center border-l transition-colors disabled:opacity-40 ${
+                              className={`px-2 flex items-center justify-center border-l transition-colors disabled:opacity-40 cursor-pointer ${
                                 isActiveMatch
-                                  ? 'border-emerald-600 text-emerald-100 hover:bg-emerald-800 hover:text-white'
-                                  : 'border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50'
+                                  ? 'border-white/25 text-white/80 hover:text-white'
+                                  : 'border-[#DCEEE5] text-[#7D9B8D] hover:text-[#8F243E]'
                               }`}
-                              aria-label={`Delete saved location ${loc.label}`}
-                              title={`Remove ${loc.label}`}
+                              aria-label={`ลบ ${loc.label}`}
                             >
-                              <X className="w-3 h-3" />
+                              <X className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
                       );
                     })}
                   </div>
-                ) : (
-                  <p className="text-[11px] text-slate-500">
-                    Search or paste a Google Maps location below, then save it here for quick reuse.
-                  </p>
                 )}
 
                 {onSaveLocation && (
-                  <div className="pt-1 border-t border-emerald-200/70 space-y-1.5">
-                    <div className="flex items-center gap-1.5">
+                  <div className="pt-1.5 border-t border-[#C6E7D7] space-y-1.5">
+                    <div className="flex items-center gap-2">
                       <input
                         type="text"
                         value={locationLabel}
@@ -1557,26 +1974,26 @@ export const StopModal: React.FC<StopModalProps> = ({
                           setSavedLocationFeedback(null);
                         }}
                         maxLength={80}
-                        placeholder="Label e.g. My Home, My Workplace, My GF Home"
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        placeholder="ชื่อย่อ เช่น บ้านฉัน, ที่ทำงาน"
+                        className="flex-1 min-w-0 min-h-[42px] px-3 text-base sm:text-xs bg-white border border-[#C6E7D7] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#6CC49B]/50"
                       />
                       <button
                         type="button"
                         disabled={isSavingLocation}
                         onClick={() => void handleSaveCurrentLocation()}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 min-h-[42px] px-3.5 text-xs font-semibold text-white bg-[#2E7D5B] hover:bg-[#236549] rounded-xl transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
                       >
-                        <Bookmark className="w-3 h-3" />
-                        <span>{isSavingLocation ? 'Saving…' : 'Save'}</span>
+                        <Bookmark className="w-3.5 h-3.5" />
+                        <span>{isSavingLocation ? 'กำลังบันทึก…' : 'บันทึก'}</span>
                       </button>
                     </div>
                     {savedLocationFeedback && (
-                      <p className="text-[11px] text-emerald-800 font-medium">
+                      <p className="text-[11px] text-[#17553B] font-medium">
                         {savedLocationFeedback}
                       </p>
                     )}
                     {savedLocationError && (
-                      <p className="text-[11px] text-red-700 font-medium">
+                      <p className="text-[11px] text-[#8F243E] font-medium">
                         {savedLocationError}
                       </p>
                     )}
@@ -1585,186 +2002,272 @@ export const StopModal: React.FC<StopModalProps> = ({
               </div>
             )}
 
-            {/* Area / Address */}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Area or Address (Optional)
-              </label>
-              <input
-                type="text"
-                value={formattedAddress}
-                onChange={(e) => setFormattedAddress(e.target.value)}
-                maxLength={300}
-                placeholder="e.g., จันทบุรี or Higashiyama Ward"
-                className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-
-            {/* Place Picture (Button Menu) */}
-            <div ref={pictureMenuRef} className="relative space-y-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => void handlePhotoFileChange(e)}
-                className="hidden"
-              />
-              <div className="flex items-center gap-2.5 flex-wrap">
+            {/* Section 4: Picture Menu + Quick Add Alternative */}
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div ref={pictureMenuRef} className="relative">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => void handlePhotoFileChange(e)}
+                  className="hidden"
+                />
                 <button
                   type="button"
                   disabled={isCompressingPhoto}
                   onClick={() => setPictureMenuOpen((prev) => !prev)}
                   aria-expanded={pictureMenuOpen}
                   aria-haspopup="menu"
-                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-2 min-h-[44px] px-3.5 text-xs sm:text-sm font-semibold text-[#2E344A] bg-[#F6F7FB] border border-[#E2E5F0] hover:bg-[#ECEFF7] rounded-2xl transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {previewPhotoSrc ? (
                     <img
                       src={previewPhotoSrc}
                       alt=""
                       referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded object-cover border border-slate-200 shrink-0"
+                      className="w-6 h-6 rounded-lg object-cover border border-[#E2E5F0] shrink-0"
                     />
                   ) : (
-                    <Camera className="w-4 h-4 text-slate-600 shrink-0" />
+                    <Camera className="w-4 h-4 text-[#5B6FE0] shrink-0" />
                   )}
                   <span>
                     {isCompressingPhoto
-                      ? 'Preparing photo…'
+                      ? 'กำลังเตรียมรูป…'
                       : previewPhotoSrc
-                        ? 'Place Picture (Added)'
-                        : 'Place Picture'}
+                        ? 'รูปสถานที่ (เพิ่มแล้ว)'
+                        : 'รูปสถานที่'}
                   </span>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
+                    className={`w-4 h-4 text-[#737B94] transition-transform duration-150 ${
                       pictureMenuOpen ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
-              </div>
 
-              {pictureMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label="Place picture options"
-                  className="absolute left-0 top-11 z-30 w-56 rounded-xl bg-white border border-slate-200 shadow-xl overflow-hidden divide-y divide-slate-100"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setPictureMenuOpen(false);
-                      fileInputRef.current?.click();
-                    }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                {pictureMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="ตัวเลือกรูปสถานที่"
+                    className="absolute left-0 bottom-[calc(100%+0.5rem)] z-30 w-56 rounded-2xl bg-white border border-[#E6E8F2] shadow-xl overflow-hidden divide-y divide-[#F1F3FA]"
                   >
-                    <Upload className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                    <span>{previewPhotoSrc ? 'Replace Photo' : 'Upload Photo'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setPictureMenuOpen(false);
-                      setShowPhotoUrlInput((prev) => !prev);
-                    }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
-                  >
-                    <Link2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                    <span>{showPhotoUrlInput ? 'Hide Image URL' : 'Paste Image URL'}</span>
-                  </button>
-                  {previewPhotoSrc && (
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
                         setPictureMenuOpen(false);
-                        setShowPhotoUrlInput(false);
-                        setUploadedPhotoDataUrl(null);
-                        setCustomPhotoUrl('');
-                        if (initialStop?.hasUploadedPhoto) {
-                          setRemoveUploadedPhoto(true);
-                        }
+                        fileInputRef.current?.click();
                       }}
-                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs font-medium text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                      className="w-full min-h-[44px] px-4 flex items-center gap-2.5 text-left text-sm font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Remove Picture</span>
+                      <Upload className="w-4 h-4 text-[#5B6FE0] shrink-0" />
+                      <span>{previewPhotoSrc ? 'เปลี่ยนรูปภาพ' : 'อัปโหลดรูปภาพ'}</span>
                     </button>
-                  )}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setPictureMenuOpen(false);
+                        setShowPhotoUrlInput((prev) => !prev);
+                      }}
+                      className="w-full min-h-[44px] px-4 flex items-center gap-2.5 text-left text-sm font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
+                    >
+                      <Link2 className="w-4 h-4 text-[#6B738C] shrink-0" />
+                      <span>{showPhotoUrlInput ? 'ซ่อนลิงก์รูปภาพ' : 'วางลิงก์รูปภาพ'}</span>
+                    </button>
+                    {previewPhotoSrc && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setPictureMenuOpen(false);
+                          setShowPhotoUrlInput(false);
+                          setUploadedPhotoDataUrl(null);
+                          setCustomPhotoUrl('');
+                          if (initialStop?.hasUploadedPhoto) {
+                            setRemoveUploadedPhoto(true);
+                          }
+                        }}
+                        className="w-full min-h-[44px] px-4 flex items-center gap-2.5 text-left text-sm font-medium text-[#8F243E] hover:bg-[#FDECEF] transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4 shrink-0" />
+                        <span>ลบรูปภาพ</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
-              {showPhotoUrlInput && (
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Image URL
-                  </label>
-                  <input
-                    type="url"
-                    value={customPhotoUrl}
-                    onChange={(e) => setCustomPhotoUrl(e.target.value)}
-                    maxLength={600}
-                    placeholder="https://example.com/photo.jpg"
-                    className="w-full px-3 py-1.5 text-base sm:text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-              )}
-
-              {previewPhotoSrc && (
-                <div className="w-full h-32 sm:h-36 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
-                  <img
-                    src={previewPhotoSrc}
-                    alt="Place preview"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+              {initialStop && !isBackup && !activeHighlight && onAddBackupFromEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onAddBackupFromEdit(initialStop);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-xs sm:text-sm font-semibold text-[#7B4B0D] bg-[#FFF3DC] hover:bg-[#FCE6BD] border border-[#F2D5A0] rounded-2xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>+ สถานที่สำรอง</span>
+                </button>
               )}
             </div>
 
-            {/* Notes */}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Notes
-              </label>
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                maxLength={600}
-                rows={2}
-                placeholder="Booking ref, must-try food, parking note..."
-                className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
-              />
+            {showPhotoUrlInput && (
+              <div>
+                <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                  ลิงก์รูปภาพ
+                </label>
+                <input
+                  type="url"
+                  value={customPhotoUrl}
+                  onChange={(e) => setCustomPhotoUrl(e.target.value)}
+                  maxLength={600}
+                  placeholder="https://example.com/photo.jpg"
+                  className="w-full min-h-[44px] px-3.5 text-base sm:text-xs bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                />
+              </div>
+            )}
+
+            {previewPhotoSrc && (
+              <div className="w-full h-36 rounded-2xl overflow-hidden border border-[#E6E8F2] bg-[#F1F2FA]">
+                <img
+                  src={previewPhotoSrc}
+                  alt="ตัวอย่างรูปสถานที่"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+
+            {/* Section 5: Notes & Per-Place Budget */}
+            <div className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                  โน้ตเพิ่มเติม
+                </label>
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  maxLength={600}
+                  rows={2}
+                  placeholder="เลขจอง, เมนูแนะนำ, ที่จอดรถ..."
+                  className="w-full px-4 py-3 text-base sm:text-sm bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors resize-none"
+                />
+              </div>
+
+              {!isSpotTimeMilestone && (() => {
+                const parsedAmt = Number(expenseAmount.replace(/,/g, '').trim());
+                const activeAmt = Number.isFinite(parsedAmt) && parsedAmt > 0 ? parsedAmt : 0;
+                return (
+                  <div className="rounded-2xl bg-[#F7F8FC] border border-[#EAECF5] p-3.5 sm:p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#17553B]">
+                        <Wallet className="w-4 h-4 text-[#2E7D5B]" />
+                        <span>ค่าใช้จ่ายสถานที่นี้</span>
+                      </div>
+                      {activeAmt > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setExpenseAmount('')}
+                          className="text-[11px] font-semibold text-[#8F243E] hover:underline cursor-pointer"
+                        >
+                          ล้างยอด
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-[1fr_104px] gap-2">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        min="0"
+                        value={expenseAmount}
+                        onChange={(e) => setExpenseAmount(e.target.value)}
+                        placeholder="0 (เว้นว่างได้)"
+                        aria-label="จำนวนเงินค่าใช้จ่าย"
+                        className="w-full min-h-[44px] px-3.5 text-base sm:text-sm font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-2xl tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                      />
+                      <select
+                        value={expenseCurrency}
+                        onChange={(e) => setExpenseCurrency(e.target.value as BudgetCurrency)}
+                        aria-label="สกุลเงิน"
+                        className="w-full min-h-[44px] px-3 text-sm font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                      >
+                        {CURRENCY_ORDER.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {activeAmt > 0 && (
+                      <ExpenseSplitEditor
+                        amount={activeAmt}
+                        currency={expenseCurrency}
+                        paidBy={expensePaidBy}
+                        onPaidByChange={setExpensePaidBy}
+                        splitMethod={expenseSplitMethod}
+                        onSplitMethodChange={setExpenseSplitMethod}
+                        splitMembers={expenseSplitMembers}
+                        onSplitMembersChange={setExpenseSplitMembers}
+                        customSplits={expenseCustomSplits}
+                        onCustomSplitsChange={setExpenseCustomSplits}
+                        availableMembers={availableMembers}
+                        onAddMember={(name) =>
+                          setExtraMembers((prev) =>
+                            prev.some((m) => m.toLowerCase() === name.toLowerCase())
+                              ? prev
+                              : [...prev, name]
+                          )
+                        }
+                      />
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {formError && (
-              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+              <div className="text-xs sm:text-sm font-medium text-[#8F243E] bg-[#FDECEF] border border-[#F4C4CF] rounded-2xl px-4 py-2.5">
                 {formError}
               </div>
             )}
           </div>
 
-          <div className="px-4 py-3 sm:px-6 sm:py-4 border-t border-slate-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
+          <div className="px-5 py-3.5 sm:px-6 sm:py-4 border-t border-[#ECEEF6] bg-white flex items-center gap-2.5 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+            {initialStop && onDeleteStop && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onDeleteStop(initialStop);
+                }}
+                aria-label="ลบสถานที่"
+                className="min-h-[48px] px-3.5 text-sm font-semibold text-[#8F243E] bg-[#FDECEF] hover:bg-[#FBDCE3] rounded-2xl inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
+              className="min-h-[48px] px-4 text-sm font-semibold text-[#4A526B] bg-[#F4F5FA] hover:bg-[#E9ECF6] rounded-2xl transition-colors cursor-pointer"
             >
-              Cancel
+              ยกเลิก
             </button>
             <button
               type="submit"
               disabled={isSubmitting || isCompressingPhoto}
-              className="px-5 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors"
+              className="flex-1 min-h-[48px] px-6 text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] disabled:opacity-60 rounded-2xl shadow-sm transition-colors cursor-pointer"
             >
               {isSubmitting
-                ? 'Saving…'
+                ? 'กำลังบันทึก…'
                 : initialStop
-                  ? 'Save Changes'
+                  ? 'บันทึก'
                   : isBackup
-                    ? 'Add Backup Option'
-                    : 'Add to Timetable'}
+                    ? 'เพิ่มสถานที่สำรอง'
+                    : 'เพิ่มสถานที่'}
             </button>
           </div>
         </form>

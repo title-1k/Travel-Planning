@@ -32,8 +32,16 @@ service cloud.firestore {
       return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
+    function isValidOptionalDateString(val) {
+      return val is string && val.size() <= 10 && val.matches('^(\\d{4}-\\d{2}-\\d{2})?$');
+    }
+
     function isValidTimeString(val) {
       return val is string && val.size() == 5 && val.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidOptionalTimeString(val) {
+      return val is string && val.size() <= 5 && val.matches('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
     }
 
     function isValidTransitLeg(item) {
@@ -71,6 +79,54 @@ service cloud.firestore {
         && (listVal.size() <= 5 || isValidTransitLeg(listVal[5]))
         && (listVal.size() <= 6 || isValidTransitLeg(listVal[6]))
         && (listVal.size() <= 7 || isValidTransitLeg(listVal[7]));
+    }
+
+    function isValidSplitMemberName(val) {
+      return val is string && val.size() >= 1 && val.size() <= 80;
+    }
+
+    function isValidSplitMembers(listVal) {
+      return listVal is list
+        && listVal.size() <= 12
+        && (listVal.size() <= 0 || isValidSplitMemberName(listVal[0]))
+        && (listVal.size() <= 1 || isValidSplitMemberName(listVal[1]))
+        && (listVal.size() <= 2 || isValidSplitMemberName(listVal[2]))
+        && (listVal.size() <= 3 || isValidSplitMemberName(listVal[3]))
+        && (listVal.size() <= 4 || isValidSplitMemberName(listVal[4]))
+        && (listVal.size() <= 5 || isValidSplitMemberName(listVal[5]))
+        && (listVal.size() <= 6 || isValidSplitMemberName(listVal[6]))
+        && (listVal.size() <= 7 || isValidSplitMemberName(listVal[7]))
+        && (listVal.size() <= 8 || isValidSplitMemberName(listVal[8]))
+        && (listVal.size() <= 9 || isValidSplitMemberName(listVal[9]))
+        && (listVal.size() <= 10 || isValidSplitMemberName(listVal[10]))
+        && (listVal.size() <= 11 || isValidSplitMemberName(listVal[11]));
+    }
+
+    function isValidCustomSplitEntry(item) {
+      return item is map
+        && item.keys().hasAll(['name', 'amount'])
+        && item.keys().hasOnly(['name', 'amount'])
+        && isValidSplitMemberName(item.name)
+        && item.amount is number
+        && item.amount >= 0
+        && item.amount <= 100000000;
+    }
+
+    function isValidCustomSplits(listVal) {
+      return listVal is list
+        && listVal.size() <= 12
+        && (listVal.size() <= 0 || isValidCustomSplitEntry(listVal[0]))
+        && (listVal.size() <= 1 || isValidCustomSplitEntry(listVal[1]))
+        && (listVal.size() <= 2 || isValidCustomSplitEntry(listVal[2]))
+        && (listVal.size() <= 3 || isValidCustomSplitEntry(listVal[3]))
+        && (listVal.size() <= 4 || isValidCustomSplitEntry(listVal[4]))
+        && (listVal.size() <= 5 || isValidCustomSplitEntry(listVal[5]))
+        && (listVal.size() <= 6 || isValidCustomSplitEntry(listVal[6]))
+        && (listVal.size() <= 7 || isValidCustomSplitEntry(listVal[7]))
+        && (listVal.size() <= 8 || isValidCustomSplitEntry(listVal[8]))
+        && (listVal.size() <= 9 || isValidCustomSplitEntry(listVal[9]))
+        && (listVal.size() <= 10 || isValidCustomSplitEntry(listVal[10]))
+        && (listVal.size() <= 11 || isValidCustomSplitEntry(listVal[11]));
     }
 
     function isTripOwnerData(tripData) {
@@ -287,7 +343,7 @@ service cloud.firestore {
             && data.keys().hasOnly([
               'tripId', 'dayNumber', 'startTime', 'endTime', 'placeName',
               'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
-              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'createdByUid',
+              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'openingHours', 'isBackup', 'transitLegs', 'createdByUid',
               'createdAt', 'updatedAt'
             ])
             && isValidId(data.tripId)
@@ -316,6 +372,7 @@ service cloud.firestore {
             && data.hasUploadedPhoto is bool
             && data.notes is string
             && data.notes.size() <= 600
+            && (!('openingHours' in data) || (data.openingHours is string && data.openingHours.size() <= 500))
             && (!('isBackup' in data) || data.isBackup is bool)
             && (!('transitLegs' in data) || isValidTransitLegs(data.transitLegs))
             && isValidId(data.createdByUid)
@@ -353,7 +410,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
             'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
-            'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'updatedAt'
+            'hasUploadedPhoto', 'notes', 'openingHours', 'isBackup', 'transitLegs', 'updatedAt'
           ]);
 
         allow delete: if isValidId(tripId)
@@ -473,6 +530,251 @@ service cloud.firestore {
           && tripExists(tripId)
           && isTripEditorData(getTrip(tripId).data);
       }
+
+      match /expenses/{expenseId} {
+        function isValidTripExpense(data, parentTripId) {
+          return data.keys().hasAll([
+              'tripId', 'title', 'amount', 'currency', 'category',
+              'dayNumber', 'paidBy', 'notes', 'createdByUid',
+              'createdAt', 'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'tripId', 'title', 'amount', 'currency', 'category',
+              'dayNumber', 'paidBy', 'notes', 'stopId', 'splitMethod',
+              'splitMembers', 'customSplits', 'createdByUid',
+              'createdAt', 'updatedAt'
+            ])
+            && isValidId(data.tripId)
+            && data.tripId == parentTripId
+            && data.title is string
+            && data.title.size() >= 1
+            && data.title.size() <= 120
+            && data.amount is number
+            && data.amount >= 0
+            && data.amount <= 100000000
+            && data.currency in ['THB', 'JPY', 'USD', 'EUR', 'GBP', 'KRW', 'SGD']
+            && data.category in ['stay', 'food', 'transit', 'tickets', 'shopping', 'other']
+            && data.dayNumber is int
+            && data.dayNumber >= 0
+            && data.dayNumber <= 30
+            && data.paidBy is string
+            && data.paidBy.size() <= 80
+            && data.notes is string
+            && data.notes.size() <= 300
+            && (!('stopId' in data) || (data.stopId is string && data.stopId.size() <= 128 && data.stopId.matches('^[a-zA-Z0-9_\\-]*$')))
+            && (!('splitMethod' in data) || (data.splitMethod in ['equal', 'selected', 'custom']))
+            && (!('splitMembers' in data) || isValidSplitMembers(data.splitMembers))
+            && (!('customSplits' in data) || isValidCustomSplits(data.customSplits))
+            && isValidId(data.createdByUid)
+            && data.createdAt is timestamp
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(tripId)
+          && isValidId(expenseId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(expenseId)
+          && isEmailVerified()
+          && isValidTripExpense(incoming(), tripId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(expenseId)
+          && isEmailVerified()
+          && isValidTripExpense(incoming(), tripId)
+          && incoming().tripId == existing().tripId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'amount', 'currency', 'category',
+            'dayNumber', 'paidBy', 'notes', 'stopId',
+            'splitMethod', 'splitMembers', 'customSplits', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tripId)
+          && isValidId(expenseId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
+
+      match /budgetSettings/{settingId} {
+        function isValidBudgetSettings(data, parentTripId) {
+          return data.keys().hasAll(['tripId', 'targetAmount', 'currency', 'updatedAt'])
+            && data.keys().hasOnly(['tripId', 'targetAmount', 'currency', 'memberNames', 'updatedAt'])
+            && isValidId(data.tripId)
+            && data.tripId == parentTripId
+            && data.targetAmount is number
+            && data.targetAmount >= 0
+            && data.targetAmount <= 100000000
+            && data.currency in ['THB', 'JPY', 'USD', 'EUR', 'GBP', 'KRW', 'SGD']
+            && (!('memberNames' in data) || isValidSplitMembers(data.memberNames))
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(tripId)
+          && isValidId(settingId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(settingId)
+          && isEmailVerified()
+          && isValidBudgetSettings(incoming(), tripId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(settingId)
+          && isEmailVerified()
+          && isValidBudgetSettings(incoming(), tripId)
+          && incoming().tripId == existing().tripId
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'targetAmount', 'currency', 'memberNames', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tripId)
+          && isValidId(settingId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
+
+      match /flights/{flightId} {
+        function isValidTripFlight(data, parentTripId) {
+          return data.keys().hasAll([
+              'tripId', 'airline', 'flightNumber', 'fromAirport', 'toAirport',
+              'departDate', 'departTime', 'arriveDate', 'arriveTime',
+              'bookingRef', 'seat', 'terminal', 'baggage', 'notes',
+              'createdByUid', 'createdAt', 'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'tripId', 'airline', 'flightNumber', 'fromAirport', 'toAirport',
+              'departDate', 'departTime', 'arriveDate', 'arriveTime',
+              'bookingRef', 'seat', 'terminal', 'baggage', 'notes',
+              'createdByUid', 'createdAt', 'updatedAt'
+            ])
+            && isValidId(data.tripId)
+            && data.tripId == parentTripId
+            && data.airline is string && data.airline.size() <= 80
+            && data.flightNumber is string && data.flightNumber.size() >= 1 && data.flightNumber.size() <= 24
+            && data.fromAirport is string && data.fromAirport.size() <= 60
+            && data.toAirport is string && data.toAirport.size() <= 60
+            && isValidOptionalDateString(data.departDate)
+            && isValidOptionalTimeString(data.departTime)
+            && isValidOptionalDateString(data.arriveDate)
+            && isValidOptionalTimeString(data.arriveTime)
+            && data.bookingRef is string && data.bookingRef.size() <= 40
+            && data.seat is string && data.seat.size() <= 40
+            && data.terminal is string && data.terminal.size() <= 40
+            && data.baggage is string && data.baggage.size() <= 80
+            && data.notes is string && data.notes.size() <= 400
+            && isValidId(data.createdByUid)
+            && data.createdAt is timestamp
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(tripId)
+          && isValidId(flightId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(flightId)
+          && isEmailVerified()
+          && isValidTripFlight(incoming(), tripId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(flightId)
+          && isEmailVerified()
+          && isValidTripFlight(incoming(), tripId)
+          && incoming().tripId == existing().tripId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'airline', 'flightNumber', 'fromAirport', 'toAirport',
+            'departDate', 'departTime', 'arriveDate', 'arriveTime',
+            'bookingRef', 'seat', 'terminal', 'baggage', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tripId)
+          && isValidId(flightId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
+
+      match /dayHeaders/{dayId} {
+        function isValidTripDayHeader(data, parentTripId, targetDayId) {
+          return data.keys().hasAll(['tripId', 'dayNumber', 'title', 'updatedAt'])
+            && data.keys().hasOnly(['tripId', 'dayNumber', 'title', 'updatedAt'])
+            && isValidId(data.tripId)
+            && data.tripId == parentTripId
+            && data.dayNumber is int
+            && data.dayNumber >= 1
+            && data.dayNumber <= 30
+            && targetDayId == string(data.dayNumber)
+            && data.title is string
+            && data.title.size() <= 120
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(tripId)
+          && isValidId(dayId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(dayId)
+          && isEmailVerified()
+          && isValidTripDayHeader(incoming(), tripId, dayId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(dayId)
+          && isEmailVerified()
+          && isValidTripDayHeader(incoming(), tripId, dayId)
+          && incoming().tripId == existing().tripId
+          && incoming().dayNumber == existing().dayNumber
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+
+        allow delete: if isValidId(tripId)
+          && isValidId(dayId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
     }
 
     match /sharedTrips/{shareId} {
@@ -551,7 +853,7 @@ service cloud.firestore {
             && data.keys().hasOnly([
               'shareId', 'dayNumber', 'startTime', 'endTime', 'placeName',
               'formattedAddress', 'hasCoords', 'lat', 'lng', 'mapsUrl', 'category',
-              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'createdAt', 'updatedAt'
+              'customPhotoUrl', 'hasUploadedPhoto', 'notes', 'openingHours', 'isBackup', 'transitLegs', 'createdAt', 'updatedAt'
             ])
             && isValidId(data.shareId)
             && data.shareId == parentShareId
@@ -579,6 +881,7 @@ service cloud.firestore {
             && data.hasUploadedPhoto is bool
             && data.notes is string
             && data.notes.size() <= 600
+            && (!('openingHours' in data) || (data.openingHours is string && data.openingHours.size() <= 500))
             && (!('isBackup' in data) || data.isBackup is bool)
             && (!('transitLegs' in data) || isValidTransitLegs(data.transitLegs))
             && data.createdAt is timestamp
@@ -615,7 +918,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'dayNumber', 'startTime', 'endTime', 'placeName', 'formattedAddress',
             'hasCoords', 'lat', 'lng', 'mapsUrl', 'category', 'customPhotoUrl',
-            'hasUploadedPhoto', 'notes', 'isBackup', 'transitLegs', 'updatedAt'
+            'hasUploadedPhoto', 'notes', 'openingHours', 'isBackup', 'transitLegs', 'updatedAt'
           ]);
 
         allow delete: if isValidId(shareId)

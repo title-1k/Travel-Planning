@@ -36,7 +36,11 @@ import {
 } from '../lib/travelMeta';
 import type {
   AlbumTag,
+  BudgetCurrency,
   CoverPreset,
+  ExpenseCategory,
+  ExpenseSplitEntry,
+  ExpenseSplitMethod,
   PlaceCategory,
   SavedLocation,
   SaveLocationInput,
@@ -47,6 +51,10 @@ import type {
   TransitLegKind,
   Trip,
   TripAlbumPhoto,
+  TripBudgetSettings,
+  TripDayHeader,
+  TripExpense,
+  TripFlight,
   TripStop,
 } from '../types/trip';
 
@@ -814,6 +822,40 @@ export async function deleteTrip(
       await albumBatch.commit();
     }
 
+    const expensesSnap = await getDocs(query(collection(db, 'trips', tripId, 'expenses'), limit(200)));
+    if (!expensesSnap.empty) {
+      const expenseBatch = writeBatch(db);
+      expensesSnap.docs.forEach((d) => expenseBatch.delete(d.ref));
+      await expenseBatch.commit();
+    }
+
+    const budgetSnap = await getDocs(
+      query(collection(db, 'trips', tripId, 'budgetSettings'), limit(10))
+    );
+    if (!budgetSnap.empty) {
+      const budgetBatch = writeBatch(db);
+      budgetSnap.docs.forEach((d) => budgetBatch.delete(d.ref));
+      await budgetBatch.commit();
+    }
+
+    const flightsSnap = await getDocs(
+      query(collection(db, 'trips', tripId, 'flights'), limit(40))
+    );
+    if (!flightsSnap.empty) {
+      const flightBatch = writeBatch(db);
+      flightsSnap.docs.forEach((d) => flightBatch.delete(d.ref));
+      await flightBatch.commit();
+    }
+
+    const dayHeadersSnap = await getDocs(
+      query(collection(db, 'trips', tripId, 'dayHeaders'), limit(30))
+    );
+    if (!dayHeadersSnap.empty) {
+      const dhBatch = writeBatch(db);
+      dayHeadersSnap.docs.forEach((d) => dhBatch.delete(d.ref));
+      await dhBatch.commit();
+    }
+
     if (shareId && ID_PATTERN.test(shareId)) {
       const sharedStopsSnap = await getDocs(
         query(collection(db, 'sharedTrips', shareId, 'stops'), limit(150))
@@ -856,6 +898,7 @@ export interface UpsertStopInput {
   uploadedPhotoDataUrl?: string | null;
   removeUploadedPhoto?: boolean;
   notes: string;
+  openingHours?: string;
   isBackup?: boolean;
   transitLegs?: TransitLeg[];
 }
@@ -947,6 +990,7 @@ function sanitizeStopFields(input: UpsertStopInput) {
     customPhotoUrl: clampString(input.customPhotoUrl, 600),
     hasUploadedPhoto: Boolean(input.hasUploadedPhoto),
     notes: cleanNotes,
+    openingHours: clampString(input.openingHours || '', 500),
     isBackup: input.category === 'transit' ? false : Boolean(input.isBackup),
     transitLegs: sanitizeTransitLegs(input.transitLegs),
   };
@@ -2915,6 +2959,7 @@ export async function publishOrSyncShareLink(
           customPhotoUrl: clampString(stop.customPhotoUrl, 600),
           hasUploadedPhoto: hasUploaded,
           notes: clampString(stop.notes, 600),
+          openingHours: clampString(stop.openingHours || '', 500),
           isBackup: Boolean(stop.isBackup),
           transitLegs: sanitizeTransitLegs(stop.transitLegs),
           createdAt: serverTimestamp(),
@@ -3038,6 +3083,7 @@ export async function cloneSharedTripToUser(
         customPhotoUrl: clampString(stop.customPhotoUrl, 600),
         hasUploadedPhoto: hasValidPhoto,
         notes: clampString(stop.notes, 600),
+        openingHours: clampString(stop.openingHours || '', 500),
         isBackup: Boolean(stop.isBackup),
         transitLegs: sanitizeTransitLegs(stop.transitLegs),
         createdByUid: user.uid,
@@ -3155,6 +3201,589 @@ export async function deleteUserSavedLocation(
     await deleteDoc(doc(db, 'users', userUid, 'savedLocations', locationId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const VALID_BUDGET_CURRENCIES: BudgetCurrency[] = [
+  'THB',
+  'JPY',
+  'USD',
+  'EUR',
+  'GBP',
+  'KRW',
+  'SGD',
+];
+
+const VALID_EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'stay',
+  'food',
+  'transit',
+  'tickets',
+  'shopping',
+  'other',
+];
+
+const VALID_SPLIT_METHODS = new Set<ExpenseSplitMethod>(['equal', 'selected', 'custom']);
+
+export function sanitizeSplitMembers(members?: string[] | null): string[] {
+  if (!Array.isArray(members)) return [];
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of members) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = clampString(raw.trim(), 80);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(trimmed);
+    if (clean.length >= 12) break;
+  }
+  return clean;
+}
+
+export function sanitizeCustomSplits(entries?: ExpenseSplitEntry[] | null): ExpenseSplitEntry[] {
+  if (!Array.isArray(entries)) return [];
+  const seen = new Set<string>();
+  const clean: ExpenseSplitEntry[] = [];
+  for (const raw of entries) {
+    if (!raw || typeof raw !== 'object') continue;
+    const name = clampString(String(raw.name || '').trim(), 80);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const amount = Number.isFinite(raw.amount)
+      ? Math.max(0, Math.min(100000000, Math.round(Number(raw.amount) * 100) / 100))
+      : 0;
+    clean.push({ name, amount });
+    if (clean.length >= 12) break;
+  }
+  return clean;
+}
+
+export interface UpsertTripExpenseInput {
+  title: string;
+  amount: number;
+  currency: BudgetCurrency;
+  category: ExpenseCategory;
+  dayNumber: number;
+  paidBy: string;
+  notes: string;
+  stopId?: string;
+  splitMethod?: ExpenseSplitMethod;
+  splitMembers?: string[];
+  customSplits?: ExpenseSplitEntry[];
+}
+
+export function subscribeTripExpenses(
+  tripId: string,
+  onData: (expenses: TripExpense[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `trips/${tripId}/expenses`;
+  const q = query(collection(db, 'trips', tripId, 'expenses'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: TripExpense[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<TripExpense, 'id'>),
+      }));
+      rows.sort((a, b) => {
+        const dayDiff = (a.dayNumber || 0) - (b.dayNumber || 0);
+        if (dayDiff !== 0) return dayDiff;
+        const aTime = a.createdAt?.toMillis?.() ?? 0;
+        const bTime = b.createdAt?.toMillis?.() ?? 0;
+        return bTime - aTime;
+      });
+      onData(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function addTripExpense(
+  tripId: string,
+  userUid: string,
+  input: UpsertTripExpenseInput
+): Promise<string> {
+  const expenseId = generateSafeId('exp');
+  const path = `trips/${tripId}/expenses/${expenseId}`;
+  const safeTitle = clampString(input.title.trim(), 120) || 'Expense';
+  const safeAmount = Number.isFinite(input.amount)
+    ? Math.max(0, Math.min(100000000, Math.round(input.amount * 100) / 100))
+    : 0;
+  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(input.currency)
+    ? input.currency
+    : 'THB';
+  const safeCategory: ExpenseCategory = VALID_EXPENSE_CATEGORIES.includes(input.category)
+    ? input.category
+    : 'other';
+  const safeDayNumber = Math.max(0, Math.min(30, Math.trunc(Number(input.dayNumber) || 0)));
+  const safePaidBy = clampString((input.paidBy || '').trim(), 80);
+  const safeNotes = clampString((input.notes || '').trim(), 300);
+  const safeStopId = input.stopId && ID_PATTERN.test(input.stopId) ? input.stopId.slice(0, 128) : '';
+  const safeSplitMethod: ExpenseSplitMethod =
+    input.splitMethod && VALID_SPLIT_METHODS.has(input.splitMethod)
+      ? input.splitMethod
+      : 'equal';
+  const safeSplitMembers = sanitizeSplitMembers(input.splitMembers);
+  const safeCustomSplits = sanitizeCustomSplits(input.customSplits);
+
+  try {
+    await setDoc(doc(db, 'trips', tripId, 'expenses', expenseId), {
+      tripId,
+      title: safeTitle,
+      amount: safeAmount,
+      currency: safeCurrency,
+      category: safeCategory,
+      dayNumber: safeDayNumber,
+      paidBy: safePaidBy,
+      notes: safeNotes,
+      stopId: safeStopId,
+      splitMethod: safeSplitMethod,
+      splitMembers: safeSplitMembers,
+      customSplits: safeCustomSplits,
+      createdByUid: userUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return expenseId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTripExpense(
+  tripId: string,
+  expenseId: string,
+  input: UpsertTripExpenseInput
+): Promise<void> {
+  const path = `trips/${tripId}/expenses/${expenseId}`;
+  const safeTitle = clampString(input.title.trim(), 120) || 'Expense';
+  const safeAmount = Number.isFinite(input.amount)
+    ? Math.max(0, Math.min(100000000, Math.round(input.amount * 100) / 100))
+    : 0;
+  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(input.currency)
+    ? input.currency
+    : 'THB';
+  const safeCategory: ExpenseCategory = VALID_EXPENSE_CATEGORIES.includes(input.category)
+    ? input.category
+    : 'other';
+  const safeDayNumber = Math.max(0, Math.min(30, Math.trunc(Number(input.dayNumber) || 0)));
+  const safePaidBy = clampString((input.paidBy || '').trim(), 80);
+  const safeNotes = clampString((input.notes || '').trim(), 300);
+  const safeStopId = input.stopId && ID_PATTERN.test(input.stopId) ? input.stopId.slice(0, 128) : '';
+  const safeSplitMethod: ExpenseSplitMethod =
+    input.splitMethod && VALID_SPLIT_METHODS.has(input.splitMethod)
+      ? input.splitMethod
+      : 'equal';
+  const safeSplitMembers = sanitizeSplitMembers(input.splitMembers);
+  const safeCustomSplits = sanitizeCustomSplits(input.customSplits);
+
+  try {
+    await updateDoc(doc(db, 'trips', tripId, 'expenses', expenseId), {
+      title: safeTitle,
+      amount: safeAmount,
+      currency: safeCurrency,
+      category: safeCategory,
+      dayNumber: safeDayNumber,
+      paidBy: safePaidBy,
+      notes: safeNotes,
+      stopId: safeStopId,
+      splitMethod: safeSplitMethod,
+      splitMembers: safeSplitMembers,
+      customSplits: safeCustomSplits,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTripExpense(tripId: string, expenseId: string): Promise<void> {
+  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(expenseId)) return;
+  const path = `trips/${tripId}/expenses/${expenseId}`;
+  try {
+    await deleteDoc(doc(db, 'trips', tripId, 'expenses', expenseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeTripBudgetSettings(
+  tripId: string,
+  onData: (settings: TripBudgetSettings | null) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `trips/${tripId}/budgetSettings/default`;
+  return onSnapshot(
+    doc(db, 'trips', tripId, 'budgetSettings', 'default'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData({
+        id: snap.id,
+        ...(snap.data() as Omit<TripBudgetSettings, 'id'>),
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveTripBudgetSettings(
+  tripId: string,
+  targetAmount: number,
+  currency: BudgetCurrency,
+  memberNames?: string[]
+): Promise<void> {
+  const path = `trips/${tripId}/budgetSettings/default`;
+  const safeTarget = Number.isFinite(targetAmount)
+    ? Math.max(0, Math.min(100000000, Math.round(targetAmount * 100) / 100))
+    : 0;
+  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(currency)
+    ? currency
+    : 'THB';
+
+  const payload: Record<string, unknown> = {
+    tripId,
+    targetAmount: safeTarget,
+    currency: safeCurrency,
+    updatedAt: serverTimestamp(),
+  };
+  if (Array.isArray(memberNames)) {
+    payload.memberNames = sanitizeSplitMembers(memberNames);
+  }
+
+  try {
+    await setDoc(doc(db, 'trips', tripId, 'budgetSettings', 'default'), payload, {
+      merge: true,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveTripMembersAndRenameExpenses(
+  tripId: string,
+  targetAmount: number,
+  currency: BudgetCurrency,
+  memberNames: string[],
+  renameMap: Record<string, string>,
+  expenses: TripExpense[]
+): Promise<number> {
+  const path = `trips/${tripId}/budgetSettings/default`;
+  const safeTarget = Number.isFinite(targetAmount)
+    ? Math.max(0, Math.min(100000000, Math.round(targetAmount * 100) / 100))
+    : 0;
+  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(currency)
+    ? currency
+    : 'THB';
+  const safeMembers = sanitizeSplitMembers(memberNames);
+
+  const normalizedRenameMap: Record<string, string> = {};
+  for (const [oldKey, newName] of Object.entries(renameMap)) {
+    const cleanOld = oldKey.trim().toLowerCase();
+    const cleanNew = clampString((newName || '').trim(), 80);
+    if (cleanOld && cleanNew && cleanOld !== cleanNew.toLowerCase()) {
+      normalizedRenameMap[cleanOld] = cleanNew;
+    } else if (cleanOld && cleanNew && cleanOld === cleanNew.toLowerCase()) {
+      // Allow casing-only rename (e.g. "title" -> "Title")
+      normalizedRenameMap[cleanOld] = cleanNew;
+    }
+  }
+
+  const hasRenames = Object.keys(normalizedRenameMap).length > 0;
+  const batch = writeBatch(db);
+  batch.set(
+    doc(db, 'trips', tripId, 'budgetSettings', 'default'),
+    {
+      tripId,
+      targetAmount: safeTarget,
+      currency: safeCurrency,
+      memberNames: safeMembers,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  let updatedExpenseCount = 0;
+
+  if (hasRenames && expenses.length > 0) {
+    const mapName = (raw: string): { value: string; changed: boolean } => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return { value: trimmed, changed: false };
+      const mapped = normalizedRenameMap[trimmed.toLowerCase()];
+      if (mapped && mapped !== trimmed) {
+        return { value: mapped, changed: true };
+      }
+      return { value: trimmed, changed: false };
+    };
+
+    for (const exp of expenses) {
+      if (!ID_PATTERN.test(exp.id)) continue;
+      let changed = false;
+
+      const paidRes = mapName(exp.paidBy || '');
+      if (paidRes.changed) changed = true;
+
+      let nextSplitMembers: string[] | undefined;
+      if (Array.isArray(exp.splitMembers) && exp.splitMembers.length > 0) {
+        let listChanged = false;
+        const mappedList = exp.splitMembers.map((m) => {
+          const r = mapName(m);
+          if (r.changed) listChanged = true;
+          return r.value;
+        });
+        if (listChanged) {
+          changed = true;
+          nextSplitMembers = sanitizeSplitMembers(mappedList);
+        }
+      }
+
+      let nextCustomSplits: ExpenseSplitEntry[] | undefined;
+      if (Array.isArray(exp.customSplits) && exp.customSplits.length > 0) {
+        let customChanged = false;
+        const mergedAmounts = new Map<string, { name: string; amount: number }>();
+        for (const entry of exp.customSplits) {
+          const r = mapName(entry.name);
+          if (r.changed) customChanged = true;
+          const key = r.value.toLowerCase();
+          const amt = Number(entry.amount) || 0;
+          const existing = mergedAmounts.get(key);
+          if (existing) {
+            existing.amount = Math.round((existing.amount + amt) * 100) / 100;
+          } else {
+            mergedAmounts.set(key, { name: r.value, amount: amt });
+          }
+        }
+        if (customChanged) {
+          changed = true;
+          nextCustomSplits = sanitizeCustomSplits(Array.from(mergedAmounts.values()));
+        }
+      }
+
+      if (!changed) continue;
+      updatedExpenseCount += 1;
+
+      const expenseUpdate: Record<string, unknown> = {
+        paidBy: clampString(paidRes.value, 80),
+        updatedAt: serverTimestamp(),
+      };
+      if (nextSplitMembers !== undefined) {
+        expenseUpdate.splitMembers = nextSplitMembers;
+      }
+      if (nextCustomSplits !== undefined) {
+        expenseUpdate.customSplits = nextCustomSplits;
+      }
+      batch.update(doc(db, 'trips', tripId, 'expenses', exp.id), expenseUpdate);
+    }
+  }
+
+  try {
+    await batch.commit();
+    return updatedExpenseCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface UpsertTripFlightInput {
+  airline: string;
+  flightNumber: string;
+  fromAirport: string;
+  toAirport: string;
+  departDate: string;
+  departTime: string;
+  arriveDate: string;
+  arriveTime: string;
+  bookingRef: string;
+  seat: string;
+  terminal: string;
+  baggage: string;
+  notes: string;
+}
+
+function sanitizeOptionalDate(raw: string): string {
+  const clean = (raw || '').trim();
+  return DATE_PATTERN.test(clean) ? clean : '';
+}
+
+function sanitizeOptionalTime(raw: string): string {
+  const clean = (raw || '').trim();
+  return TIME_PATTERN.test(clean) ? clean : '';
+}
+
+function sanitizeFlightFields(input: UpsertTripFlightInput) {
+  return {
+    airline: clampString((input.airline || '').trim(), 80),
+    flightNumber: clampString((input.flightNumber || '').trim().toUpperCase(), 24) || 'FLIGHT',
+    fromAirport: clampString((input.fromAirport || '').trim(), 60),
+    toAirport: clampString((input.toAirport || '').trim(), 60),
+    departDate: sanitizeOptionalDate(input.departDate),
+    departTime: sanitizeOptionalTime(input.departTime),
+    arriveDate: sanitizeOptionalDate(input.arriveDate),
+    arriveTime: sanitizeOptionalTime(input.arriveTime),
+    bookingRef: clampString((input.bookingRef || '').trim().toUpperCase(), 40),
+    seat: clampString((input.seat || '').trim(), 40),
+    terminal: clampString((input.terminal || '').trim(), 40),
+    baggage: clampString((input.baggage || '').trim(), 80),
+    notes: clampString((input.notes || '').trim(), 400),
+  };
+}
+
+export function subscribeTripFlights(
+  tripId: string,
+  onData: (flights: TripFlight[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `trips/${tripId}/flights`;
+  const q = query(collection(db, 'trips', tripId, 'flights'), limit(40));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: TripFlight[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<TripFlight, 'id'>),
+      }));
+      rows.sort((a, b) => {
+        const aKey = `${a.departDate || '9999-99-99'} ${a.departTime || '99:99'}`;
+        const bKey = `${b.departDate || '9999-99-99'} ${b.departTime || '99:99'}`;
+        return aKey.localeCompare(bKey);
+      });
+      onData(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function addTripFlight(
+  tripId: string,
+  userUid: string,
+  input: UpsertTripFlightInput
+): Promise<string> {
+  if (!userUid) throw new Error('You must be signed in to add flights.');
+  const flightId = generateSafeId('flt');
+  const path = `trips/${tripId}/flights/${flightId}`;
+  const fields = sanitizeFlightFields(input);
+
+  try {
+    await setDoc(doc(db, 'trips', tripId, 'flights', flightId), {
+      tripId,
+      ...fields,
+      createdByUid: userUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return flightId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTripFlight(
+  tripId: string,
+  flightId: string,
+  input: UpsertTripFlightInput
+): Promise<void> {
+  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(flightId)) return;
+  const path = `trips/${tripId}/flights/${flightId}`;
+  const fields = sanitizeFlightFields(input);
+
+  try {
+    await updateDoc(doc(db, 'trips', tripId, 'flights', flightId), {
+      ...fields,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTripFlight(tripId: string, flightId: string): Promise<void> {
+  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(flightId)) return;
+  const path = `trips/${tripId}/flights/${flightId}`;
+  try {
+    await deleteDoc(doc(db, 'trips', tripId, 'flights', flightId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeTripDayHeaders(
+  tripId: string,
+  onData: (headersByDay: Record<number, string>) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `trips/${tripId}/dayHeaders`;
+  const q = query(collection(db, 'trips', tripId, 'dayHeaders'), limit(30));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<number, string> = {};
+      snapshot.docs.forEach((d) => {
+        const data = d.data() as Omit<TripDayHeader, 'id'>;
+        if (typeof data.dayNumber === 'number' && data.title?.trim()) {
+          map[data.dayNumber] = data.title.trim();
+        }
+      });
+      onData(map);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveTripDayHeader(
+  tripId: string,
+  dayNumber: number,
+  title: string
+): Promise<void> {
+  if (!ID_PATTERN.test(tripId)) return;
+  const safeDay = Math.min(30, Math.max(1, Math.trunc(Number(dayNumber) || 1)));
+  const dayId = String(safeDay);
+  const path = `trips/${tripId}/dayHeaders/${dayId}`;
+  const safeTitle = clampString((title || '').trim(), 120);
+
+  try {
+    if (!safeTitle) {
+      await deleteDoc(doc(db, 'trips', tripId, 'dayHeaders', dayId));
+      return;
+    }
+    await setDoc(doc(db, 'trips', tripId, 'dayHeaders', dayId), {
+      tripId,
+      dayNumber: safeDay,
+      title: safeTitle,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

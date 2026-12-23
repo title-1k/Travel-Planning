@@ -649,7 +649,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 id="travel-modal-title" className="text-base font-semibold text-slate-900">
-                {resolvedExistingTravelId ? 'Adjust Travel Time' : 'Add Travel Time'}
+                {resolvedExistingTravelId ? 'ปรับเวลาเดินทาง' : 'เพิ่มเวลาเดินทาง'}
               </h2>
             </div>
           </div>
@@ -657,7 +657,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 rounded-lg transition-colors shrink-0"
-            aria-label="Close modal"
+            aria-label="ปิดหน้าต่าง"
           >
             <X className="w-4 h-4" />
           </button>
@@ -669,9 +669,9 @@ export const TravelModal: React.FC<TravelModalProps> = ({
             {initialPair && fromPlace && toPlace ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
-                  <span>Day {dayNumber}</span>
+                  <span>วันที่ {dayNumber}</span>
                   <span className="font-mono tabular-nums">
-                    Starts {fromPlace.endTime}
+                    เริ่ม {fromPlace.endTime}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-900 flex-wrap leading-[1.6]">
@@ -684,7 +684,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               <>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Day
+                    วัน
                   </label>
                   <select
                     value={dayNumber}
@@ -693,7 +693,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                   >
                     {Array.from({ length: dayCount }, (_, i) => i + 1).map((d) => (
                       <option key={d} value={d}>
-                        Day {d}
+                        วันที่ {d}
                       </option>
                     ))}
                   </select>
@@ -703,7 +703,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                     <div className="min-w-0">
                       <label className="block text-xs font-medium text-slate-700 mb-1">
-                        From Place
+                        จากสถานที่
                       </label>
                       <select
                         value={fromStopId}
@@ -719,7 +719,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     </div>
                     <div className="min-w-0">
                       <label className="block text-xs font-medium text-slate-700 mb-1">
-                        To Place
+                        ไปสถานที่
                       </label>
                       <select
                         value={toStopId}
@@ -1266,14 +1266,14 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                 {/* Notes */}
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Notes (Optional)
+                    โน้ต (ไม่บังคับ)
                   </label>
                   <input
                     type="text"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     maxLength={300}
-                    placeholder="e.g., Bus #100, Platform 4, or highway toll"
+                    placeholder="เช่น รถสาย 100 ชานชาลา 4 หรือค่าทางด่วน"
                     className="w-full px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
@@ -1293,7 +1293,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
             >
-              Cancel
+              ยกเลิก
             </button>
             <button
               type="submit"
@@ -1301,10 +1301,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
               className="px-5 py-2 text-sm font-medium text-white bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 rounded-lg transition-colors"
             >
               {isSubmitting
-                ? 'Saving…'
+                ? 'กำลังบันทึก…'
                 : resolvedExistingTravelId
-                  ? 'Update Travel'
-                  : 'Add Travel'}
+                  ? 'อัปเดตการเดินทาง'
+                  : 'เพิ่มการเดินทาง'}
             </button>
           </div>
         </form>

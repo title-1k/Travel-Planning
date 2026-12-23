@@ -66,7 +66,7 @@ export const TripModal: React.FC<TripModalProps> = ({
     e.preventDefault();
     setError(null);
     if (!title.trim() || !destination.trim()) {
-      setError('Trip title and destination are required.');
+      setError('กรุณากรอกชื่อทริปและจุดหมายปลายทาง');
       return;
     }
 
@@ -83,7 +83,7 @@ export const TripModal: React.FC<TripModalProps> = ({
       });
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to save trip.');
+      setError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกทริปได้');
     } finally {
       setIsSubmitting(false);
     }
@@ -93,32 +93,35 @@ export const TripModal: React.FC<TripModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1E243B]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="trip-modal-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <h2 id="trip-modal-title" className="text-base font-semibold text-slate-900">
-            {initialTrip ? 'Edit Trip' : 'New Trip'}
+      <div className="animate-sheet-up bg-white border border-[#E6E8F2] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="pt-2.5 pb-1 flex justify-center sm:hidden" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-[#DCE0EE]" />
+        </div>
+        <div className="px-5 py-3.5 border-b border-[#ECEEF6] flex items-center justify-between shrink-0">
+          <h2 id="trip-modal-title" className="text-base sm:text-lg font-bold text-[#222638]">
+            {initialTrip ? 'แก้ไขทริป' : 'สร้างทริปใหม่'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
-            aria-label="Close modal"
+            className="w-10 h-10 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="ปิดหน้าต่าง"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3.5 sm:space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Trip Name
+                <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                  ชื่อทริป
                 </label>
                 <input
                   type="text"
@@ -126,13 +129,13 @@ export const TripModal: React.FC<TripModalProps> = ({
                   onChange={(e) => setTitle(e.target.value)}
                   maxLength={120}
                   required
-                  placeholder="e.g., ทริปจันทบุรี or Weekend in Kyoto"
-                  className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  placeholder="เช่น ทริปจันทบุรี หรือ เที่ยวเกียวโต"
+                  className="w-full min-h-[46px] px-3.5 text-base sm:text-sm bg-[#F6F7FB] border border-[#E6E8F2] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Where to?
+                <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                  จุดหมายปลายทาง
                 </label>
                 <input
                   type="text"
@@ -140,28 +143,28 @@ export const TripModal: React.FC<TripModalProps> = ({
                   onChange={(e) => setDestination(e.target.value)}
                   maxLength={120}
                   required
-                  placeholder="e.g., จันทบุรี or Kyoto & Osaka"
-                  className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  placeholder="เช่น จันทบุรี หรือ เกียวโต & โอซาก้า"
+                  className="w-full min-h-[46px] px-3.5 text-base sm:text-sm bg-[#F6F7FB] border border-[#E6E8F2] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:bg-white"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
               <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Start Date
+                <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                  วันเริ่มเดินทาง
                 </label>
                 <input
                   type="date"
                   value={startDate}
                   onChange={(e) => handleDateChange(e.target.value, endDate)}
                   required
-                  className="w-full min-w-0 px-2.5 sm:px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full min-w-0 min-h-[46px] px-3 text-base sm:text-sm font-mono tabular-nums bg-[#F6F7FB] border border-[#E6E8F2] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:bg-white"
                 />
               </div>
               <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  End Date
+                <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                  วันกลับ
                 </label>
                 <input
                   type="date"
@@ -169,12 +172,12 @@ export const TripModal: React.FC<TripModalProps> = ({
                   min={startDate}
                   onChange={(e) => handleDateChange(startDate, e.target.value)}
                   required
-                  className="w-full min-w-0 px-2.5 sm:px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full min-w-0 min-h-[46px] px-3 text-base sm:text-sm font-mono tabular-nums bg-[#F6F7FB] border border-[#E6E8F2] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:bg-white"
                 />
               </div>
               <div className="col-span-2 sm:col-span-1 min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Days
+                <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                  จำนวนวัน
                 </label>
                 <input
                   type="number"
@@ -185,16 +188,16 @@ export const TripModal: React.FC<TripModalProps> = ({
                     setDayCount(Math.min(30, Math.max(1, Number(e.target.value) || 1)))
                   }
                   required
-                  className="w-full min-w-0 px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full min-w-0 min-h-[46px] px-3.5 text-base sm:text-sm font-mono tabular-nums bg-[#F6F7FB] border border-[#E6E8F2] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:bg-white"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Cover Photo
+              <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                รูปปกทริป
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {(Object.keys(COVER_IMAGES) as CoverPreset[]).map((preset) => {
                   const img = COVER_IMAGES[preset];
                   const active = coverPreset === preset;
@@ -203,10 +206,10 @@ export const TripModal: React.FC<TripModalProps> = ({
                       key={preset}
                       type="button"
                       onClick={() => setCoverPreset(preset)}
-                      className={`group text-left rounded-lg overflow-hidden border-2 transition-all ${
+                      className={`group text-left rounded-2xl overflow-hidden border-2 transition-all cursor-pointer ${
                         active
-                          ? 'border-blue-700 ring-2 ring-blue-100'
-                          : 'border-slate-200 hover:border-slate-300'
+                          ? 'border-[#5B6FE0] ring-2 ring-[#EEF1FF]'
+                          : 'border-[#E6E8F2] hover:border-[#C7CEE6]'
                       }`}
                     >
                       <div className="aspect-16/9 overflow-hidden bg-slate-100">
@@ -216,7 +219,7 @@ export const TripModal: React.FC<TripModalProps> = ({
                           className="w-full h-full object-cover"
                         />
                       </div>
-                      <div className="px-2 py-1 text-[11px] font-medium text-slate-800 truncate">
+                      <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[#222638] truncate">
                         {img.label}
                       </div>
                     </button>
@@ -226,40 +229,40 @@ export const TripModal: React.FC<TripModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Quick Notes
+              <label className="block text-xs font-semibold text-[#5A627A] mb-1.5">
+                โน้ตเพิ่มเติม
               </label>
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 maxLength={1000}
                 rows={2}
-                placeholder="Flight times, hotel area, or packing reminders..."
-                className="w-full px-3 py-2.5 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
+                placeholder="เที่ยวบิน โรงแรม หรือสิ่งที่ต้องเตรียม..."
+                className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#F6F7FB] border border-[#E6E8F2] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:bg-white resize-none"
               />
             </div>
 
             {error && (
-              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+              <div className="text-xs text-[#9E2440] bg-[#FDECEF] border border-[#F5CFD7] rounded-2xl px-3.5 py-2.5">
                 {error}
               </div>
             )}
           </div>
 
-          <div className="px-4 py-3 sm:px-6 sm:py-4 border-t border-slate-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
+          <div className="px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#ECEEF6] bg-white flex items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
+              className="min-h-[46px] px-4 text-sm font-semibold text-[#4A526B] bg-[#F3F4FA] hover:bg-[#E8EAF4] rounded-2xl transition-colors cursor-pointer"
             >
-              Cancel
+              ยกเลิก
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors"
+              className="min-h-[46px] px-6 text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] disabled:opacity-60 rounded-2xl shadow-sm transition-colors cursor-pointer"
             >
-              {isSubmitting ? 'Saving…' : initialTrip ? 'Save Trip' : 'Create Trip'}
+              {isSubmitting ? 'กำลังบันทึก…' : initialTrip ? 'บันทึกทริป' : 'สร้างทริป'}
             </button>
           </div>
         </form>

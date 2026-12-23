@@ -1,32 +1,43 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  ArrowLeft,
+  BedDouble,
   Calendar,
+  Check,
+  ChevronRight,
   CopyPlus,
   Edit3,
   FolderOpen,
+  Home,
   Images,
   LogOut,
   MapPin,
   Menu,
+  Plane,
   Plus,
   RefreshCw,
   Settings,
   Share2,
   Trash2,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
+import { BudgetView } from './components/BudgetView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
+import { HotelView } from './components/HotelView';
 import { SettingsModal } from './components/SettingsModal';
 import { ShareTripModal } from './components/ShareTripModal';
-import { StopModal, type StopSlotPreset } from './components/StopModal';
+import { StopModal, type StopExpenseDraft, type StopSlotPreset } from './components/StopModal';
 import { TimetableView } from './components/TimetableView';
+import { TransportView } from './components/TransportView';
 import { TravelModal, type TravelPairSelection } from './components/TravelModal';
 import { TripAlbumView } from './components/TripAlbumView';
 import { TripModal } from './components/TripModal';
+import { collectTripMemberNames } from './lib/expenseSplit';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
   buildGoogleMapsDirectionsUrl,
@@ -36,11 +47,13 @@ import {
 } from './lib/googleMaps';
 import {
   addTravelBetweenStops,
+  addTripExpense,
   addTripStop,
   cloneSharedTripToUser,
   createTrip,
   deleteTrip,
   deleteTripAlbumPhoto,
+  deleteTripExpense,
   deleteTripStop,
   deleteUserSavedLocation,
   ensureTripStartAndEndMilestones,
@@ -48,10 +61,15 @@ import {
   moveStopToEmptyDay,
   publishOrSyncShareLink,
   reorderTimetableStops,
+  saveTripDayHeader,
   saveUserLocation,
   subscribeOwnedTrips,
   subscribeSharedTrips,
   subscribeTripAlbum,
+  subscribeTripBudgetSettings,
+  subscribeTripDayHeaders,
+  subscribeTripExpenses,
+  subscribeTripFlights,
   subscribeTripPhotos,
   subscribeTripStops,
   subscribeUserSavedLocations,
@@ -60,6 +78,7 @@ import {
   updateTripAlbumPhotoMeta,
   updateTripCollaborators,
   updateTripDetails,
+  updateTripExpense,
   updateTripStop,
   uploadTripAlbumPhoto,
   type AddTripStopOptions,
@@ -75,8 +94,12 @@ import {
   type SavedLocation,
   type SharedTrip,
   type SharedTripStop,
+  type StopPhoto,
   type Trip,
   type TripAlbumPhoto,
+  type TripBudgetSettings,
+  type TripExpense,
+  type TripFlight,
   type TripStop,
 } from './types/trip';
 
@@ -86,7 +109,7 @@ function formatDateRange(start: string, end: string): string {
   if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
     return `${start} – ${end}`;
   }
-  const fmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const fmt = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
   return `${fmt.format(s)} – ${fmt.format(e)}`;
 }
 
@@ -111,8 +134,28 @@ function WorkspaceApp() {
   const [stopsLoadedTripId, setStopsLoadedTripId] = useState<string | null>(null);
   const [photosByStopId, setPhotosByStopId] = useState<Record<string, string>>({});
   const [albumPhotos, setAlbumPhotos] = useState<TripAlbumPhoto[]>([]);
+  const [expenses, setExpenses] = useState<TripExpense[]>([]);
+  const [budgetSettings, setBudgetSettings] = useState<TripBudgetSettings | null>(null);
+  const [flights, setFlights] = useState<TripFlight[]>([]);
+  const [dayHeaders, setDayHeaders] = useState<Record<number, string>>({});
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
-  const [workspaceTab, setWorkspaceTab] = useState<'timetable' | 'album'>('timetable');
+  const [workspaceTab, setWorkspaceTab] = useState<
+    'timetable' | 'transport' | 'hotel' | 'budget' | 'album'
+  >('timetable');
+  const [planViewMode, setPlanViewMode] = useState<'list' | 'map'>('list');
+  const [planEditMode, setPlanEditMode] = useState(false);
+  const [planInsertMode, setPlanInsertMode] = useState(false);
+  const [dockFabOpen, setDockFabOpen] = useState(false);
+  const [transportAddSignal, setTransportAddSignal] = useState(0);
+  const [budgetAddSignal, setBudgetAddSignal] = useState(0);
+  const [albumUploadSignal, setAlbumUploadSignal] = useState(0);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2200);
+  }, []);
   const ensuredMilestonesRef = useRef<Set<string>>(new Set());
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
@@ -185,8 +228,15 @@ function WorkspaceApp() {
         setStopsLoadedTripId(null);
         setPhotosByStopId({});
         setAlbumPhotos([]);
+        setExpenses([]);
+        setBudgetSettings(null);
+        setFlights([]);
+        setDayHeaders({});
         setSavedLocations([]);
         setWorkspaceTab('timetable');
+        setPlanEditMode(false);
+        setPlanInsertMode(false);
+        setDockFabOpen(false);
         ensuredMilestonesRef.current.clear();
         setSelectedTripId(null);
         setSharedSnapshot(null);
@@ -314,25 +364,16 @@ function WorkspaceApp() {
     return activeCollectionTab === 'mine' ? visibleOwnedTrips : visibleSharedTrips;
   }, [activeCollectionTab, visibleOwnedTrips, visibleSharedTrips]);
 
-  // Auto-select a trip when trips load
+  // Clear selectedTripId only if the selected trip no longer exists after loading
   useEffect(() => {
-    if (incomingShareId) return;
-    if (selectedTripId) {
-      const existsInAll =
-        visibleOwnedTrips.some((t) => t.id === selectedTripId) ||
-        visibleSharedTrips.some((t) => t.id === selectedTripId);
-      if (existsInAll) return;
-    }
-    if (allUserTrips.length > 0) {
-      setSelectedTripId(allUserTrips[0].id);
-    } else if (visibleOwnedTrips.length > 0) {
-      setSelectedTripId(visibleOwnedTrips[0].id);
-    } else if (visibleSharedTrips.length > 0) {
-      setSelectedTripId(visibleSharedTrips[0].id);
-    } else {
+    if (incomingShareId || !tripsLoaded || !selectedTripId) return;
+    const existsInAll =
+      visibleOwnedTrips.some((t) => t.id === selectedTripId) ||
+      visibleSharedTrips.some((t) => t.id === selectedTripId);
+    if (!existsInAll) {
       setSelectedTripId(null);
     }
-  }, [incomingShareId, selectedTripId, allUserTrips, visibleOwnedTrips, visibleSharedTrips]);
+  }, [incomingShareId, tripsLoaded, selectedTripId, visibleOwnedTrips, visibleSharedTrips]);
 
   const activeTrip: Trip | null = useMemo(() => {
     if (!selectedTripId) return null;
@@ -342,6 +383,32 @@ function WorkspaceApp() {
       null
     );
   }, [selectedTripId, visibleOwnedTrips, visibleSharedTrips]);
+
+  const currentUserName = useMemo(
+    () => user?.displayName || (user?.email ? user.email.split('@')[0] : '') || '',
+    [user?.displayName, user?.email]
+  );
+
+  const tripMembers = useMemo(
+    () =>
+      collectTripMemberNames(
+        activeTrip,
+        currentUserName,
+        expenses,
+        budgetSettings?.memberNames
+      ),
+    [activeTrip, currentUserName, expenses, budgetSettings?.memberNames]
+  );
+
+  const expensesByStopId = useMemo(() => {
+    const map: Record<string, TripExpense> = {};
+    for (const exp of expenses) {
+      if (exp.stopId) {
+        map[exp.stopId] = exp;
+      }
+    }
+    return map;
+  }, [expenses]);
 
   const routesLib = useMapsLibrary('routes');
   const resolveRouteDuration = useCallback<RouteDurationResolver>(
@@ -398,6 +465,10 @@ function WorkspaceApp() {
       setStopsLoadedTripId(null);
       setPhotosByStopId({});
       setAlbumPhotos([]);
+      setExpenses([]);
+      setBudgetSettings(null);
+      setFlights([]);
+      setDayHeaders({});
       return;
     }
     setStopsLoadedTripId(null);
@@ -426,10 +497,42 @@ function WorkspaceApp() {
         setAlbumPhotos([]);
       }
     );
+    const unsubExpenses = subscribeTripExpenses(
+      activeTripId,
+      (nextExpenses) => setExpenses(nextExpenses),
+      () => {
+        setExpenses([]);
+      }
+    );
+    const unsubBudget = subscribeTripBudgetSettings(
+      activeTripId,
+      (nextSettings) => setBudgetSettings(nextSettings),
+      () => {
+        setBudgetSettings(null);
+      }
+    );
+    const unsubFlights = subscribeTripFlights(
+      activeTripId,
+      (nextFlights) => setFlights(nextFlights),
+      () => {
+        setFlights([]);
+      }
+    );
+    const unsubDayHeaders = subscribeTripDayHeaders(
+      activeTripId,
+      (nextHeaders) => setDayHeaders(nextHeaders),
+      () => {
+        setDayHeaders({});
+      }
+    );
     return () => {
       unsubStops();
       unsubPhotos();
       unsubAlbum();
+      unsubExpenses();
+      unsubBudget();
+      unsubFlights();
+      unsubDayHeaders();
     };
   }, [authReady, userUid, activeTripId, canAccessActiveTrip, incomingShareId, suspendTripListeners]);
 
@@ -439,6 +542,9 @@ function WorkspaceApp() {
     setSelectedStopId(null);
     setConfirmDeleteTrip(false);
     setWorkspaceTab('timetable');
+    setPlanEditMode(false);
+    setPlanInsertMode(false);
+    setDockFabOpen(false);
   }, [activeTripId, incomingShareId]);
 
   const handleSignIn = async () => {
@@ -514,10 +620,12 @@ function WorkspaceApp() {
   const handleSaveStop = async (
     input: UpsertStopInput,
     shifts: TravelStopShiftUpdate[] = [],
-    options?: AddTripStopOptions
+    options?: AddTripStopOptions & { expenseDraft?: StopExpenseDraft }
   ) => {
     if (!user || !activeTrip) return;
+    let savedStopId = '';
     if (editingStop) {
+      savedStopId = editingStop.id;
       await updateTripStop(
         activeTrip.id,
         editingStop.id,
@@ -528,7 +636,7 @@ function WorkspaceApp() {
         activeRouteResolver
       );
     } else {
-      const stopId = await addTripStop(
+      savedStopId = await addTripStop(
         activeTrip.id,
         user.uid,
         input,
@@ -537,7 +645,24 @@ function WorkspaceApp() {
         options
       );
       setSelectedDay(input.dayNumber);
-      setSelectedStopId(stopId);
+      setSelectedStopId(savedStopId);
+    }
+
+    const draft = options?.expenseDraft;
+    if (draft && savedStopId) {
+      if (draft.expense === null && draft.existingExpenseId) {
+        await deleteTripExpense(activeTrip.id, draft.existingExpenseId);
+      } else if (draft.expense !== null && draft.existingExpenseId) {
+        await updateTripExpense(activeTrip.id, draft.existingExpenseId, {
+          ...draft.expense,
+          stopId: savedStopId,
+        });
+      } else if (draft.expense !== null && !draft.existingExpenseId) {
+        await addTripExpense(activeTrip.id, user.uid, {
+          ...draft.expense,
+          stopId: savedStopId,
+        });
+      }
     }
   };
 
@@ -550,6 +675,14 @@ function WorkspaceApp() {
       user?.uid ?? '',
       activeRouteResolver
     );
+    const linkedExpense = expensesByStopId[stop.id];
+    if (linkedExpense) {
+      try {
+        await deleteTripExpense(activeTrip.id, linkedExpense.id);
+      } catch (err) {
+        console.error('Failed to delete linked stop expense:', err);
+      }
+    }
     if (selectedStopId === stop.id) {
       setSelectedStopId(null);
     }
@@ -682,10 +815,10 @@ function WorkspaceApp() {
   }, [incomingShareId, sharedSnapshot, photosByStopId]);
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F6F7FB] text-[#222638] flex flex-col">
       {/* Top Bar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-12 sm:h-15 flex items-center justify-between gap-3 sm:gap-8">
+      <header className="bg-white/85 backdrop-blur-md border-b border-[#E6E8F2] sticky top-0 z-40">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-13 sm:h-15 flex items-center justify-between gap-3 sm:gap-8">
           {/* Zone 1: Left Hamburger + Single-line Brand Wordmark */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
@@ -699,7 +832,7 @@ function WorkspaceApp() {
               }}
               aria-label="Toggle navigation menu"
               aria-expanded={user ? mobileSidebarOpen || desktopSidebarOpen : mobileSidebarOpen}
-              className="p-1.5 sm:p-2 -ml-1 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+              className="p-2 -ml-1 text-[#4A526B] hover:text-[#222638] hover:bg-[#F1F3FA] rounded-xl transition-colors shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -708,8 +841,9 @@ function WorkspaceApp() {
               onClick={(e) => {
                 e.preventDefault();
                 exitSharedLinkView();
+                setSelectedTripId(null);
               }}
-              className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 truncate"
+              className="text-[15px] sm:text-lg font-bold tracking-tight text-[#222638] whitespace-nowrap shrink-0 truncate"
             >
               TripPlanner by Title.1k
             </a>
@@ -727,11 +861,11 @@ function WorkspaceApp() {
                   setEditingTrip(null);
                   setTripModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 text-xs sm:text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">New Trip</span>
-                <span className="sm:hidden">Trip</span>
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">ทริปใหม่</span>
+                <span className="sm:hidden">ทริป</span>
               </button>
             )}
           </div>
@@ -778,7 +912,7 @@ function WorkspaceApp() {
 
             <div className="p-4 flex-1 flex flex-col justify-end space-y-2.5">
               <div className="text-xs font-semibold text-slate-900">
-                Account
+                บัญชีผู้ใช้
               </div>
               {authError && (
                 <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700">
@@ -788,7 +922,7 @@ function WorkspaceApp() {
               <GoogleSignInButton
                 onClick={() => void handleSignIn()}
                 disabled={authBusy}
-                label={authBusy ? 'Signing in…' : 'Sign in with Google'}
+                label={authBusy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบด้วย Google'}
               />
             </div>
           </aside>
@@ -798,7 +932,7 @@ function WorkspaceApp() {
       {/* Main Content */}
       {!authReady ? (
         <main className="flex-1 flex items-center justify-center p-8">
-          <div className="text-sm text-slate-500">Opening your trip board…</div>
+          <div className="text-sm text-slate-500">กำลังเปิดแผนทริปของคุณ…</div>
         </main>
       ) : !user ? (
         /* Signed-Out Landing Page */
@@ -812,7 +946,7 @@ function WorkspaceApp() {
 
                 {incomingShareId && (
                   <div className="mt-5 p-4 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
-                    Sign in with Google below to open this shared trip.
+                    เข้าสู่ระบบด้วย Google ด้านล่างเพื่อเปิดทริปที่แชร์มา
                   </div>
                 )}
 
@@ -826,7 +960,7 @@ function WorkspaceApp() {
                   <GoogleSignInButton
                     onClick={() => void handleSignIn()}
                     disabled={authBusy}
-                    label={authBusy ? 'Signing in…' : 'Sign in with Google'}
+                    label={authBusy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบด้วย Google'}
                   />
                 </div>
               </div>
@@ -874,19 +1008,19 @@ function WorkspaceApp() {
               className={`bg-white flex flex-col ${
                 isDrawer
                   ? 'h-full'
-                  : 'border border-slate-200 rounded-xl overflow-hidden'
+                  : 'border border-[#E6E8F2] rounded-3xl overflow-hidden shadow-[0_4px_20px_rgba(40,48,88,0.04)]'
               }`}
             >
               {isDrawer && (
-                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-                  <span className="text-sm font-bold tracking-tight text-slate-900 truncate">
+                <div className="px-4 py-3.5 border-b border-[#ECEEF6] flex items-center justify-between gap-2 shrink-0">
+                  <span className="text-sm font-bold tracking-tight text-[#222638] truncate">
                     TripPlanner by Title.1k
                   </span>
                   <button
                     type="button"
                     onClick={() => setMobileSidebarOpen(false)}
                     aria-label="Close navigation menu"
-                    className="p-2 -mr-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                    className="p-2 -mr-1 text-[#6B738C] hover:text-[#222638] hover:bg-[#F3F4FA] rounded-xl transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -899,17 +1033,39 @@ function WorkspaceApp() {
                   type="button"
                   onClick={() => {
                     exitSharedLinkView();
+                    setSelectedTripId(null);
+                    if (isDrawer) setMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs sm:text-sm rounded-2xl transition-colors whitespace-nowrap cursor-pointer ${
+                    !incomingShareId && !selectedTripId
+                      ? 'bg-[#E5F6EE] text-[#17553B] font-semibold'
+                      : 'text-[#4F566D] hover:bg-[#F6F7FB] font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Home className="w-4 h-4 shrink-0" />
+                    <span>หน้าหลัก</span>
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums opacity-80">
+                    {visibleOwnedTrips.length + visibleSharedTrips.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    exitSharedLinkView();
                     setActiveCollectionTab('mine');
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-lg transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs sm:text-sm rounded-2xl transition-colors whitespace-nowrap cursor-pointer ${
                     !incomingShareId && activeCollectionTab === 'mine'
-                      ? 'bg-blue-50 text-blue-800 font-semibold'
-                      : 'text-slate-700 hover:bg-slate-50 font-medium'
+                      ? 'bg-[#EEF1FF] text-[#2F3E8E] font-semibold'
+                      : 'text-[#4F566D] hover:bg-[#F6F7FB] font-medium'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <FolderOpen className="w-4 h-4 shrink-0" />
-                    <span>My Trips</span>
+                    <span>ทริปของฉัน</span>
                   </span>
                   <span className="font-mono text-[11px] tabular-nums opacity-80">
                     {visibleOwnedTrips.length}
@@ -922,15 +1078,15 @@ function WorkspaceApp() {
                     exitSharedLinkView();
                     setActiveCollectionTab('shared');
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-lg transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs sm:text-sm rounded-2xl transition-colors whitespace-nowrap cursor-pointer ${
                     !incomingShareId && activeCollectionTab === 'shared'
-                      ? 'bg-blue-50 text-blue-800 font-semibold'
-                      : 'text-slate-700 hover:bg-slate-50 font-medium'
+                      ? 'bg-[#F1ECFF] text-[#4C328E] font-semibold'
+                      : 'text-[#4F566D] hover:bg-[#F6F7FB] font-medium'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Users className="w-4 h-4 shrink-0" />
-                    <span>Shared With Me</span>
+                    <span>ที่แชร์มา</span>
                   </span>
                   <span className="font-mono text-[11px] tabular-nums opacity-80">
                     {visibleSharedTrips.length}
@@ -944,10 +1100,10 @@ function WorkspaceApp() {
                     setTripModalOpen(true);
                     if (isDrawer) setMobileSidebarOpen(false);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-lg transition-colors whitespace-nowrap"
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#5B6FE0] hover:bg-[#EEF1FF] rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="w-4 h-4 shrink-0" />
-                  <span>New Trip</span>
+                  <span>สร้างทริปใหม่</span>
                 </button>
 
                 <button
@@ -960,10 +1116,10 @@ function WorkspaceApp() {
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Settings className="w-4 h-4 shrink-0" />
-                    <span>Settings</span>
+                    <span>ตั้งค่า</span>
                   </span>
                   <span className="font-mono text-[10px] text-slate-500">
-                    {autoMapsTravel ? 'Auto' : 'Manual'}
+                    {autoMapsTravel ? 'อัตโนมัติ' : 'กำหนดเอง'}
                   </span>
                 </button>
               </nav>
@@ -972,7 +1128,7 @@ function WorkspaceApp() {
               <div className="border-t border-slate-200 flex-1 min-h-0 flex flex-col">
                 <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
                   <h2 className="text-xs font-semibold text-slate-700">
-                    {activeCollectionTab === 'mine' ? 'Your Trips' : 'Shared Trips'}
+                    {activeCollectionTab === 'mine' ? 'ทริปของคุณ' : 'ทริปที่แชร์มา'}
                   </h2>
                   <span className="font-mono text-[11px] text-slate-500 tabular-nums">
                     {allUserTrips.length}
@@ -987,7 +1143,7 @@ function WorkspaceApp() {
                 ) : allUserTrips.length === 0 ? (
                   <div className="p-5 text-center">
                     <p className="text-xs text-slate-500">
-                      {activeCollectionTab === 'mine' ? 'No trips yet' : 'No shared trips'}
+                      {activeCollectionTab === 'mine' ? 'ยังไม่มีทริป' : 'ยังไม่มีทริปที่แชร์มา'}
                     </p>
                     {activeCollectionTab === 'mine' && (
                       <button
@@ -1000,7 +1156,7 @@ function WorkspaceApp() {
                         className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>New Trip</span>
+                        <span>ทริปใหม่</span>
                       </button>
                     )}
                   </div>
@@ -1014,10 +1170,10 @@ function WorkspaceApp() {
                       const isSelected = !incomingShareId && selectedTripId === trip.id;
                       const roleText =
                         trip.ownerUid === user.uid
-                          ? 'Owner'
+                          ? 'เจ้าของ'
                           : userEmail && trip.editorEmails.includes(userEmail)
-                            ? 'Editor'
-                            : 'Viewer';
+                            ? 'แก้ไขได้'
+                            : 'ดูอย่างเดียว';
                       return (
                         <button
                           key={trip.id}
@@ -1027,14 +1183,14 @@ function WorkspaceApp() {
                             setSelectedTripId(trip.id);
                             if (isDrawer) setMobileSidebarOpen(false);
                           }}
-                          className={`w-full text-left px-4 py-3 transition-colors ${
-                            isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                          className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer ${
+                            isSelected ? 'bg-[#EEF1FF]/85' : 'hover:bg-[#F7F8FC]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span
-                              className={`text-sm font-semibold leading-[1.6] py-0.5 truncate ${
-                                isSelected ? 'text-blue-900' : 'text-slate-900'
+                              className={`text-sm font-semibold leading-[1.5] py-0.5 truncate ${
+                                isSelected ? 'text-[#2F3E8E]' : 'text-[#222638]'
                               }`}
                             >
                               {trip.title}
@@ -1044,14 +1200,14 @@ function WorkspaceApp() {
                             {trip.destination}
                           </div>
                           <div className="mt-1 text-[11px] text-slate-400 font-mono tabular-nums flex items-center gap-1.5">
-                            <span>{trip.dayCount}d</span>
+                            <span>{trip.dayCount} วัน</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-sans">{roleText}</span>
                             {trip.sharedEmails.length > 0 && (
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-sans">
-                                  {trip.sharedEmails.length} shared
+                                  แชร์ {trip.sharedEmails.length}
                                 </span>
                               </>
                             )}
@@ -1064,13 +1220,13 @@ function WorkspaceApp() {
               </div>
 
               {/* Account Login / Switch / Logout Controls */}
-              <div className="border-t border-slate-200 p-3 bg-slate-50/70 space-y-2 shrink-0">
+              <div className="border-t border-[#ECEEF6] p-3.5 bg-[#F8F9FD] space-y-2.5 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-full border border-slate-200 overflow-hidden flex items-center justify-center bg-blue-700 text-white text-xs font-semibold shrink-0">
+                  <div className="w-9 h-9 rounded-full border border-[#E2E5F2] overflow-hidden flex items-center justify-center bg-[#5B6FE0] text-white text-xs font-semibold shrink-0">
                     {user.photoURL ? (
                       <img
                         src={user.photoURL}
-                        alt={user.displayName || 'Account'}
+                        alt={user.displayName || 'บัญชีผู้ใช้'}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -1080,7 +1236,7 @@ function WorkspaceApp() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-slate-900 truncate">
-                      {user.displayName || 'Google User'}
+                      {user.displayName || 'ผู้ใช้ Google'}
                     </div>
                     <div className="text-[11px] text-slate-500 truncate">
                       {user.email}
@@ -1106,7 +1262,7 @@ function WorkspaceApp() {
                     className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 bg-white hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
                   >
                     <RefreshCw className="w-3 h-3 shrink-0" />
-                    <span>Switch Account</span>
+                    <span>สลับบัญชี</span>
                   </button>
                   <button
                     type="button"
@@ -1118,7 +1274,7 @@ function WorkspaceApp() {
                     className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-red-50 hover:text-red-700 border border-slate-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
                   >
                     <LogOut className="w-3 h-3 shrink-0" />
-                    <span>Sign Out</span>
+                    <span>ออกจากระบบ</span>
                   </button>
                 </div>
               </div>
@@ -1167,13 +1323,13 @@ function WorkspaceApp() {
               </aside>
 
           {/* Main Workspace Area */}
-          <main className="flex-1 min-w-0 space-y-2.5 sm:space-y-5">
+          <main className="flex-1 min-w-0 space-y-3 sm:space-y-4 pb-28">
             {incomingShareId ? (
               /* Shared Link Viewer */
               shareLoadError ? (
                 <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
                   <h2 className="text-base font-semibold text-slate-900">
-                    Shared Trip Unavailable
+                    ไม่พบทริปที่แชร์มา
                   </h2>
                   <p className="mt-1.5 text-sm text-slate-600">{shareLoadError}</p>
                   <button
@@ -1181,12 +1337,12 @@ function WorkspaceApp() {
                     onClick={exitSharedLinkView}
                     className="mt-4 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
                   >
-                    Back to My Trips
+                    กลับไปหน้าทริปของฉัน
                   </button>
                 </div>
               ) : !sharedSnapshot ? (
                 <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-                  Loading shared trip…
+                  กำลังโหลดทริปที่แชร์มา…
                 </div>
               ) : (
                 <>
@@ -1201,7 +1357,7 @@ function WorkspaceApp() {
                       <div className="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
                         <div className="min-w-0">
                           <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 leading-[1.5] truncate">
-                            <span>Shared by {sharedSnapshot.trip.ownerDisplayName}</span>
+                            <span>แชร์โดย {sharedSnapshot.trip.ownerDisplayName}</span>
                             <span aria-hidden="true">·</span>
                             <span>{sharedSnapshot.trip.destination}</span>
                           </div>
@@ -1214,7 +1370,7 @@ function WorkspaceApp() {
                               )}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span>{sharedSnapshot.trip.dayCount}d</span>
+                            <span>{sharedSnapshot.trip.dayCount} วัน</span>
                           </div>
                           <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight leading-[1.4] pt-0.5 line-clamp-1">
                             {sharedSnapshot.trip.title}
@@ -1226,7 +1382,7 @@ function WorkspaceApp() {
                             onClick={exitSharedLinkView}
                             className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-lg transition-colors whitespace-nowrap"
                           >
-                            Close
+                            ปิด
                           </button>
                           <button
                             type="button"
@@ -1236,7 +1392,7 @@ function WorkspaceApp() {
                           >
                             <CopyPlus className="w-3.5 h-3.5" />
                             <span>
-                              {isCloningShare ? 'Saving…' : 'Save Copy'}
+                              {isCloningShare ? 'กำลังบันทึก…' : 'คัดลอกเก็บไว้'}
                             </span>
                           </button>
                         </div>
@@ -1258,52 +1414,200 @@ function WorkspaceApp() {
                 </>
               )
             ) : !activeTrip ? (
-              /* Empty Account State */
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
-                  <div className="md:col-span-7 p-8 flex flex-col justify-center">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center mb-4">
-                      <FolderOpen className="w-5 h-5" />
-                    </div>
-                    <h2 className="text-xl font-bold text-slate-900">
-                      {activeCollectionTab === 'mine'
-                        ? 'No trips yet'
-                        : 'No shared trips yet'}
-                    </h2>
-                    <div className="mt-6">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTrip(null);
-                          setTripModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>New Trip</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="md:col-span-5 min-h-[240px]">
-                    <img
-                      src={COVER_IMAGES.kyoto.src}
-                      alt={COVER_IMAGES.kyoto.alt}
-                      className="w-full h-full object-cover"
-                    />
+              /* Main App Home Page — All Trip Banners */
+              !tripsLoaded ? (
+                <div className="space-y-4">
+                  <div className="h-8 w-40 rounded-xl bg-[#E8EBF5] animate-pulse" />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="h-44 rounded-3xl bg-[#E8EBF5] animate-pulse" />
+                    <div className="h-44 rounded-3xl bg-[#E8EBF5] animate-pulse" />
                   </div>
                 </div>
-              </div>
+              ) : visibleOwnedTrips.length === 0 && visibleSharedTrips.length === 0 ? (
+                <div className="bg-white border border-[#E6E8F2] rounded-3xl overflow-hidden shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+                  <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
+                    <div className="md:col-span-7 p-8 flex flex-col justify-center">
+                      <div className="w-12 h-12 rounded-2xl bg-[#EEF1FF] text-[#4255BD] flex items-center justify-center mb-4">
+                        <FolderOpen className="w-6 h-6" />
+                      </div>
+                      <h2 className="text-2xl font-bold text-[#222638]">ยังไม่มีทริป</h2>
+                      <div className="mt-6">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTrip(null);
+                            setTripModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-2 min-h-[46px] px-5 text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl shadow-sm transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>สร้างทริปใหม่</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="md:col-span-5 min-h-[240px]">
+                      <img
+                        src={COVER_IMAGES.kyoto.src}
+                        alt={COVER_IMAGES.kyoto.alt}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#222638]">
+                        ทริปทั้งหมด
+                      </h1>
+                      <p className="text-sm text-[#6B738C] tabular-nums">
+                        {visibleOwnedTrips.length + visibleSharedTrips.length} ทริป
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTrip(null);
+                        setTripModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 min-h-[44px] px-4 text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>สร้างทริปใหม่</span>
+                    </button>
+                  </div>
+
+                  {(() => {
+                    const renderTripBanner = (trip: Trip, shared: boolean) => {
+                      const canEditThisTrip =
+                        !shared ||
+                        Boolean(userEmail && trip.editorEmails.includes(userEmail));
+                      return (
+                        <button
+                          key={trip.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveCollectionTab(shared ? 'shared' : 'mine');
+                            setSelectedTripId(trip.id);
+                          }}
+                          className="group relative w-full h-44 sm:h-52 rounded-3xl overflow-hidden border border-[#E6E8F2] bg-[#2D3350] text-white text-left shadow-[0_6px_24px_rgba(40,48,88,0.08)] hover:shadow-[0_12px_30px_rgba(40,48,88,0.14)] active:scale-[0.99] transition-all cursor-pointer"
+                        >
+                          <img
+                            src={COVER_IMAGES[trip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
+                            alt={trip.destination}
+                            className="w-full h-full object-cover opacity-80 transition-transform duration-300 group-hover:scale-[1.03]"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#1B2038]/90 via-[#1B2038]/38 to-[#1B2038]/12 p-4 sm:p-5 flex flex-col justify-between">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {shared ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F1ECFF]/92 text-[#4C328E] text-[11px] font-semibold backdrop-blur-xs truncate max-w-[190px]">
+                                    <Users className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">
+                                      {trip.ownerName} · {canEditThisTrip ? 'แก้ไขได้' : 'ดูอย่างเดียว'}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/20 text-white text-[11px] font-semibold backdrop-blur-xs tabular-nums">
+                                    {trip.dayCount} วัน
+                                  </span>
+                                )}
+                                {!shared && trip.sharedEmails.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#EEF1FF]/90 text-[#2F3E8E] text-[11px] font-semibold backdrop-blur-xs tabular-nums">
+                                    <Users className="w-3 h-3" />
+                                    {trip.sharedEmails.length}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="w-9 h-9 rounded-full bg-white/20 group-hover:bg-white/30 backdrop-blur-xs flex items-center justify-center shrink-0 transition-colors">
+                                <ChevronRight className="w-5 h-5 text-white" />
+                              </span>
+                            </div>
+
+                            <div className="min-w-0">
+                              <div className="text-xs text-slate-200 flex items-center gap-1.5 truncate">
+                                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{trip.destination}</span>
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-200/90 font-mono tabular-nums flex items-center gap-1.5">
+                                <Calendar className="w-3 h-3 shrink-0" />
+                                <span className="truncate">
+                                  {formatDateRange(trip.startDate, trip.endDate)}
+                                </span>
+                                {shared && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-sans">{trip.dayCount} วัน</span>
+                                  </>
+                                )}
+                              </div>
+                              <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight leading-tight line-clamp-1">
+                                {trip.title}
+                              </h2>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    };
+
+                    return (
+                      <div className="space-y-6">
+                        {visibleOwnedTrips.length > 0 && (
+                          <section className="space-y-3">
+                            <div className="flex items-center gap-2">
+                              <FolderOpen className="w-4 h-4 text-[#5B6FE0]" />
+                              <h2 className="text-sm font-bold text-[#2A2F45]">ทริปของฉัน</h2>
+                              <span className="px-2 py-0.5 rounded-full bg-[#EEF1FF] text-[#2F3E8E] text-[11px] font-bold tabular-nums">
+                                {visibleOwnedTrips.length}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {visibleOwnedTrips.map((trip) => renderTripBanner(trip, false))}
+                            </div>
+                          </section>
+                        )}
+
+                        {visibleSharedTrips.length > 0 && (
+                          <section className="space-y-3">
+                            <div className="flex items-center gap-2">
+                              <Users className="w-4 h-4 text-[#6C52BD]" />
+                              <h2 className="text-sm font-bold text-[#2A2F45]">ที่แชร์มา</h2>
+                              <span className="px-2 py-0.5 rounded-full bg-[#F1ECFF] text-[#4C328E] text-[11px] font-bold tabular-nums">
+                                {visibleSharedTrips.length}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {visibleSharedTrips.map((trip) => renderTripBanner(trip, true))}
+                            </div>
+                          </section>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )
             ) : (
               /* Active Trip Workspace */
               <>
-                {/* Trip Cover Banner (compact on iPhone so timetable fits in single screen) */}
-                <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-900 text-white">
+                {/* Trip Cover Banner */}
+                <div className="relative rounded-3xl overflow-hidden border border-[#E6E8F2] bg-[#2D3350] text-white shadow-[0_6px_24px_rgba(40,48,88,0.08)]">
                   <img
                     src={COVER_IMAGES[activeTrip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
                     alt={activeTrip.destination}
-                    className="w-full h-28 sm:h-48 object-cover opacity-65"
+                    className="w-full h-32 sm:h-48 object-cover opacity-72"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-3 sm:p-6 flex flex-col justify-end">
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#1E233B]/88 via-[#1E233B]/35 to-[#1E233B]/15 p-3.5 sm:p-6 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTripId(null)}
+                        className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                        <span>ทริปทั้งหมด</span>
+                      </button>
+                    </div>
                     <div className="flex items-end justify-between gap-2 sm:gap-4">
                       <div className="min-w-0">
                         <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 sm:gap-2 leading-[1.5] truncate">
@@ -1326,7 +1630,7 @@ function WorkspaceApp() {
                             {formatDateRange(activeTrip.startDate, activeTrip.endDate)}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span>{activeTrip.dayCount}d</span>
+                          <span>{activeTrip.dayCount} วัน</span>
                         </div>
                         <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight leading-[1.4] pt-0.5 line-clamp-1">
                           {activeTrip.title}
@@ -1345,11 +1649,11 @@ function WorkspaceApp() {
                             <button
                               type="button"
                               onClick={() => setShareModalOpen(true)}
-                              className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 text-xs font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
                             >
                               <Share2 className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">
-                                Share
+                                แชร์
                                 {activeTrip.sharedEmails.length > 0
                                   ? ` (${activeTrip.sharedEmails.length})`
                                   : ''}
@@ -1361,18 +1665,18 @@ function WorkspaceApp() {
                                 setEditingTrip(activeTrip);
                                 setTripModalOpen(true);
                               }}
-                              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-lg transition-colors whitespace-nowrap"
-                              aria-label="Edit trip"
+                              className="inline-flex items-center gap-1 min-h-[38px] px-2.5 sm:px-3.5 text-xs font-medium text-white bg-white/18 hover:bg-white/28 backdrop-blur-xs rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
+                              aria-label="แก้ไขทริป"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Edit</span>
+                              <span className="hidden sm:inline">แก้ไข</span>
                             </button>
                             {!confirmDeleteTrip ? (
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteTrip(true)}
-                                className="p-1.5 sm:p-2 text-white/80 hover:text-white bg-white/15 hover:bg-red-600/80 backdrop-blur-xs rounded-lg transition-colors"
-                                aria-label="Delete trip"
+                                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-white/85 hover:text-white bg-white/18 hover:bg-[#C94B69]/90 backdrop-blur-xs rounded-2xl transition-colors cursor-pointer"
+                                aria-label="ลบทริป"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1383,14 +1687,14 @@ function WorkspaceApp() {
                                   onClick={() => void handleDeleteTrip()}
                                   className="text-[11px] sm:text-xs font-semibold text-red-200 hover:text-white whitespace-nowrap"
                                 >
-                                  Delete
+                                  ลบ
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteTrip(false)}
                                   className="text-[11px] sm:text-xs text-slate-300 hover:text-white"
                                 >
-                                  Cancel
+                                  ยกเลิก
                                 </button>
                               </div>
                             )}
@@ -1399,7 +1703,7 @@ function WorkspaceApp() {
                         {!isOwner && (
                           <div className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] sm:text-xs text-white/90 bg-white/15 backdrop-blur-xs rounded-lg whitespace-nowrap">
                             <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                            <span>{isEditor ? 'Can Edit' : 'View Only'}</span>
+                            <span>{isEditor ? 'แก้ไขได้' : 'ดูอย่างเดียว'}</span>
                           </div>
                         )}
                       </div>
@@ -1407,41 +1711,12 @@ function WorkspaceApp() {
                   </div>
                 </div>
 
-                {/* Workspace Mode Switcher: Timetable | Trip Album */}
-                <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1 w-fit">
-                  <button
-                    type="button"
-                    onClick={() => setWorkspaceTab('timetable')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                      workspaceTab === 'timetable'
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>Timetable</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWorkspaceTab('album')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                      workspaceTab === 'album'
-                        ? 'bg-blue-700 text-white'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Images className="w-3.5 h-3.5" />
-                    <span>
-                      Album{albumPhotos.length > 0 ? ` (${albumPhotos.length})` : ''}
-                    </span>
-                  </button>
-                </div>
-
                 {workspaceTab === 'album' ? (
                   <TripAlbumView
                     photos={albumPhotos}
                     dayCount={activeTrip.dayCount}
                     canEdit={isEditor}
+                    externalUploadSignal={albumUploadSignal}
                     onUploadPhoto={async (input) => {
                       if (!user) throw new Error('Sign in required.');
                       return uploadTripAlbumPhoto(activeTrip.id, user.uid, input);
@@ -1453,10 +1728,86 @@ function WorkspaceApp() {
                       await deleteTripAlbumPhoto(activeTrip.id, photoId);
                     }}
                   />
+                ) : workspaceTab === 'transport' ? (
+                  <TransportView
+                    trip={activeTrip}
+                    flights={flights}
+                    currentUserUid={user?.uid || ''}
+                    canEdit={isEditor}
+                    addFlightSignal={transportAddSignal}
+                    onNotify={showToast}
+                  />
+                ) : workspaceTab === 'hotel' ? (
+                  <HotelView
+                    trip={activeTrip}
+                    stops={stops}
+                    photosByStopId={Object.fromEntries(
+                      Object.entries(photosByStopId).map(([stopId, dataUrl]) => [
+                        stopId,
+                        { id: stopId, tripId: activeTrip.id, stopId, dataUrl } satisfies StopPhoto,
+                      ])
+                    )}
+                    canEdit={isEditor}
+                    onEditStop={(stop) => {
+                      setEditingStop(stop);
+                      setStopModalPreset(null);
+                      setStopModalDefaultDay(stop.dayNumber);
+                      setStopModalOpen(true);
+                    }}
+                    onAddStay={(preset, prefill) => {
+                      const targetDay =
+                        prefill?.suggestedDay || (selectedDay === 'all' ? 1 : selectedDay);
+                      setEditingStop(null);
+                      setStopModalDefaultDay(targetDay);
+                      setStopModalPreset({
+                        dayNumber: targetDay,
+                        startTime: preset === 'checkout' ? '11:00' : '15:00',
+                        endTime: preset === 'checkout' ? '11:30' : '16:00',
+                        isBackup: false,
+                        category: 'lodging',
+                        highlightPreset: preset === 'lodging' ? undefined : preset,
+                        prefillPlace: prefill
+                          ? {
+                              placeName: prefill.placeName,
+                              formattedAddress: prefill.formattedAddress,
+                              hasCoords: prefill.hasCoords,
+                              lat: prefill.lat,
+                              lng: prefill.lng,
+                              mapsUrl: prefill.mapsUrl,
+                            }
+                          : undefined,
+                      });
+                      setStopModalOpen(true);
+                    }}
+                    onOpenDay={(dayNumber) => {
+                      setSelectedDay(dayNumber);
+                      setWorkspaceTab('timetable');
+                    }}
+                  />
+                ) : workspaceTab === 'budget' ? (
+                  <BudgetView
+                    trip={activeTrip}
+                    expenses={expenses}
+                    budgetSettings={budgetSettings}
+                    currentUserUid={user?.uid || ''}
+                    currentUserName={currentUserName}
+                    canEdit={isEditor}
+                    addExpenseSignal={budgetAddSignal}
+                    onNotify={showToast}
+                  />
                 ) : (
                   /* Full-Width Timetable & Day Map Workspace */
                   <TimetableView
                     stops={allSourceStops}
+                    expensesByStopId={expensesByStopId}
+                    dayHeaders={dayHeaders}
+                    onSaveDayHeader={
+                      isEditor
+                        ? async (dayNumber, title) => {
+                            await saveTripDayHeader(activeTrip.id, dayNumber, title);
+                          }
+                        : undefined
+                    }
                     dayCount={activeTrip.dayCount}
                     startDate={activeTrip.startDate}
                     selectedDay={selectedDay}
@@ -1464,6 +1815,13 @@ function WorkspaceApp() {
                     selectedStopId={selectedStopId}
                     onSelectStop={setSelectedStopId}
                     canEdit={isEditor}
+                    viewMode={planViewMode}
+                    onViewModeChange={setPlanViewMode}
+                    editMode={planEditMode}
+                    onEditModeChange={setPlanEditMode}
+                    insertMode={planInsertMode}
+                    onInsertModeChange={setPlanInsertMode}
+                    hideFab
                     onAddStop={(day, preset) => {
                       setEditingStop(null);
                       setStopModalDefaultDay(day);
@@ -1540,6 +1898,194 @@ function WorkspaceApp() {
                     onMoveStopToEmptyDay={handleMoveStopToEmptyDay}
                   />
                 )}
+
+                {/* Unified Floating Bottom Dock + Action Button */}
+                {dockFabOpen && (
+                  <div
+                    className="fixed inset-0 z-30"
+                    aria-hidden="true"
+                    onClick={() => setDockFabOpen(false)}
+                  />
+                )}
+                <div className="fixed bottom-[max(0.85rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 max-w-[calc(100vw-0.75rem)]">
+                  <nav
+                    aria-label="หมวดหมู่ทริป"
+                    className="flex items-center gap-0.5 sm:gap-1 p-1 sm:p-1.5 rounded-full bg-white/90 backdrop-blur-xl border border-[#E2E5F2] shadow-[0_12px_36px_rgba(38,46,84,0.14)] overflow-x-auto no-scrollbar"
+                  >
+                    {(
+                      [
+                        { id: 'timetable', label: 'แผน', Icon: Calendar, activeBg: 'bg-[#EEF1FF] text-[#2F3E8E]' },
+                        { id: 'transport', label: 'เดินทาง', Icon: Plane, activeBg: 'bg-[#E7F6F9] text-[#155A6B]' },
+                        { id: 'hotel', label: 'ที่พัก', Icon: BedDouble, activeBg: 'bg-[#F1ECFF] text-[#4C328E]' },
+                        { id: 'budget', label: 'งบ', Icon: Wallet, activeBg: 'bg-[#E5F6EE] text-[#17553B]' },
+                        { id: 'album', label: 'อัลบั้ม', Icon: Images, activeBg: 'bg-[#FDECEF] text-[#8F243E]' },
+                      ] as const
+                    ).map(({ id, label, Icon, activeBg }) => {
+                      const active = workspaceTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setDockFabOpen(false);
+                            setPlanInsertMode(false);
+                            setPlanEditMode(false);
+                            setWorkspaceTab(id);
+                          }}
+                          className={`min-h-[44px] min-w-[52px] sm:min-w-[74px] px-2 sm:px-3.5 rounded-full flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                            active
+                              ? activeBg
+                              : 'text-[#666E88] hover:text-[#222638] hover:bg-[#F5F6FB]'
+                          }`}
+                        >
+                          <Icon className="w-[17px] h-[17px] shrink-0" />
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {isEditor && (
+                    <div className="relative shrink-0">
+                      {dockFabOpen && workspaceTab === 'timetable' && planViewMode === 'list' && !planEditMode && !planInsertMode && (
+                        <div className="animate-dock-menu absolute bottom-[calc(100%+0.65rem)] right-0 flex flex-col items-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDockFabOpen(false);
+                              setPlanEditMode(false);
+                              const dayStops =
+                                selectedDay === 'all'
+                                  ? allSourceStops
+                                  : allSourceStops.filter((s) => s.dayNumber === selectedDay);
+                              if (dayStops.length === 0) {
+                                setEditingStop(null);
+                                setStopModalPreset(null);
+                                setStopModalDefaultDay(selectedDay === 'all' ? 1 : selectedDay);
+                                setStopModalOpen(true);
+                              } else {
+                                setPlanInsertMode(true);
+                              }
+                            }}
+                            className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#EEF1FF] transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <span className="text-sm font-semibold text-[#222638]">เพิ่มสถานที่</span>
+                            <span className="w-9 h-9 rounded-full bg-[#5B6FE0] text-white flex items-center justify-center">
+                              <Plus className="w-4 h-4" />
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDockFabOpen(false);
+                              setPlanInsertMode(false);
+                              setPlanEditMode(true);
+                            }}
+                            className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#F5F6FB] transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <span className="text-sm font-semibold text-[#222638]">แก้ไข</span>
+                            <span className="w-9 h-9 rounded-full bg-[#3A4366] text-white flex items-center justify-center">
+                              <Edit3 className="w-4 h-4" />
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (workspaceTab === 'timetable') {
+                            if (planViewMode === 'map') {
+                              setEditingStop(null);
+                              setStopModalPreset(null);
+                              setStopModalDefaultDay(selectedDay === 'all' ? 1 : selectedDay);
+                              setStopModalOpen(true);
+                              return;
+                            }
+                            if (planEditMode) {
+                              setPlanEditMode(false);
+                              return;
+                            }
+                            if (planInsertMode) {
+                              setPlanInsertMode(false);
+                              return;
+                            }
+                            setDockFabOpen((prev) => !prev);
+                            return;
+                          }
+                          if (workspaceTab === 'transport') {
+                            setTransportAddSignal((n) => n + 1);
+                            return;
+                          }
+                          if (workspaceTab === 'hotel') {
+                            const targetDay = selectedDay === 'all' ? 1 : selectedDay;
+                            setEditingStop(null);
+                            setStopModalDefaultDay(targetDay);
+                            setStopModalPreset({
+                              dayNumber: targetDay,
+                              startTime: '15:00',
+                              endTime: '16:00',
+                              isBackup: false,
+                              category: 'lodging',
+                              highlightPreset: 'checkin',
+                            });
+                            setStopModalOpen(true);
+                            return;
+                          }
+                          if (workspaceTab === 'budget') {
+                            setBudgetAddSignal((n) => n + 1);
+                            return;
+                          }
+                          if (workspaceTab === 'album') {
+                            setAlbumUploadSignal((n) => n + 1);
+                          }
+                        }}
+                        aria-label={
+                          workspaceTab === 'timetable' && planEditMode
+                            ? 'เสร็จสิ้นการแก้ไข'
+                            : workspaceTab === 'timetable' && planInsertMode
+                              ? 'ยกเลิกการแทรก'
+                              : workspaceTab === 'transport'
+                                ? 'เพิ่มเที่ยวบิน'
+                                : workspaceTab === 'budget'
+                                  ? 'เพิ่มค่าใช้จ่าย'
+                                  : workspaceTab === 'hotel'
+                                    ? 'เพิ่มที่พัก'
+                                    : workspaceTab === 'album'
+                                      ? 'อัปโหลดรูป'
+                                      : 'จัดการ'
+                        }
+                        className={`w-[58px] h-[58px] rounded-full shadow-[0_12px_32px_rgba(91,111,224,0.34)] flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                          workspaceTab === 'timetable' && planEditMode
+                            ? 'bg-[#6CC49B] text-white'
+                            : workspaceTab === 'timetable' && planInsertMode
+                              ? 'bg-[#464E6B] text-white'
+                              : dockFabOpen
+                                ? 'bg-[#3A4366] text-white'
+                                : 'bg-[#5B6FE0] hover:bg-[#4E61CC] text-white'
+                        }`}
+                      >
+                        {workspaceTab === 'timetable' && planEditMode ? (
+                          <Check className="w-6 h-6" />
+                        ) : workspaceTab === 'timetable' && planInsertMode ? (
+                          <X className="w-6 h-6" />
+                        ) : (
+                          <Plus
+                            className={`w-6 h-6 transition-transform duration-200 ${
+                              dockFabOpen ? 'rotate-45' : 'rotate-0'
+                            }`}
+                          />
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {toastMsg && (
+                  <div className="fixed bottom-[max(5.5rem,calc(env(safe-area-inset-bottom)+4.8rem))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#2B324E]/92 backdrop-blur-md text-white text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap animate-dock-menu pointer-events-none">
+                    {toastMsg}
+                  </div>
+                )}
               </>
             )}
           </main>
@@ -1569,6 +2115,10 @@ function WorkspaceApp() {
             initialStop={editingStop}
             initialSlotPreset={stopModalPreset}
             initialUploadedPhoto={editingStop ? photosByStopId[editingStop.id] : ''}
+            initialExpense={editingStop ? expensesByStopId[editingStop.id] ?? null : null}
+            defaultCurrency={budgetSettings?.currency || 'THB'}
+            tripMembers={tripMembers}
+            currentUserName={currentUserName}
             savedLocations={savedLocations}
             onSaveLocation={
               user
@@ -1590,6 +2140,18 @@ function WorkspaceApp() {
               setStopModalPreset(null);
             }}
             onSave={handleSaveStop}
+            onDeleteStop={(stop) => void handleDeleteStop(stop)}
+            onAddBackupFromEdit={(stop) => {
+              setEditingStop(null);
+              setStopModalDefaultDay(stop.dayNumber);
+              setStopModalPreset({
+                dayNumber: stop.dayNumber,
+                startTime: stop.startTime,
+                endTime: stop.endTime,
+                isBackup: true,
+              });
+              setStopModalOpen(true);
+            }}
           />
 
           <TravelModal

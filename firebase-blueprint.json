@@ -191,6 +191,10 @@
           "type": "string",
           "maxLength": 600
         },
+        "openingHours": {
+          "type": "string",
+          "maxLength": 500
+        },
         "isBackup": {
           "type": "boolean"
         },
@@ -490,6 +494,10 @@
           "type": "string",
           "maxLength": 600
         },
+        "openingHours": {
+          "type": "string",
+          "maxLength": 500
+        },
         "isBackup": {
           "type": "boolean"
         },
@@ -631,6 +639,269 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TripExpense": {
+      "title": "TripExpense",
+      "description": "Budget expense item belonging to a trip.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["THB", "JPY", "USD", "EUR", "GBP", "KRW", "SGD"],
+          "maxLength": 8
+        },
+        "category": {
+          "type": "string",
+          "enum": ["stay", "food", "transit", "tickets", "shopping", "other"],
+          "maxLength": 20
+        },
+        "dayNumber": {
+          "type": "integer"
+        },
+        "paidBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "stopId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "splitMethod": {
+          "type": "string",
+          "enum": ["equal", "selected", "custom"],
+          "maxLength": 16
+        },
+        "splitMembers": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "customSplits": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "amount": { "type": "number" }
+            },
+            "required": ["name", "amount"]
+          }
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tripId",
+        "title",
+        "amount",
+        "currency",
+        "category",
+        "dayNumber",
+        "paidBy",
+        "notes",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripBudgetSettings": {
+      "title": "TripBudgetSettings",
+      "description": "Shared budget goal and currency settings for a trip.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetAmount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["THB", "JPY", "USD", "EUR", "GBP", "KRW", "SGD"],
+          "maxLength": 8
+        },
+        "memberNames": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tripId", "targetAmount", "currency", "updatedAt"]
+    },
+    "TripFlight": {
+      "title": "TripFlight",
+      "description": "Flight or major transport booking record belonging to a trip.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "airline": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "flightNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "fromAirport": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "toAirport": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "departDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "departTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^(([01]\\d|2[0-3]):[0-5]\\d)?$"
+        },
+        "arriveDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "arriveTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^(([01]\\d|2[0-3]):[0-5]\\d)?$"
+        },
+        "bookingRef": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "seat": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "terminal": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "baggage": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tripId",
+        "airline",
+        "flightNumber",
+        "fromAirport",
+        "toAirport",
+        "departDate",
+        "departTime",
+        "arriveDate",
+        "arriveTime",
+        "bookingRef",
+        "seat",
+        "terminal",
+        "baggage",
+        "notes",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripDayHeader": {
+      "title": "TripDayHeader",
+      "description": "Custom editable title/header for a specific day of a trip.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayNumber": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tripId", "dayNumber", "title", "updatedAt"]
     }
   },
   "firestore": {
@@ -657,6 +928,22 @@
     "/trips/{tripId}/album/{photoId}": {
       "schema": { "$ref": "#/entities/TripAlbumPhoto" },
       "description": "Trip album photos such as train timetables, town maps, and tickets belonging to a parent trip."
+    },
+    "/trips/{tripId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/TripExpense" },
+      "description": "Shared budget expense items belonging to a parent trip."
+    },
+    "/trips/{tripId}/budgetSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/TripBudgetSettings" },
+      "description": "Shared budget target and currency settings for a parent trip."
+    },
+    "/trips/{tripId}/flights/{flightId}": {
+      "schema": { "$ref": "#/entities/TripFlight" },
+      "description": "Flight and major transport records belonging to a parent trip."
+    },
+    "/trips/{tripId}/dayHeaders/{dayId}": {
+      "schema": { "$ref": "#/entities/TripDayHeader" },
+      "description": "Custom editable day headers belonging to a parent trip."
     },
     "/sharedTrips/{shareId}": {
       "schema": { "$ref": "#/entities/SharedTrip" },
