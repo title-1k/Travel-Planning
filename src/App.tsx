@@ -10,7 +10,6 @@ import {
   Edit3,
   FolderOpen,
   Home,
-  Images,
   LogOut,
   MapPin,
   Menu,
@@ -35,8 +34,7 @@ import { StopModal, type StopExpenseDraft, type StopSlotPreset } from './compone
 import { TimetableView } from './components/TimetableView';
 import { TransportView } from './components/TransportView';
 import { TravelModal, type TravelPairSelection } from './components/TravelModal';
-import { TripAlbumView } from './components/TripAlbumView';
-import { TripModal } from './components/TripModal';
+import { TripModal, type TripMemberUpdatePayload } from './components/TripModal';
 import { collectTripMemberNames } from './lib/expenseSplit';
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
@@ -52,7 +50,6 @@ import {
   cloneSharedTripToUser,
   createTrip,
   deleteTrip,
-  deleteTripAlbumPhoto,
   deleteTripExpense,
   deleteTripStop,
   deleteUserSavedLocation,
@@ -61,11 +58,12 @@ import {
   moveStopToEmptyDay,
   publishOrSyncShareLink,
   reorderTimetableStops,
+  saveTripBudgetSettings,
   saveTripDayHeader,
+  saveTripMembersAndRenameExpenses,
   saveUserLocation,
   subscribeOwnedTrips,
   subscribeSharedTrips,
-  subscribeTripAlbum,
   subscribeTripBudgetSettings,
   subscribeTripDayHeaders,
   subscribeTripExpenses,
@@ -75,12 +73,10 @@ import {
   subscribeUserSavedLocations,
   switchSlotPrimaryStop,
   syncUserProfile,
-  updateTripAlbumPhotoMeta,
   updateTripCollaborators,
   updateTripDetails,
   updateTripExpense,
   updateTripStop,
-  uploadTripAlbumPhoto,
   type AddTripStopOptions,
   type CreateTripInput,
   type ReorderStopOptions,
@@ -96,7 +92,6 @@ import {
   type SharedTripStop,
   type StopPhoto,
   type Trip,
-  type TripAlbumPhoto,
   type TripBudgetSettings,
   type TripExpense,
   type TripFlight,
@@ -133,14 +128,13 @@ function WorkspaceApp() {
   const [stops, setStops] = useState<TripStop[]>([]);
   const [stopsLoadedTripId, setStopsLoadedTripId] = useState<string | null>(null);
   const [photosByStopId, setPhotosByStopId] = useState<Record<string, string>>({});
-  const [albumPhotos, setAlbumPhotos] = useState<TripAlbumPhoto[]>([]);
   const [expenses, setExpenses] = useState<TripExpense[]>([]);
   const [budgetSettings, setBudgetSettings] = useState<TripBudgetSettings | null>(null);
   const [flights, setFlights] = useState<TripFlight[]>([]);
   const [dayHeaders, setDayHeaders] = useState<Record<number, string>>({});
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   const [workspaceTab, setWorkspaceTab] = useState<
-    'timetable' | 'transport' | 'hotel' | 'budget' | 'album'
+    'timetable' | 'transport' | 'hotel' | 'budget'
   >('timetable');
   const [planViewMode, setPlanViewMode] = useState<'list' | 'map'>('list');
   const [planEditMode, setPlanEditMode] = useState(false);
@@ -148,7 +142,6 @@ function WorkspaceApp() {
   const [dockFabOpen, setDockFabOpen] = useState(false);
   const [transportAddSignal, setTransportAddSignal] = useState(0);
   const [budgetAddSignal, setBudgetAddSignal] = useState(0);
-  const [albumUploadSignal, setAlbumUploadSignal] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((msg: string) => {
@@ -227,7 +220,6 @@ function WorkspaceApp() {
         setStops([]);
         setStopsLoadedTripId(null);
         setPhotosByStopId({});
-        setAlbumPhotos([]);
         setExpenses([]);
         setBudgetSettings(null);
         setFlights([]);
@@ -464,7 +456,6 @@ function WorkspaceApp() {
       setStops([]);
       setStopsLoadedTripId(null);
       setPhotosByStopId({});
-      setAlbumPhotos([]);
       setExpenses([]);
       setBudgetSettings(null);
       setFlights([]);
@@ -488,13 +479,6 @@ function WorkspaceApp() {
       (nextPhotos) => setPhotosByStopId(nextPhotos),
       () => {
         setPhotosByStopId({});
-      }
-    );
-    const unsubAlbum = subscribeTripAlbum(
-      activeTripId,
-      (nextAlbum) => setAlbumPhotos(nextAlbum),
-      () => {
-        setAlbumPhotos([]);
       }
     );
     const unsubExpenses = subscribeTripExpenses(
@@ -528,7 +512,6 @@ function WorkspaceApp() {
     return () => {
       unsubStops();
       unsubPhotos();
-      unsubAlbum();
       unsubExpenses();
       unsubBudget();
       unsubFlights();
@@ -574,7 +557,6 @@ function WorkspaceApp() {
     setSharedTrips([]);
     setStops([]);
     setPhotosByStopId({});
-    setAlbumPhotos([]);
     setSavedLocations([]);
     setSelectedTripId(null);
     setSharedSnapshot(null);
@@ -587,13 +569,33 @@ function WorkspaceApp() {
     }
   };
 
-  const handleSaveTrip = async (input: CreateTripInput) => {
+  const handleSaveTrip = async (
+    input: CreateTripInput,
+    memberData?: TripMemberUpdatePayload
+  ) => {
     if (!user) return;
     if (editingTrip) {
       await updateTripDetails(editingTrip.id, input, stops, user.uid);
+      if (memberData && memberData.members.length > 0) {
+        const isCurrentTrip = activeTrip?.id === editingTrip.id;
+        const updatedCount = await saveTripMembersAndRenameExpenses(
+          editingTrip.id,
+          isCurrentTrip ? budgetSettings?.targetAmount || 0 : 0,
+          isCurrentTrip ? budgetSettings?.currency || 'THB' : 'THB',
+          memberData.members,
+          memberData.renameMap,
+          isCurrentTrip ? expenses : []
+        );
+        if (updatedCount > 0) {
+          showToast(`อัปเดตชื่อสมาชิกใน ${updatedCount} รายการแล้ว`);
+        }
+      }
     } else {
       const newId = await createTrip(user, input);
       ensuredMilestonesRef.current.add(newId);
+      if (memberData && memberData.members.length > 0) {
+        await saveTripBudgetSettings(newId, 0, 'THB', memberData.members);
+      }
       setActiveCollectionTab('mine');
       setSelectedTripId(newId);
     }
@@ -608,7 +610,6 @@ function WorkspaceApp() {
     setSelectedTripId(null);
     setStops([]);
     setPhotosByStopId({});
-    setAlbumPhotos([]);
     await new Promise((resolve) => setTimeout(resolve, 60));
     try {
       await deleteTrip(targetTrip.id, targetStops, targetTrip.shareId);
@@ -1595,9 +1596,9 @@ function WorkspaceApp() {
                   <img
                     src={COVER_IMAGES[activeTrip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
                     alt={activeTrip.destination}
-                    className="w-full h-32 sm:h-48 object-cover opacity-72"
+                    className="absolute inset-0 w-full h-full object-cover opacity-72"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#1E233B]/88 via-[#1E233B]/35 to-[#1E233B]/15 p-3.5 sm:p-6 flex flex-col justify-between">
+                  <div className="relative z-10 min-h-[156px] sm:min-h-[188px] bg-gradient-to-t from-[#1E233B]/88 via-[#1E233B]/35 to-[#1E233B]/20 p-3.5 sm:p-5 flex flex-col justify-between gap-4">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
@@ -1711,24 +1712,7 @@ function WorkspaceApp() {
                   </div>
                 </div>
 
-                {workspaceTab === 'album' ? (
-                  <TripAlbumView
-                    photos={albumPhotos}
-                    dayCount={activeTrip.dayCount}
-                    canEdit={isEditor}
-                    externalUploadSignal={albumUploadSignal}
-                    onUploadPhoto={async (input) => {
-                      if (!user) throw new Error('Sign in required.');
-                      return uploadTripAlbumPhoto(activeTrip.id, user.uid, input);
-                    }}
-                    onUpdatePhotoMeta={async (photoId, input) => {
-                      await updateTripAlbumPhotoMeta(activeTrip.id, photoId, input);
-                    }}
-                    onDeletePhoto={async (photoId) => {
-                      await deleteTripAlbumPhoto(activeTrip.id, photoId);
-                    }}
-                  />
-                ) : workspaceTab === 'transport' ? (
+                {workspaceTab === 'transport' ? (
                   <TransportView
                     trip={activeTrip}
                     flights={flights}
@@ -1899,7 +1883,7 @@ function WorkspaceApp() {
                   />
                 )}
 
-                {/* Unified Floating Bottom Dock + Action Button */}
+                {/* Unified Enlarged Floating Bottom Dock with Center Edit Tab */}
                 {dockFabOpen && (
                   <div
                     className="fixed inset-0 z-30"
@@ -1907,18 +1891,15 @@ function WorkspaceApp() {
                     onClick={() => setDockFabOpen(false)}
                   />
                 )}
-                <div className="fixed bottom-[max(0.85rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 max-w-[calc(100vw-0.75rem)]">
+                <div className="fixed bottom-[max(0.9rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] max-w-[440px] sm:max-w-[560px]">
                   <nav
                     aria-label="หมวดหมู่ทริป"
-                    className="flex items-center gap-0.5 sm:gap-1 p-1 sm:p-1.5 rounded-full bg-white/90 backdrop-blur-xl border border-[#E2E5F2] shadow-[0_12px_36px_rgba(38,46,84,0.14)] overflow-x-auto no-scrollbar"
+                    className="relative flex items-center justify-between gap-1 sm:gap-1.5 px-2 py-2 sm:px-2.5 sm:py-2 rounded-full bg-white/92 backdrop-blur-xl border border-[#DCE0F0] shadow-[0_14px_40px_rgba(38,46,84,0.16)]"
                   >
                     {(
                       [
                         { id: 'timetable', label: 'แผน', Icon: Calendar, activeBg: 'bg-[#EEF1FF] text-[#2F3E8E]' },
                         { id: 'transport', label: 'เดินทาง', Icon: Plane, activeBg: 'bg-[#E7F6F9] text-[#155A6B]' },
-                        { id: 'hotel', label: 'ที่พัก', Icon: BedDouble, activeBg: 'bg-[#F1ECFF] text-[#4C328E]' },
-                        { id: 'budget', label: 'งบ', Icon: Wallet, activeBg: 'bg-[#E5F6EE] text-[#17553B]' },
-                        { id: 'album', label: 'อัลบั้ม', Icon: Images, activeBg: 'bg-[#FDECEF] text-[#8F243E]' },
                       ] as const
                     ).map(({ id, label, Icon, activeBg }) => {
                       const active = workspaceTab === id;
@@ -1932,157 +1913,198 @@ function WorkspaceApp() {
                             setPlanEditMode(false);
                             setWorkspaceTab(id);
                           }}
-                          className={`min-h-[44px] min-w-[52px] sm:min-w-[74px] px-2 sm:px-3.5 rounded-full flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                          className={`flex-1 min-w-0 min-h-[54px] sm:min-h-[56px] px-1.5 sm:px-3.5 rounded-full flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                             active
                               ? activeBg
                               : 'text-[#666E88] hover:text-[#222638] hover:bg-[#F5F6FB]'
                           }`}
                         >
-                          <Icon className="w-[17px] h-[17px] shrink-0" />
-                          <span>{label}</span>
+                          <Icon className="w-[19px] h-[19px] shrink-0" />
+                          <span className="truncate">{label}</span>
                         </button>
                       );
                     })}
-                  </nav>
 
-                  {isEditor && (
-                    <div className="relative shrink-0">
-                      {dockFabOpen && workspaceTab === 'timetable' && planViewMode === 'list' && !planEditMode && !planInsertMode && (
-                        <div className="animate-dock-menu absolute bottom-[calc(100%+0.65rem)] right-0 flex flex-col items-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDockFabOpen(false);
-                              setPlanEditMode(false);
-                              const dayStops =
-                                selectedDay === 'all'
-                                  ? allSourceStops
-                                  : allSourceStops.filter((s) => s.dayNumber === selectedDay);
-                              if (dayStops.length === 0) {
+                    {isEditor && (
+                      <div className="relative shrink-0 mx-0.5 sm:mx-1">
+                        {dockFabOpen &&
+                          workspaceTab === 'timetable' &&
+                          planViewMode === 'list' &&
+                          !planEditMode &&
+                          !planInsertMode && (
+                            <div className="animate-dock-menu absolute bottom-[calc(100%+0.85rem)] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-50">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDockFabOpen(false);
+                                  setPlanEditMode(false);
+                                  const dayStops =
+                                    selectedDay === 'all'
+                                      ? allSourceStops
+                                      : allSourceStops.filter((s) => s.dayNumber === selectedDay);
+                                  if (dayStops.length === 0) {
+                                    setEditingStop(null);
+                                    setStopModalPreset(null);
+                                    setStopModalDefaultDay(selectedDay === 'all' ? 1 : selectedDay);
+                                    setStopModalOpen(true);
+                                  } else {
+                                    setPlanInsertMode(true);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#EEF1FF] transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                <span className="text-sm font-semibold text-[#222638]">เพิ่มสถานที่</span>
+                                <span className="w-9 h-9 rounded-full bg-[#5B6FE0] text-white flex items-center justify-center">
+                                  <Plus className="w-4 h-4" />
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDockFabOpen(false);
+                                  setPlanInsertMode(false);
+                                  setPlanEditMode(true);
+                                }}
+                                className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#F5F6FB] transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                <span className="text-sm font-semibold text-[#222638]">แก้ไขแผน</span>
+                                <span className="w-9 h-9 rounded-full bg-[#3A4366] text-white flex items-center justify-center">
+                                  <Edit3 className="w-4 h-4" />
+                                </span>
+                              </button>
+                            </div>
+                          )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (workspaceTab === 'timetable') {
+                              if (planViewMode === 'map') {
                                 setEditingStop(null);
                                 setStopModalPreset(null);
                                 setStopModalDefaultDay(selectedDay === 'all' ? 1 : selectedDay);
                                 setStopModalOpen(true);
-                              } else {
-                                setPlanInsertMode(true);
+                                return;
                               }
-                            }}
-                            className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#EEF1FF] transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            <span className="text-sm font-semibold text-[#222638]">เพิ่มสถานที่</span>
-                            <span className="w-9 h-9 rounded-full bg-[#5B6FE0] text-white flex items-center justify-center">
-                              <Plus className="w-4 h-4" />
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDockFabOpen(false);
-                              setPlanInsertMode(false);
-                              setPlanEditMode(true);
-                            }}
-                            className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#F5F6FB] transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            <span className="text-sm font-semibold text-[#222638]">แก้ไข</span>
-                            <span className="w-9 h-9 rounded-full bg-[#3A4366] text-white flex items-center justify-center">
-                              <Edit3 className="w-4 h-4" />
-                            </span>
-                          </button>
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (workspaceTab === 'timetable') {
-                            if (planViewMode === 'map') {
+                              if (planEditMode) {
+                                setPlanEditMode(false);
+                                return;
+                              }
+                              if (planInsertMode) {
+                                setPlanInsertMode(false);
+                                return;
+                              }
+                              setDockFabOpen((prev) => !prev);
+                              return;
+                            }
+                            if (workspaceTab === 'transport') {
+                              setTransportAddSignal((n) => n + 1);
+                              return;
+                            }
+                            if (workspaceTab === 'hotel') {
+                              const targetDay = selectedDay === 'all' ? 1 : selectedDay;
                               setEditingStop(null);
-                              setStopModalPreset(null);
-                              setStopModalDefaultDay(selectedDay === 'all' ? 1 : selectedDay);
+                              setStopModalDefaultDay(targetDay);
+                              setStopModalPreset({
+                                dayNumber: targetDay,
+                                startTime: '15:00',
+                                endTime: '16:00',
+                                isBackup: false,
+                                category: 'lodging',
+                                highlightPreset: 'checkin',
+                              });
                               setStopModalOpen(true);
                               return;
                             }
-                            if (planEditMode) {
-                              setPlanEditMode(false);
-                              return;
+                            if (workspaceTab === 'budget') {
+                              setBudgetAddSignal((n) => n + 1);
                             }
-                            if (planInsertMode) {
-                              setPlanInsertMode(false);
-                              return;
-                            }
-                            setDockFabOpen((prev) => !prev);
-                            return;
+                          }}
+                          aria-label={
+                            workspaceTab === 'timetable' && planEditMode
+                              ? 'เสร็จสิ้นการแก้ไข'
+                              : workspaceTab === 'timetable' && planInsertMode
+                                ? 'ยกเลิกการแทรก'
+                                : workspaceTab === 'transport'
+                                  ? 'เพิ่มเที่ยวบิน'
+                                  : workspaceTab === 'budget'
+                                    ? 'เพิ่มค่าใช้จ่าย'
+                                    : workspaceTab === 'hotel'
+                                      ? 'เพิ่มที่พัก'
+                                      : 'แก้ไข'
                           }
-                          if (workspaceTab === 'transport') {
-                            setTransportAddSignal((n) => n + 1);
-                            return;
-                          }
-                          if (workspaceTab === 'hotel') {
-                            const targetDay = selectedDay === 'all' ? 1 : selectedDay;
-                            setEditingStop(null);
-                            setStopModalDefaultDay(targetDay);
-                            setStopModalPreset({
-                              dayNumber: targetDay,
-                              startTime: '15:00',
-                              endTime: '16:00',
-                              isBackup: false,
-                              category: 'lodging',
-                              highlightPreset: 'checkin',
-                            });
-                            setStopModalOpen(true);
-                            return;
-                          }
-                          if (workspaceTab === 'budget') {
-                            setBudgetAddSignal((n) => n + 1);
-                            return;
-                          }
-                          if (workspaceTab === 'album') {
-                            setAlbumUploadSignal((n) => n + 1);
-                          }
-                        }}
-                        aria-label={
-                          workspaceTab === 'timetable' && planEditMode
-                            ? 'เสร็จสิ้นการแก้ไข'
-                            : workspaceTab === 'timetable' && planInsertMode
-                              ? 'ยกเลิกการแทรก'
-                              : workspaceTab === 'transport'
-                                ? 'เพิ่มเที่ยวบิน'
-                                : workspaceTab === 'budget'
-                                  ? 'เพิ่มค่าใช้จ่าย'
-                                  : workspaceTab === 'hotel'
-                                    ? 'เพิ่มที่พัก'
-                                    : workspaceTab === 'album'
-                                      ? 'อัปโหลดรูป'
-                                      : 'จัดการ'
-                        }
-                        className={`w-[58px] h-[58px] rounded-full shadow-[0_12px_32px_rgba(91,111,224,0.34)] flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                          workspaceTab === 'timetable' && planEditMode
-                            ? 'bg-[#6CC49B] text-white'
-                            : workspaceTab === 'timetable' && planInsertMode
-                              ? 'bg-[#464E6B] text-white'
-                              : dockFabOpen
-                                ? 'bg-[#3A4366] text-white'
-                                : 'bg-[#5B6FE0] hover:bg-[#4E61CC] text-white'
-                        }`}
-                      >
-                        {workspaceTab === 'timetable' && planEditMode ? (
-                          <Check className="w-6 h-6" />
-                        ) : workspaceTab === 'timetable' && planInsertMode ? (
-                          <X className="w-6 h-6" />
-                        ) : (
-                          <Plus
-                            className={`w-6 h-6 transition-transform duration-200 ${
-                              dockFabOpen ? 'rotate-45' : 'rotate-0'
-                            }`}
-                          />
-                        )}
-                      </button>
-                    </div>
-                  )}
+                          className={`min-h-[66px] sm:min-h-[62px] min-w-[78px] sm:min-w-[106px] px-3 sm:px-5 -my-2 rounded-full shadow-[0_10px_28px_rgba(91,111,224,0.34)] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-xs sm:text-sm font-bold transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
+                            workspaceTab === 'timetable' && planEditMode
+                              ? 'bg-[#6CC49B] hover:bg-[#5AB88C] text-white'
+                              : workspaceTab === 'timetable' && planInsertMode
+                                ? 'bg-[#464E6B] hover:bg-[#3A415A] text-white'
+                                : dockFabOpen
+                                  ? 'bg-[#3A4366] text-white'
+                                  : 'bg-[#5B6FE0] hover:bg-[#4E61CC] text-white'
+                          }`}
+                        >
+                          {workspaceTab === 'timetable' && planEditMode ? (
+                            <>
+                              <Check className="w-[22px] h-[22px] shrink-0" />
+                              <span>เสร็จ</span>
+                            </>
+                          ) : workspaceTab === 'timetable' && planInsertMode ? (
+                            <>
+                              <X className="w-[22px] h-[22px] shrink-0" />
+                              <span>ยกเลิก</span>
+                            </>
+                          ) : workspaceTab === 'timetable' && planViewMode === 'list' ? (
+                            <>
+                              {dockFabOpen ? (
+                                <X className="w-[22px] h-[22px] shrink-0" />
+                              ) : (
+                                <Edit3 className="w-[21px] h-[21px] shrink-0" />
+                              )}
+                              <span>{dockFabOpen ? 'ปิด' : 'แก้ไข'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="w-[22px] h-[22px] shrink-0" />
+                              <span>เพิ่ม</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+
+                    {(
+                      [
+                        { id: 'hotel', label: 'ที่พัก', Icon: BedDouble, activeBg: 'bg-[#F1ECFF] text-[#4C328E]' },
+                        { id: 'budget', label: 'งบ', Icon: Wallet, activeBg: 'bg-[#E5F6EE] text-[#17553B]' },
+                      ] as const
+                    ).map(({ id, label, Icon, activeBg }) => {
+                      const active = workspaceTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setDockFabOpen(false);
+                            setPlanInsertMode(false);
+                            setPlanEditMode(false);
+                            setWorkspaceTab(id);
+                          }}
+                          className={`flex-1 min-w-0 min-h-[54px] sm:min-h-[56px] px-1.5 sm:px-3.5 rounded-full flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                            active
+                              ? activeBg
+                              : 'text-[#666E88] hover:text-[#222638] hover:bg-[#F5F6FB]'
+                          }`}
+                        >
+                          <Icon className="w-[19px] h-[19px] shrink-0" />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
                 </div>
 
                 {toastMsg && (
-                  <div className="fixed bottom-[max(5.5rem,calc(env(safe-area-inset-bottom)+4.8rem))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#2B324E]/92 backdrop-blur-md text-white text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap animate-dock-menu pointer-events-none">
+                  <div className="fixed bottom-[max(6.2rem,calc(env(safe-area-inset-bottom)+5.5rem))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#2B324E]/92 backdrop-blur-md text-white text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap animate-dock-menu pointer-events-none">
                     {toastMsg}
                   </div>
                 )}
@@ -2098,6 +2120,14 @@ function WorkspaceApp() {
       <TripModal
         isOpen={tripModalOpen}
         initialTrip={editingTrip}
+        initialMembers={
+          editingTrip && editingTrip.id === activeTrip?.id
+            ? budgetSettings?.memberNames?.length
+              ? budgetSettings.memberNames
+              : tripMembers
+            : undefined
+        }
+        defaultNewMembers={currentUserName ? [currentUserName] : ['คนที่ 1']}
         onClose={() => {
           setTripModalOpen(false);
           setEditingTrip(null);

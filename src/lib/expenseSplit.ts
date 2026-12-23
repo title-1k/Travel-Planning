@@ -67,14 +67,15 @@ export function collectTripMemberNames(
     for (const saved of savedMemberNames) {
       push(saved);
     }
-  } else {
-    push(currentUserName);
-    if (trip) {
-      push(trip.ownerName || (trip.ownerEmail ? trip.ownerEmail.split('@')[0] : ''));
-      for (const email of trip.sharedEmails || []) {
-        if (email && email.includes('@')) {
-          push(email.split('@')[0]);
-        }
+    return names.slice(0, 12);
+  }
+
+  push(currentUserName);
+  if (trip) {
+    push(trip.ownerName || (trip.ownerEmail ? trip.ownerEmail.split('@')[0] : ''));
+    for (const email of trip.sharedEmails || []) {
+      if (email && email.includes('@')) {
+        push(email.split('@')[0]);
       }
     }
   }

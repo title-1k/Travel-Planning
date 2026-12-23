@@ -134,10 +134,10 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
   const customDiff = Math.round((amount - customSum) * 100) / 100;
 
   return (
-    <div className="space-y-3 pt-2 border-t border-[#ECEEF6]">
+    <div className="space-y-2.5 pt-2 border-t border-[#ECEEF6]">
       {/* Payer Picker */}
       <div>
-        <div className="flex items-center justify-between gap-2 mb-1.5">
+        <div className="flex items-center justify-between gap-2 mb-1">
           <span className="text-[11px] font-semibold text-[#5A627A]">คนจ่าย</span>
           {!showAddInput && (
             <button
@@ -145,7 +145,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
               onClick={() => setShowAddInput(true)}
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5B6FE0] hover:text-[#3E51C2] cursor-pointer"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-3 h-3" />
               <span>เพิ่มคน</span>
             </button>
           )}
@@ -159,7 +159,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                 key={name}
                 type="button"
                 onClick={() => onPaidByChange(name)}
-                className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   selected
                     ? 'bg-[#5B6FE0] text-white shadow-xs'
                     : 'bg-white border border-[#E2E5F0] text-[#454D66] hover:bg-[#EEF1FF]'
@@ -173,16 +173,16 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
             <button
               type="button"
               onClick={() => setShowAddInput(true)}
-              className="min-h-[36px] px-3 rounded-xl text-xs font-semibold bg-white border border-dashed border-[#B7C0E8] text-[#5B6FE0] inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold bg-white border border-dashed border-[#B7C0E8] text-[#5B6FE0] inline-flex items-center gap-1 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3 h-3" />
               <span>เพิ่มชื่อคนในทริป</span>
             </button>
           )}
         </div>
 
         {showAddInput && (
-          <div className="mt-2 flex items-center gap-1.5">
+          <div className="mt-1.5 flex items-center gap-1.5">
             <input
               type="text"
               value={newMemberName}
@@ -196,12 +196,12 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
               maxLength={80}
               autoFocus
               placeholder="เช่น แฟน, บอส, มิน"
-              className="flex-1 min-w-0 min-h-[38px] px-3 text-xs bg-white border border-[#D4DAF2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+              className="flex-1 min-w-0 min-h-[34px] px-2.5 text-xs bg-white border border-[#D4DAF2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
             />
             <button
               type="button"
               onClick={handleAddPerson}
-              className="min-h-[38px] px-3 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-xs font-semibold shrink-0 cursor-pointer"
+              className="min-h-[34px] px-2.5 rounded-lg bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-xs font-semibold shrink-0 cursor-pointer"
             >
               เพิ่ม
             </button>
@@ -211,7 +211,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                 setNewMemberName('');
                 setShowAddInput(false);
               }}
-              className="w-[38px] h-[38px] rounded-xl bg-white border border-[#E2E5F0] text-[#6B738C] flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-[34px] h-[34px] rounded-lg bg-white border border-[#E2E5F0] text-[#6B738C] flex items-center justify-center shrink-0 cursor-pointer"
               aria-label="ยกเลิก"
             >
               <X className="w-3.5 h-3.5" />
@@ -222,11 +222,11 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
 
       {/* Split Method Segmented Control */}
       <div>
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#5A627A] mb-1.5">
-          <Users className="w-3.5 h-3.5 text-[#5B6FE0]" />
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#5A627A] mb-1">
+          <Users className="w-3 h-3 text-[#5B6FE0]" />
           <span>วิธีหารเงิน</span>
         </div>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-white border border-[#E6E8F2]">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-white border border-[#E6E8F2]">
           {SPLIT_METHODS.map((method) => {
             const active = splitMethod === method;
             return (
@@ -239,7 +239,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                     fillEqualIntoCustom();
                   }
                 }}
-                className={`min-h-[36px] px-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                className={`min-h-[30px] px-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-[#EEF1FF] text-[#2F3E8E] shadow-2xs'
                     : 'text-[#666E88] hover:text-[#222638]'
@@ -254,18 +254,18 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
 
       {/* Split Method Details */}
       {splitMethod === 'equal' && availableMembers.length > 0 && (
-        <div className="rounded-xl bg-white border border-[#E6E8F2] px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+        <div className="rounded-xl bg-white border border-[#E6E8F2] px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
           <span className="text-[#5A627A] truncate">
             ทุกคน ({effectiveEqualMembers.length} คน)
           </span>
-          <span className="font-bold text-[#17553B] bg-[#E5F6EE] px-2.5 py-0.5 rounded-lg tabular-nums shrink-0">
+          <span className="font-bold text-[#17553B] bg-[#E5F6EE] px-2 py-0.5 rounded-md tabular-nums shrink-0">
             คนละ {formatMoneyShort(perPersonAmount, currency)}
           </span>
         </div>
       )}
 
       {splitMethod === 'selected' && availableMembers.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap gap-1.5">
             {availableMembers.map((name) => {
               const checked = splitMembers.some(
@@ -276,20 +276,20 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                   key={name}
                   type="button"
                   onClick={() => toggleSplitMember(name)}
-                  className={`inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                     checked
                       ? 'bg-[#E5F6EE] text-[#17553B] border border-[#A5DDC2]'
                       : 'bg-white text-[#6B738C] border border-[#E2E5F0] hover:bg-[#F6F7FB]'
                   }`}
                 >
-                  {checked && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  {checked && <Check className="w-3 h-3 shrink-0" />}
                   <span>{name}</span>
                 </button>
               );
             })}
           </div>
           {splitMembers.length > 0 ? (
-            <div className="rounded-xl bg-white border border-[#E6E8F2] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <div className="rounded-xl bg-white border border-[#E6E8F2] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
               <span className="text-[#5A627A]">หาร {splitMembers.length} คน</span>
               <span className="font-bold text-[#17553B] tabular-nums">
                 คนละ {formatMoneyShort(perPersonAmount, currency)}
@@ -302,16 +302,16 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
       )}
 
       {splitMethod === 'custom' && availableMembers.length > 0 && (
-        <div className="space-y-2">
-          <div className="space-y-1.5">
+        <div className="space-y-1.5">
+          <div className="space-y-1">
             {availableMembers.map((name) => {
               const current = getCustomAmountFor(name);
               return (
                 <div
                   key={name}
-                  className="flex items-center justify-between gap-2 bg-white border border-[#E6E8F2] rounded-xl px-3 py-1.5"
+                  className="flex items-center justify-between gap-2 bg-white border border-[#E6E8F2] rounded-xl px-2.5 py-1"
                 >
-                  <span className="text-xs font-semibold text-[#2E344A] truncate min-w-0">
+                  <span className="text-[11px] font-semibold text-[#2E344A] truncate min-w-0">
                     {name}
                   </span>
                   <input
@@ -323,13 +323,13 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                     onChange={(e) => setCustomAmountFor(name, e.target.value)}
                     placeholder="0"
                     aria-label={`จำนวนเงินของ ${name}`}
-                    className="w-28 min-h-[34px] px-2.5 text-right text-xs font-semibold text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-24 min-h-[30px] px-2 text-right text-[11px] font-semibold text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
                   />
                 </div>
               );
             })}
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px] px-1">
+          <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
             <button
               type="button"
               onClick={fillEqualIntoCustom}

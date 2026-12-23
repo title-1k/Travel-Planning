@@ -182,15 +182,15 @@ export const HotelView: React.FC<HotelViewProps> = ({
   });
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-3xl bg-[#F1ECFF]/80 border border-[#DFD5FA] px-4 py-4 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-white text-[#5B41A8] flex items-center justify-center shrink-0 shadow-xs">
-            <BedDouble className="w-6 h-6" />
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-[#F1ECFF]/80 border border-[#DFD5FA] px-3.5 py-3 sm:px-4 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-white text-[#5B41A8] flex items-center justify-center shrink-0 shadow-xs">
+            <BedDouble className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-lg font-bold text-[#31225E] leading-tight">ที่พัก</h2>
-            <p className="text-sm text-[#5E4A96] tabular-nums flex flex-wrap items-center gap-x-2">
+            <h2 className="text-sm sm:text-base font-bold text-[#31225E] leading-tight">ที่พัก</h2>
+            <p className="text-xs text-[#5E4A96] tabular-nums flex flex-wrap items-center gap-x-1.5">
               <span>{stats.totalHotels} แห่ง</span>
               {stats.totalNights > 0 && <span>· {stats.totalNights} คืน</span>}
               {stats.missingCount > 0 && (
@@ -203,21 +203,21 @@ export const HotelView: React.FC<HotelViewProps> = ({
         </div>
 
         {canEdit && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => onAddStay('checkin')}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-2xl bg-[#FFF3DC] hover:bg-[#FDE8C1] text-[#7B4B0D] text-sm font-semibold border border-[#F2D6A0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-[#FFF3DC] hover:bg-[#FDE8C1] text-[#7B4B0D] text-xs font-semibold border border-[#F2D6A0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <LogIn className="w-4 h-4 shrink-0" />
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
               เช็คอิน
             </button>
             <button
               type="button"
               onClick={() => onAddStay('checkout')}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-2xl bg-white hover:bg-[#FAF8FF] text-[#4C328E] text-sm font-semibold border border-[#D7CBF7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-white hover:bg-[#FAF8FF] text-[#4C328E] text-xs font-semibold border border-[#D7CBF7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <LogOut className="w-4 h-4 shrink-0" />
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
               เช็คเอาท์
             </button>
           </div>
@@ -225,24 +225,24 @@ export const HotelView: React.FC<HotelViewProps> = ({
       </div>
 
       {hotelGroups.length === 0 ? (
-        <div className="rounded-3xl bg-white border border-[#E6E8F2] px-6 py-12 text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F1ECFF] text-[#5B41A8] flex items-center justify-center mb-3">
-            <BedDouble className="w-7 h-7" />
+        <div className="rounded-2xl bg-white border border-[#E6E8F2] px-5 py-10 text-center">
+          <div className="w-11 h-11 mx-auto rounded-xl bg-[#F1ECFF] text-[#5B41A8] flex items-center justify-center mb-2.5">
+            <BedDouble className="w-5 h-5" />
           </div>
-          <p className="text-base font-semibold text-[#2A2F45]">ยังไม่มีที่พัก</p>
+          <p className="text-sm font-semibold text-[#2A2F45]">ยังไม่มีที่พัก</p>
           {canEdit && (
             <button
               type="button"
               onClick={() => onAddStay('checkin')}
-              className="mt-4 inline-flex items-center gap-2 min-h-[44px] px-5 rounded-2xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-sm font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
               เพิ่มที่พัก
             </button>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {hotelGroups.map((group) => {
             const mapsUrl = buildGoogleMapsUrl(group.primaryStop);
             const photoUrl =
@@ -255,42 +255,42 @@ export const HotelView: React.FC<HotelViewProps> = ({
             return (
               <article
                 key={group.key}
-                className={`rounded-3xl bg-white border p-4 shadow-[0_2px_10px_rgba(40,48,88,0.04)] flex flex-col gap-3.5 ${
+                className={`rounded-2xl bg-white border p-3.5 shadow-[0_2px_10px_rgba(40,48,88,0.04)] flex flex-col gap-2.5 ${
                   hasWarning ? 'border-[#F2C6CE]' : 'border-[#E6E8F2]'
                 }`}
               >
                 {/* Hotel Header */}
-                <div className="flex items-start gap-3.5 min-w-0">
+                <div className="flex items-start gap-3 min-w-0">
                   <PlacePhoto
                     placeName={group.name}
                     category="lodging"
                     customPhotoUrl={group.primaryStop.customPhotoUrl}
                     uploadedPhotoDataUrl={photoUrl}
-                    className="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl shrink-0"
+                    className="w-14 h-14 rounded-xl shrink-0"
                   />
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 flex-wrap">
                       {typeof group.nights === 'number' && group.nights > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F1ECFF] text-[#4C328E] text-xs font-semibold tabular-nums">
-                          <Moon className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F1ECFF] text-[#4C328E] text-[10px] font-semibold tabular-nums">
+                          <Moon className="w-2.5 h-2.5" />
                           {group.nights} คืน
                         </span>
                       )}
                       {hasWarning && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDECEF] text-[#8F243E] text-[11px] font-semibold">
-                          <AlertCircle className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDECEF] text-[#8F243E] text-[10px] font-semibold">
+                          <AlertCircle className="w-2.5 h-2.5" />
                           ข้อมูลไม่ครบ
                         </span>
                       )}
                     </div>
 
-                    <h3 className="mt-1 text-base font-bold text-[#222638] leading-snug line-clamp-2">
+                    <h3 className="mt-0.5 text-sm font-bold text-[#222638] leading-snug line-clamp-2">
                       {group.name}
                     </h3>
 
                     {group.primaryStop.formattedAddress && (
-                      <p className="mt-0.5 text-xs text-[#6B738C] line-clamp-1">
+                      <p className="mt-0.5 text-[11px] text-[#6B738C] line-clamp-1">
                         {group.primaryStop.formattedAddress}
                       </p>
                     )}
@@ -298,12 +298,12 @@ export const HotelView: React.FC<HotelViewProps> = ({
                 </div>
 
                 {/* Check-in / Check-out Grid */}
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   {/* Check-in slot */}
                   {group.checkInStop ? (
-                    <div className="rounded-2xl bg-[#FFF8EA] border border-[#F2DCB0] p-3 flex flex-col gap-1">
+                    <div className="rounded-xl bg-[#FFF8EA] border border-[#F2DCB0] p-2.5 flex flex-col gap-0.5">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#7B4B0D]">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#7B4B0D]">
                           <LogIn className="w-3 h-3" />
                           เช็คอิน
                         </span>
@@ -311,7 +311,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onEditStop(group.checkInStop!)}
-                            className="p-1 -mr-1 rounded-lg text-[#8A5613] hover:bg-[#FCE8C2] cursor-pointer"
+                            className="p-1 -mr-1 rounded-md text-[#8A5613] hover:bg-[#FCE8C2] cursor-pointer"
                             aria-label="แก้ไขเวลาเช็คอิน"
                           >
                             <Pencil className="w-3 h-3" />
@@ -321,19 +321,19 @@ export const HotelView: React.FC<HotelViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenDay(group.checkInStop!.dayNumber)}
-                        className="text-left text-xs font-semibold text-[#5E4117] hover:underline cursor-pointer"
+                        className="text-left text-[11px] font-semibold text-[#5E4117] hover:underline cursor-pointer"
                       >
                         วันที่ {group.checkInStop.dayNumber} ·{' '}
                         {formatDayDateShort(trip.startDate, group.checkInStop.dayNumber)}
                       </button>
-                      <p className="font-mono text-sm font-bold text-[#7B4B0D] tabular-nums">
+                      <p className="font-mono text-xs sm:text-sm font-bold text-[#7B4B0D] tabular-nums">
                         {group.checkInStop.startTime || '—'}
                       </p>
                     </div>
                   ) : (
-                    <div className="rounded-2xl bg-[#FFF5F7] border border-dashed border-[#E8B1BE] p-3 flex flex-col justify-between gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8F243E]">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <div className="rounded-xl bg-[#FFF5F7] border border-dashed border-[#E8B1BE] p-2.5 flex flex-col justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#8F243E]">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
                         ยังไม่มีเช็คอิน
                       </span>
                       {canEdit && (
@@ -350,7 +350,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                               )
                             )
                           }
-                          className="inline-flex items-center justify-center gap-1 min-h-[32px] px-2.5 rounded-xl bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-[11px] font-semibold cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 min-h-[28px] px-2 rounded-lg bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-[10px] font-semibold cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
                           เพิ่มเช็คอิน
@@ -361,9 +361,9 @@ export const HotelView: React.FC<HotelViewProps> = ({
 
                   {/* Check-out slot */}
                   {group.checkOutStop ? (
-                    <div className="rounded-2xl bg-[#F6F2FF] border border-[#DDD2FA] p-3 flex flex-col gap-1">
+                    <div className="rounded-xl bg-[#F6F2FF] border border-[#DDD2FA] p-2.5 flex flex-col gap-0.5">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4C328E]">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#4C328E]">
                           <LogOut className="w-3 h-3" />
                           เช็คเอาท์
                         </span>
@@ -371,7 +371,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onEditStop(group.checkOutStop!)}
-                            className="p-1 -mr-1 rounded-lg text-[#5B41A8] hover:bg-[#E7DFFE] cursor-pointer"
+                            className="p-1 -mr-1 rounded-md text-[#5B41A8] hover:bg-[#E7DFFE] cursor-pointer"
                             aria-label="แก้ไขเวลาเช็คเอาท์"
                           >
                             <Pencil className="w-3 h-3" />
@@ -381,19 +381,19 @@ export const HotelView: React.FC<HotelViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenDay(group.checkOutStop!.dayNumber)}
-                        className="text-left text-xs font-semibold text-[#543E8F] hover:underline cursor-pointer"
+                        className="text-left text-[11px] font-semibold text-[#543E8F] hover:underline cursor-pointer"
                       >
                         วันที่ {group.checkOutStop.dayNumber} ·{' '}
                         {formatDayDateShort(trip.startDate, group.checkOutStop.dayNumber)}
                       </button>
-                      <p className="font-mono text-sm font-bold text-[#4C328E] tabular-nums">
+                      <p className="font-mono text-xs sm:text-sm font-bold text-[#4C328E] tabular-nums">
                         {group.checkOutStop.startTime || '—'}
                       </p>
                     </div>
                   ) : (
-                    <div className="rounded-2xl bg-[#FFF5F7] border border-dashed border-[#E8B1BE] p-3 flex flex-col justify-between gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8F243E]">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <div className="rounded-xl bg-[#FFF5F7] border border-dashed border-[#E8B1BE] p-2.5 flex flex-col justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#8F243E]">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
                         ยังไม่มีเช็คเอาท์
                       </span>
                       {canEdit && (
@@ -410,7 +410,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                               )
                             )
                           }
-                          className="inline-flex items-center justify-center gap-1 min-h-[32px] px-2.5 rounded-xl bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-[11px] font-semibold cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 min-h-[28px] px-2 rounded-lg bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-[10px] font-semibold cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
                           เพิ่มเช็คเอาท์
@@ -421,7 +421,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                 </div>
 
                 {group.notes.length > 0 && (
-                  <p className="text-xs sm:text-sm text-[#4F566D] bg-[#F7F8FC] rounded-2xl px-3.5 py-2.5 line-clamp-2">
+                  <p className="text-xs text-[#4F566D] bg-[#F7F8FC] rounded-xl px-3 py-2 line-clamp-2">
                     {group.notes.join(' · ')}
                   </p>
                 )}
@@ -432,9 +432,9 @@ export const HotelView: React.FC<HotelViewProps> = ({
                       href={mapsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 rounded-2xl bg-[#EEF1FF] hover:bg-[#E1E6FF] text-[#2F3E8E] text-sm font-semibold transition-colors whitespace-nowrap"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#EEF1FF] hover:bg-[#E1E6FF] text-[#2F3E8E] text-xs font-semibold transition-colors whitespace-nowrap"
                     >
-                      <ExternalLink className="w-4 h-4 shrink-0" />
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       แผนที่
                     </a>
                   )}
@@ -442,9 +442,9 @@ export const HotelView: React.FC<HotelViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditStop(group.checkInStop || group.primaryStop)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 rounded-2xl bg-[#F4F5FA] hover:bg-[#E9ECF6] text-[#32384D] text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#E9ECF6] text-[#32384D] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      <Pencil className="w-4 h-4 shrink-0" />
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
                       แก้ไข
                     </button>
                   )}
