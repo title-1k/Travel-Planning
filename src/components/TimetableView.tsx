@@ -833,22 +833,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         dragMoveRafRef.current = null;
       }
 
-      setDraggingStopId(null);
-      setHoverTargetId(null);
-      setHoverEmptyDay(null);
-      setDragPointer(null);
-      setDragBox(null);
-      draggingStopIdRef.current = null;
-      hoverTargetIdRef.current = null;
-      hoverEmptyDayRef.current = null;
-      insertPositionRef.current = 'before';
-      dragLayoutRef.current = null;
-      latestPointerRef.current = null;
-
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 100);
-
       if (shouldCommitSwap) {
         const list = visibleStopsRef.current;
         const stopA = list.find((s) => s.id === activeId);
@@ -869,6 +853,23 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           }
         }
       }
+
+      draggingStopIdRef.current = null;
+      hoverTargetIdRef.current = null;
+      hoverEmptyDayRef.current = null;
+      insertPositionRef.current = 'before';
+      dragLayoutRef.current = null;
+      latestPointerRef.current = null;
+
+      setDraggingStopId(null);
+      setHoverTargetId(null);
+      setHoverEmptyDay(null);
+      setDragPointer(null);
+      setDragBox(null);
+
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 100);
     };
 
     const handleUp = (e: PointerEvent) => finishPointer(true, e);
@@ -1229,13 +1230,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       )}
 
-      {/* Updating Status Strip */}
-      {viewMode === 'list' && isSwapping && (
-        <div className="px-4 py-2 rounded-2xl border bg-[#F1E3E3] border-[#D5B0B0] text-xs text-[#3B3B5E] font-medium">
-          กำลังอัปเดต…
-        </div>
-      )}
-
       {/* Map View or Timetable Body */}
       {viewMode === 'map' ? (
         <div className="bg-white border border-[#E3DCD4] rounded-3xl overflow-hidden shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
@@ -1332,6 +1326,174 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             </div>
           );
 
+          // Build interleaved drag preview so travel time blocks smoothly travel
+          // in lockstep between the dragged place slot and neighboring original places.
+          const previewShiftById = new Map<string, number>();
+          let previewDropSlotTop: number | null = null;
+          if (
+            sameDayShiftActive &&
+            dragBox &&
+            draggedStop &&
+            draggedStop.category !== 'transit' &&
+            !draggedStop.isBackup &&
+            dragIdxInDay >= 0 &&
+            targetIdxInDay >= 0 &&
+            dragIdxInDay !== targetIdxInDay
+          ) {
+            const layoutSnap = dragLayoutRef.current;
+            const wrapperTopDoc =
+              layoutSnap?.tableWrapperTopByDay.get(dayNumber) ?? null;
+            const snapRowById = new Map<string, { docTop: number; height: number }>();
+            if (layoutSnap) {
+              for (const r of layoutSnap.rows) {
+                if (r.dayNumber === dayNumber) {
+                  snapRowById.set(r.id, { docTop: r.docTop, height: r.height });
+                }
+              }
+            }
+
+            const getRowHeight = (s: MapStopItem): number => {
+              const snap = snapRowById.get(s.id);
+              if (snap) return snap.height;
+              const el = rowRefs.current.get(s.id);
+              if (el) return el.offsetHeight;
+              return s.category === 'transit' ? 40 : 68;
+            };
+
+            const getOriginalTop = (s: MapStopItem): number | null => {
+              const snap = snapRowById.get(s.id);
+              if (snap && wrapperTopDoc !== null) {
+                return snap.docTop - wrapperTopDoc;
+              }
+              const el = rowRefs.current.get(s.id);
+              return el ? el.offsetTop : null;
+            };
+
+            type PlaceGroup = { main: MapStopItem; backups: MapStopItem[] };
+            const leadingTransits: MapStopItem[] = [];
+            const placeGroups: PlaceGroup[] = [];
+            const betweenTransits: MapStopItem[] = [];
+            const trailingTransits: MapStopItem[] = [];
+
+            let seenFirstMain = false;
+            let lastMainIdx = -1;
+            dayStops.forEach((s, i) => {
+              if (s.category !== 'transit' && !s.isBackup) lastMainIdx = i;
+            });
+
+            dayStops.forEach((s, i) => {
+              if (s.category === 'transit') {
+                if (!seenFirstMain) {
+                  leadingTransits.push(s);
+                } else if (i > lastMainIdx) {
+                  trailingTransits.push(s);
+                } else {
+                  betweenTransits.push(s);
+                }
+              } else if (s.isBackup) {
+                if (placeGroups.length > 0) {
+                  placeGroups[placeGroups.length - 1].backups.push(s);
+                }
+              } else {
+                seenFirstMain = true;
+                placeGroups.push({ main: s, backups: [] });
+              }
+            });
+
+            const dragPlacePos = placeGroups.findIndex(
+              (g) => g.main.id === draggedStop.id
+            );
+            let targetPlacePos = -1;
+            if (targetStop) {
+              targetPlacePos = placeGroups.findIndex(
+                (g) =>
+                  g.main.id === targetStop.id ||
+                  g.backups.some((b) => b.id === targetStop.id)
+              );
+              if (targetPlacePos < 0) {
+                // If targetStop happened to be a transit, find the closest main place group
+                let bestDist = Number.POSITIVE_INFINITY;
+                placeGroups.forEach((g, gi) => {
+                  const mainIdx = dayStops.findIndex((s) => s.id === g.main.id);
+                  const d = Math.abs(mainIdx - targetIdxInDay);
+                  if (d < bestDist) {
+                    bestDist = d;
+                    targetPlacePos = gi;
+                  }
+                });
+              }
+            }
+
+            if (
+              dragPlacePos >= 0 &&
+              targetPlacePos >= 0 &&
+              dragPlacePos !== targetPlacePos &&
+              placeGroups.length > 1
+            ) {
+              const reorderedGroups = [...placeGroups];
+              const [movedGroup] = reorderedGroups.splice(dragPlacePos, 1);
+              reorderedGroups.splice(targetPlacePos, 0, movedGroup);
+
+              const previewStops: MapStopItem[] = [...leadingTransits];
+              let transitCursor = 0;
+              reorderedGroups.forEach((group, gi) => {
+                previewStops.push(group.main);
+                group.backups.forEach((b) => previewStops.push(b));
+                if (
+                  gi < reorderedGroups.length - 1 &&
+                  transitCursor < betweenTransits.length
+                ) {
+                  previewStops.push(betweenTransits[transitCursor]);
+                  transitCursor += 1;
+                }
+              });
+              while (transitCursor < betweenTransits.length) {
+                previewStops.push(betweenTransits[transitCursor]);
+                transitCursor += 1;
+              }
+              trailingTransits.forEach((t) => previewStops.push(t));
+
+              const firstOriginalTop =
+                dayStops.length > 0 ? getOriginalTop(dayStops[0]) : null;
+              let cursorY = firstOriginalTop ?? 8;
+              let allMeasured = firstOriginalTop !== null;
+
+              previewStops.forEach((s, pi) => {
+                const prevS = pi > 0 ? previewStops[pi - 1] : null;
+                const sIsTransit = s.category === 'transit';
+                const sIsBackup = Boolean(s.isBackup && !sIsTransit);
+                const prevIsTransit = prevS?.category === 'transit';
+                const gapTop =
+                  pi === 0
+                    ? 0
+                    : sIsTransit
+                      ? 0
+                      : sIsBackup
+                        ? 6
+                        : prevIsTransit
+                          ? 0
+                          : 10;
+                cursorY += gapTop;
+
+                const origTop = getOriginalTop(s);
+                if (origTop === null) {
+                  allMeasured = false;
+                } else {
+                  previewShiftById.set(s.id, cursorY - origTop);
+                }
+                if (s.id === draggedStop.id) {
+                  previewDropSlotTop = cursorY;
+                }
+                cursorY += getRowHeight(s);
+              });
+
+              if (!allMeasured) {
+                previewShiftById.clear();
+                previewDropSlotTop = null;
+              }
+            }
+          }
+
           return (
             <div
               ref={(el) => {
@@ -1339,6 +1501,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 else tableWrapperRefs.current.delete(dayNumber);
               }}
               data-day-list="true"
+              style={{ overflowAnchor: 'none' }}
               className={`relative overflow-x-clip px-0.5 pt-2 pb-1 ${
                 canEdit || canDrag ? 'no-ios-callout' : ''
               }`}
@@ -1359,13 +1522,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   </span>
                 </div>
               )}
-              {showDropSlot && dragBox && dragBox.targetSlotTop !== null && (
+              {showDropSlot && dragBox && (previewDropSlotTop !== null || dragBox.targetSlotTop !== null) && (
                 <div
                   aria-hidden="true"
                   style={{
-                    top: `${dragBox.targetSlotTop + 2}px`,
+                    top: `${(previewDropSlotTop ?? dragBox.targetSlotTop ?? 0) + 2}px`,
                     height: `${Math.max(36, dragBox.height - 4)}px`,
-                    transition: 'top 180ms cubic-bezier(0.2, 0.9, 0.2, 1)',
+                    transition: 'top 160ms cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
                   className="absolute left-1 right-1 z-0 pointer-events-none rounded-2xl border-2 border-dashed border-[#D5B0B0] bg-[#F1E3E3]/85 flex items-center justify-center animate-drop-slot"
                 >
@@ -1443,7 +1606,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   const isHapticTarget = hapticMenu?.stopId === stop.id;
 
                   let shiftY = 0;
-                  if (
+                  if (previewShiftById.has(stop.id)) {
+                    shiftY = previewShiftById.get(stop.id) ?? 0;
+                  } else if (
                     sameDayShiftActive &&
                     dragBox &&
                     dragIdxInDay >= 0 &&
@@ -1483,8 +1648,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                       : isPressing
                         ? undefined
                         : {
-                            transition:
-                              'transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease',
+                            transition: 'opacity 120ms ease',
                           }),
                   };
 
@@ -2155,12 +2319,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                       maxLength={120}
                       autoFocus
                       placeholder="เช่น โอซาก้า · นัมบะ"
-                      className="flex-1 min-w-0 min-h-[34px] px-3 text-xs sm:text-sm font-semibold text-[#1A1D46] bg-white border border-[#D5B0B0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                      className="flex-1 min-w-0 h-[38px] box-border px-3 text-[13px] font-semibold text-[#1A1D46] bg-white border border-[#D5B0B0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                     />
                     <button
                       type="submit"
                       disabled={savingHeaderDay === dayNumber}
-                      className="w-8 h-8 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+                      className="w-[38px] h-[38px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
                       aria-label="บันทึกหัวข้อวัน"
                     >
                       <Check className="w-4 h-4" />
@@ -2168,7 +2332,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditingHeaderDay(null)}
-                      className="w-8 h-8 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-[38px] h-[38px] rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0 cursor-pointer"
                       aria-label="ยกเลิก"
                     >
                       <X className="w-4 h-4" />

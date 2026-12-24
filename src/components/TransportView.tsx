@@ -409,7 +409,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setAirline(e.target.value)}
                     placeholder="Thai Airways, JAL..."
                     maxLength={80}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
@@ -423,7 +423,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     placeholder="TG622"
                     maxLength={24}
                     required
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm font-mono font-bold text-[#1A1D46] uppercase focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-mono font-bold text-[#1A1D46] uppercase focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
               </div>
@@ -439,7 +439,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setFromAirport(e.target.value)}
                     placeholder="BKK สุวรรณภูมิ"
                     maxLength={60}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
@@ -452,7 +452,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setToAirport(e.target.value)}
                     placeholder="KIX คันไซ"
                     maxLength={60}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
               </div>
@@ -468,14 +468,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
                       if (!arriveDate) setArriveDate(e.target.value);
                     }}
                     aria-label="วันที่ขาออก"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                   <input
                     type="time"
                     value={departTime}
                     onChange={(e) => setDepartTime(e.target.value)}
                     aria-label="เวลาขาออก"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
 
@@ -486,14 +486,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     value={arriveDate}
                     onChange={(e) => setArriveDate(e.target.value)}
                     aria-label="วันที่ถึง"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                   <input
                     type="time"
                     value={arriveTime}
                     onChange={(e) => setArriveTime(e.target.value)}
                     aria-label="เวลาถึง"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
               </div>
@@ -509,7 +509,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setBookingRef(e.target.value.toUpperCase())}
                     placeholder="ABC123"
                     maxLength={40}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm font-mono uppercase text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-mono uppercase text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
                 <div>
@@ -522,7 +522,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setTerminal(e.target.value)}
                     placeholder="T1"
                     maxLength={40}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
               </div>
@@ -538,7 +538,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setSeat(e.target.value)}
                     placeholder="12A, 12B"
                     maxLength={40}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
                 <div>
@@ -551,7 +551,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setBaggage(e.target.value)}
                     placeholder="20 กก."
                     maxLength={80}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
               </div>
@@ -564,7 +564,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                   onChange={(e) => setNotes(e.target.value)}
                   maxLength={400}
                   placeholder="เกท, เคาน์เตอร์เช็คอิน, อาหารบนเครื่อง..."
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                 />
               </div>
 

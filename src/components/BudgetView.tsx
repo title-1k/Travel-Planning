@@ -1114,7 +1114,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   placeholder="ราเมง, ตั๋วรถไฟ, ที่พัก..."
                   maxLength={120}
                   required
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                 />
               </div>
 
@@ -1132,7 +1132,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                     onChange={(e) => setAmountInput(e.target.value)}
                     placeholder="0"
                     required
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
@@ -1142,7 +1142,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value as BudgetCurrency)}
-                    className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   >
                     {CURRENCY_ORDER.map((c) => (
                       <option key={c} value={c}>
@@ -1186,7 +1186,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 <select
                   value={dayNumber}
                   onChange={(e) => setDayNumber(Number(e.target.value))}
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                 >
                   <option value={0}>ทั้งทริป</option>
                   {Array.from({ length: trip.dayCount }, (_, i) => i + 1).map((d) => (
@@ -1224,7 +1224,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   onChange={(e) => setNotes(e.target.value)}
                   maxLength={300}
                   placeholder="ไม่บังคับ"
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                 />
               </div>
 
@@ -1290,7 +1290,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                     value={draftTarget}
                     onChange={(e) => setDraftTarget(e.target.value)}
                     placeholder="30000"
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
@@ -1300,7 +1300,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   <select
                     value={draftCurrency}
                     onChange={(e) => setDraftCurrency(e.target.value as BudgetCurrency)}
-                    className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   >
                     {CURRENCY_ORDER.map((c) => (
                       <option key={c} value={c}>

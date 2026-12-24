@@ -599,91 +599,94 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
-        onClick={onClose}
-      >
+      {createPortal(
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="บันทึกแผนทริปเป็น PDF"
-          className="animate-sheet-up w-full sm:max-w-3xl rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
-          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-[#1A1D46]/40 backdrop-blur-[3px] p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4"
+          onClick={onClose}
         >
-          {/* Modal Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA] shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center shrink-0">
-                <FileDown className="w-4 h-4" />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="บันทึกแผนทริปเป็น PDF"
+            className="animate-sheet-up w-full sm:max-w-3xl rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[86dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA] shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center shrink-0">
+                  <FileDown className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-[#1A1D46] truncate">บันทึกเป็น PDF</h3>
+                  <p className="text-[10px] text-[#6E6C80] truncate">
+                    ในหน้าต่างพิมพ์ เลือก &ldquo;Save as PDF&rdquo; / &ldquo;บันทึกเป็น PDF&rdquo;
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-[#1A1D46] truncate">บันทึกเป็น PDF</h3>
-                <p className="text-[10px] text-[#6E6C80] truncate">
-                  ในหน้าต่างพิมพ์ เลือก &ldquo;Save as PDF&rdquo; / &ldquo;บันทึกเป็น PDF&rdquo;
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer shrink-0"
-              aria-label="ปิด"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Section Toggles */}
-          <div className="px-4 py-2.5 bg-[#F8F5F1] border-b border-[#E9E2DA] flex flex-wrap items-center gap-1.5 shrink-0">
-            {[
-              { label: 'ตารางเวลา', checked: includeItinerary, onToggle: () => setIncludeItinerary((v) => !v) },
-              { label: `ที่พัก (${hotelRows.length})`, checked: includeHotels, onToggle: () => setIncludeHotels((v) => !v) },
-              { label: `เที่ยวบิน (${sortedFlights.length})`, checked: includeFlights, onToggle: () => setIncludeFlights((v) => !v) },
-              { label: `งบประมาณ (${expenses.length})`, checked: includeBudget, onToggle: () => setIncludeBudget((v) => !v) },
-            ].map((item) => (
               <button
-                key={item.label}
                 type="button"
-                onClick={item.onToggle}
-                className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
-                  item.checked
-                    ? 'bg-[#F1E3E3] text-[#3B3B5E] border border-[#D5B0B0]'
-                    : 'bg-white text-[#6E6C80] border border-[#E3DCD4]'
-                }`}
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer shrink-0"
+                aria-label="ปิด"
               >
-                {item.checked && <Check className="w-3 h-3 shrink-0" />}
-                <span>{item.label}</span>
+                <X className="w-4 h-4" />
               </button>
-            ))}
-          </div>
+            </div>
 
-          {/* Live Scrollable Preview */}
-          <div className="p-4 overflow-y-auto flex-1 bg-[#EDE7DF]">
-            <div className="mx-auto max-w-[740px] rounded-2xl bg-white border border-[#E3DCD4] shadow-sm p-4 sm:p-6">
-              {documentContent}
+            {/* Section Toggles */}
+            <div className="px-4 py-2.5 bg-[#F8F5F1] border-b border-[#E9E2DA] flex flex-wrap items-center gap-1.5 shrink-0">
+              {[
+                { label: 'ตารางเวลา', checked: includeItinerary, onToggle: () => setIncludeItinerary((v) => !v) },
+                { label: `ที่พัก (${hotelRows.length})`, checked: includeHotels, onToggle: () => setIncludeHotels((v) => !v) },
+                { label: `เที่ยวบิน (${sortedFlights.length})`, checked: includeFlights, onToggle: () => setIncludeFlights((v) => !v) },
+                { label: `งบประมาณ (${expenses.length})`, checked: includeBudget, onToggle: () => setIncludeBudget((v) => !v) },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.onToggle}
+                  className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                    item.checked
+                      ? 'bg-[#F1E3E3] text-[#3B3B5E] border border-[#D5B0B0]'
+                      : 'bg-white text-[#6E6C80] border border-[#E3DCD4]'
+                  }`}
+                >
+                  {item.checked && <Check className="w-3 h-3 shrink-0" />}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Live Scrollable Preview */}
+            <div className="p-4 overflow-y-auto overscroll-contain min-h-0 flex-1 bg-[#EDE7DF]">
+              <div className="mx-auto max-w-[740px] rounded-2xl bg-white border border-[#E3DCD4] shadow-sm p-4 sm:p-6">
+                {documentContent}
+              </div>
+            </div>
+
+            {/* Footer Action */}
+            <div className="px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-[#E9E2DA] bg-white flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-[38px] px-4 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold cursor-pointer"
+              >
+                ปิด
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintPdf}
+                className="flex-1 h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                บันทึกเป็น PDF / พิมพ์
+              </button>
             </div>
           </div>
-
-          {/* Footer Action */}
-          <div className="px-4 py-3 border-t border-[#E9E2DA] bg-white flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[38px] px-4 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold cursor-pointer"
-            >
-              ปิด
-            </button>
-            <button
-              type="button"
-              onClick={handlePrintPdf}
-              className="flex-1 min-h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              บันทึกเป็น PDF / พิมพ์
-            </button>
-          </div>
-        </div>
-      </div>
+        </div>,
+        document.body
+      )}
 
       {/* Dedicated clean portal for @media print so multi-page A4 pagination has no clipping */}
       {createPortal(

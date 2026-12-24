@@ -1072,7 +1072,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                             })
                                           }
                                           aria-label="Transit type"
-                                          className="px-1.5 py-1 text-[11px] bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                          className="h-[38px] box-border px-2 text-[13px] bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                                         >
                                           {TRANSIT_KIND_OPTIONS.map((opt) => (
                                             <option key={opt.value} value={opt.value}>
@@ -1091,7 +1091,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                           maxLength={24}
                                           placeholder="Code (G, 205)"
                                           aria-label="Line code or number"
-                                          className="w-20 px-1.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                          className="w-24 h-[38px] box-border px-2 text-[13px] font-semibold bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                                         />
                                         <input
                                           type="text"
@@ -1104,7 +1104,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                           maxLength={80}
                                           placeholder="Line name (e.g. Ginza Line)"
                                           aria-label="Line name"
-                                          className="flex-1 min-w-[110px] px-1.5 py-1 text-[11px] bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                          className="flex-1 min-w-[120px] h-[38px] box-border px-2.5 text-[13px] bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                                         />
                                         <input
                                           type="text"
@@ -1117,7 +1117,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                           maxLength={16}
                                           placeholder="09:15"
                                           aria-label="Departure time"
-                                          className="w-16 px-1.5 py-1 text-[11px] font-mono bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-cyan-700"
+                                          className="w-20 h-[38px] box-border px-2 text-[13px] font-mono bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                                         />
                                         <button
                                           type="button"

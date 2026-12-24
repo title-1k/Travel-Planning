@@ -237,7 +237,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                               e.target.value as 'editor' | 'viewer'
                             )
                           }
-                          className="h-[32px] px-2 text-[11px] bg-[#F4F0EB] border border-[#DDD5CC] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                          className="h-[38px] box-border px-2.5 text-[13px] bg-[#F4F0EB] border border-[#DDD5CC] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                         >
                           <option value="editor">แก้ไขได้</option>
                           <option value="viewer">ดูอย่างเดียว</option>

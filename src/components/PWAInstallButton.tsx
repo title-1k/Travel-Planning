@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Share, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
@@ -37,57 +38,59 @@ export const PWAInstallButton: React.FC = () => {
           <span className="sm:hidden">ติดตั้ง</span>
         </button>
 
-        {showIOSGuide && (
-          <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
-            onClick={() => setShowIOSGuide(false)}
-          >
+        {showIOSGuide &&
+          createPortal(
             <div
-              className="animate-sheet-up w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
+              className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-[#1A1D46]/40 backdrop-blur-[3px] p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4"
+              onClick={() => setShowIOSGuide(false)}
             >
-              <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
-                <h3 className="text-sm font-bold text-[#1A1D46]">ติดตั้งลงหน้าจอโฮม (iOS)</h3>
-                <button
-                  type="button"
-                  onClick={() => setShowIOSGuide(false)}
-                  className="w-8 h-8 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
-                  aria-label="ปิด"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              <div
+                className="animate-sheet-up w-full sm:max-w-sm max-h-[86dvh] rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden flex flex-col"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA] shrink-0">
+                  <h3 className="text-sm font-bold text-[#1A1D46]">ติดตั้งลงหน้าจอโฮม (iOS)</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowIOSGuide(false)}
+                    className="w-8 h-8 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
+                    aria-label="ปิด"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 text-xs text-[#3B3B5E] leading-relaxed overflow-y-auto">
+                  <p className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-[#F1E3E3] text-[#3B3B5E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                      1
+                    </span>
+                    <span>
+                      แตะปุ่ม <strong className="text-[#1A1D46] inline-flex items-center gap-0.5">แชร์ <Share className="w-3 h-3 inline" /></strong> ด้านล่างของ Safari
+                    </span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-[#F1E3E3] text-[#3B3B5E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                      2
+                    </span>
+                    <span>
+                      เลื่อนลงแล้วเลือก <strong className="text-[#1A1D46]">เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong>
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-[#6E6C80] rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] px-3 py-2">
+                    เมื่อติดตั้งแล้วจะสามารถเปิดดูแผนทริป โรงแรม และไฟล์ทได้แม้ไม่มีอินเทอร์เน็ต
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowIOSGuide(false)}
+                    className="w-full h-[38px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    เข้าใจแล้ว
+                  </button>
+                </div>
               </div>
-              <div className="p-4 space-y-3 text-xs text-[#3B3B5E] leading-relaxed">
-                <p className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-[#F1E3E3] text-[#3B3B5E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
-                    1
-                  </span>
-                  <span>
-                    แตะปุ่ม <strong className="text-[#1A1D46] inline-flex items-center gap-0.5">แชร์ <Share className="w-3 h-3 inline" /></strong> ด้านล่างของ Safari
-                  </span>
-                </p>
-                <p className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-[#F1E3E3] text-[#3B3B5E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
-                    2
-                  </span>
-                  <span>
-                    เลื่อนลงแล้วเลือก <strong className="text-[#1A1D46]">เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong>
-                  </span>
-                </p>
-                <p className="text-[11px] text-[#6E6C80] rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] px-3 py-2">
-                  เมื่อติดตั้งแล้วจะสามารถเปิดดูแผนทริป โรงแรม และไฟล์ทได้แม้ไม่มีอินเทอร์เน็ต
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowIOSGuide(false)}
-                  className="w-full min-h-[38px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold cursor-pointer"
-                >
-                  เข้าใจแล้ว
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body
+          )}
       </>
     );
   }

@@ -1364,7 +1364,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   type="button"
                   onClick={() => setShowMapsTab((prev) => !prev)}
                   aria-expanded={showMapsTab}
-                  className="w-full h-[36px] px-3 flex items-center justify-between gap-2 text-left hover:bg-[#ECEFF7] transition-colors cursor-pointer"
+                  className="w-full h-[38px] px-3 flex items-center justify-between gap-2 text-left hover:bg-[#ECEFF7] transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <MapPin className="w-3.5 h-3.5 text-[#1A1D46] shrink-0" />

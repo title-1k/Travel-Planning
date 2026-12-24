@@ -1644,133 +1644,188 @@ function WorkspaceApp() {
               /* Active Trip Workspace */
               <>
                 {/* Trip Cover Banner */}
-                <div className="relative rounded-3xl overflow-hidden border border-[#E3DCD4] bg-[#1A1D46] text-white shadow-[0_6px_24px_rgba(40,48,88,0.08)]">
-                  <img
-                    src={COVER_IMAGES[activeTrip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
-                    alt={activeTrip.destination}
-                    className="absolute inset-0 w-full h-full object-cover opacity-72"
-                  />
-                  <div className="relative z-10 min-h-[156px] sm:min-h-[188px] bg-gradient-to-t from-[#1A1D46]/88 via-[#1A1D46]/35 to-[#1A1D46]/20 p-3.5 sm:p-5 flex flex-col justify-between gap-4">
-                    <div className="flex items-center justify-between gap-2">
+                {(() => {
+                  const renderTripActions = (mobileBar: boolean) => (
+                    <div
+                      className={
+                        mobileBar
+                          ? 'flex sm:hidden items-center gap-2 mt-2.5'
+                          : 'hidden sm:flex items-center gap-2 shrink-0'
+                      }
+                    >
                       <button
                         type="button"
-                        onClick={() => setSelectedTripId(null)}
-                        className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                        onClick={() => setPdfModalOpen(true)}
+                        className={
+                          mobileBar
+                            ? 'flex-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3 text-xs font-semibold text-[#1A1D46] bg-white hover:bg-[#F1E3E3] border border-[#E3DCD4] rounded-2xl transition-colors whitespace-nowrap cursor-pointer shadow-2xs'
+                            : 'inline-flex items-center gap-1 min-h-[38px] px-3.5 text-xs font-medium text-white bg-white/18 hover:bg-white/28 backdrop-blur-xs rounded-2xl transition-colors whitespace-nowrap cursor-pointer'
+                        }
+                        aria-label="บันทึกเป็น PDF"
                       >
-                        <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                        <span>ทริปทั้งหมด</span>
+                        <FileDown className="w-3.5 h-3.5 shrink-0" />
+                        <span>PDF</span>
                       </button>
-                    </div>
-                    <div className="flex items-end justify-between gap-2 sm:gap-4">
-                      <div className="min-w-0">
-                        <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 sm:gap-2 leading-[1.5] truncate">
-                          <span className="inline-flex items-center gap-1 truncate">
-                            <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                            <span className="truncate">{activeTrip.destination}</span>
-                          </span>
-                          {!isOwner && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="truncate">
-                                {activeTrip.ownerName}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        <div className="mt-0.5 text-[10px] sm:text-xs text-[#F4F0EB]/92 flex items-center gap-1.5 leading-none">
-                          <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 block" />
-                          <span className="tabular-nums leading-tight truncate">
-                            {formatDateRange(activeTrip.startDate, activeTrip.endDate)} ·{' '}
-                            {activeTrip.dayCount} วัน
-                          </span>
-                        </div>
-                        <h1 className="mt-0.5 sm:mt-1 text-lg sm:text-3xl font-bold tracking-tight leading-[1.4] pt-0.5 line-clamp-1">
-                          {activeTrip.title}
-                        </h1>
-                        {activeTrip.notes && (
-                          <p className="mt-1 text-xs text-slate-200/90 line-clamp-1 max-w-2xl hidden sm:block">
-                            {activeTrip.notes}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Trip Actions */}
-                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setPdfModalOpen(true)}
-                          className="inline-flex items-center gap-1 min-h-[38px] px-2.5 sm:px-3.5 text-xs font-medium text-white bg-white/18 hover:bg-white/28 backdrop-blur-xs rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
-                          aria-label="บันทึกเป็น PDF"
-                        >
-                          <FileDown className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">PDF</span>
-                        </button>
-                        {isOwner && (
-                          <>
+                      {isOwner && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setShareModalOpen(true)}
+                            className={
+                              mobileBar
+                                ? 'flex-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3 text-xs font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] rounded-2xl transition-colors whitespace-nowrap cursor-pointer shadow-2xs'
+                                : 'inline-flex items-center gap-1.5 min-h-[38px] px-4 text-xs font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] rounded-2xl transition-colors whitespace-nowrap cursor-pointer'
+                            }
+                          >
+                            <Share2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              แชร์
+                              {activeTrip.sharedEmails.length > 0
+                                ? ` (${activeTrip.sharedEmails.length})`
+                                : ''}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTrip(activeTrip);
+                              setTripModalOpen(true);
+                            }}
+                            className={
+                              mobileBar
+                                ? 'flex-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3 text-xs font-semibold text-[#1A1D46] bg-white hover:bg-[#F1E3E3] border border-[#E3DCD4] rounded-2xl transition-colors whitespace-nowrap cursor-pointer shadow-2xs'
+                                : 'inline-flex items-center gap-1 min-h-[38px] px-3.5 text-xs font-medium text-white bg-white/18 hover:bg-white/28 backdrop-blur-xs rounded-2xl transition-colors whitespace-nowrap cursor-pointer'
+                            }
+                            aria-label="แก้ไขทริป"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                            <span>แก้ไข</span>
+                          </button>
+                          {!confirmDeleteTrip ? (
                             <button
                               type="button"
-                              onClick={() => setShareModalOpen(true)}
-                              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 text-xs font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
+                              onClick={() => setConfirmDeleteTrip(true)}
+                              className={
+                                mobileBar
+                                  ? 'h-[38px] w-[38px] shrink-0 inline-flex items-center justify-center text-[#8F243E] bg-[#FDECEF] hover:bg-[#FBDCE3] border border-[#F5CBD4] rounded-2xl transition-colors cursor-pointer'
+                                  : 'min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-white/85 hover:text-white bg-white/18 hover:bg-[#C94B69]/90 backdrop-blur-xs rounded-2xl transition-colors cursor-pointer'
+                              }
+                              aria-label="ลบทริป"
                             >
-                              <Share2 className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">
-                                แชร์
-                                {activeTrip.sharedEmails.length > 0
-                                  ? ` (${activeTrip.sharedEmails.length})`
-                                  : ''}
-                              </span>
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingTrip(activeTrip);
-                                setTripModalOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1 min-h-[38px] px-2.5 sm:px-3.5 text-xs font-medium text-white bg-white/18 hover:bg-white/28 backdrop-blur-xs rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
-                              aria-label="แก้ไขทริป"
+                          ) : (
+                            <div
+                              className={
+                                mobileBar
+                                  ? 'flex items-center gap-1.5 bg-[#FDECEF] px-2.5 h-[38px] rounded-2xl border border-[#F5CBD4] shrink-0'
+                                  : 'flex items-center gap-1.5 bg-red-950/90 px-2 py-1 rounded-lg border border-red-500/40'
+                              }
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">แก้ไข</span>
-                            </button>
-                            {!confirmDeleteTrip ? (
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteTrip(true)}
-                                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-white/85 hover:text-white bg-white/18 hover:bg-[#C94B69]/90 backdrop-blur-xs rounded-2xl transition-colors cursor-pointer"
-                                aria-label="ลบทริป"
+                                onClick={() => void handleDeleteTrip()}
+                                className={
+                                  mobileBar
+                                    ? 'text-xs font-semibold text-[#8F243E] whitespace-nowrap cursor-pointer'
+                                    : 'text-xs font-semibold text-red-200 hover:text-white whitespace-nowrap'
+                                }
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                ลบ
                               </button>
-                            ) : (
-                              <div className="flex items-center gap-1.5 bg-red-950/90 px-2 py-1 rounded-lg border border-red-500/40">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteTrip()}
-                                  className="text-[11px] sm:text-xs font-semibold text-red-200 hover:text-white whitespace-nowrap"
-                                >
-                                  ลบ
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteTrip(false)}
-                                  className="text-[11px] sm:text-xs text-slate-300 hover:text-white"
-                                >
-                                  ยกเลิก
-                                </button>
-                              </div>
-                            )}
-                          </>
-                        )}
-                        {!isOwner && (
-                          <div className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] sm:text-xs text-white/90 bg-white/15 backdrop-blur-xs rounded-lg whitespace-nowrap">
-                            <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                            <span>{isEditor ? 'แก้ไขได้' : 'ดูอย่างเดียว'}</span>
-                          </div>
-                        )}
-                      </div>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTrip(false)}
+                                className={
+                                  mobileBar
+                                    ? 'text-xs text-[#6E6C80] hover:text-[#1A1D46] cursor-pointer'
+                                    : 'text-xs text-slate-300 hover:text-white'
+                                }
+                              >
+                                ยกเลิก
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {!isOwner && (
+                        <div
+                          className={
+                            mobileBar
+                              ? 'inline-flex items-center justify-center gap-1.5 h-[38px] px-3 text-xs font-medium text-[#3B3B5E] bg-white border border-[#E3DCD4] rounded-2xl whitespace-nowrap'
+                              : 'inline-flex items-center gap-1 px-2.5 py-1 text-xs text-white/90 bg-white/15 backdrop-blur-xs rounded-lg whitespace-nowrap'
+                          }
+                        >
+                          <Users className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isEditor ? 'แก้ไขได้' : 'ดูอย่างเดียว'}</span>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </div>
+                  );
+
+                  return (
+                    <div>
+                      <div className="relative rounded-3xl overflow-hidden border border-[#E3DCD4] bg-[#1A1D46] text-white shadow-[0_6px_24px_rgba(40,48,88,0.08)]">
+                        <img
+                          src={COVER_IMAGES[activeTrip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
+                          alt={activeTrip.destination}
+                          className="absolute inset-0 w-full h-full object-cover opacity-72"
+                        />
+                        <div className="relative z-10 min-h-[156px] sm:min-h-[188px] bg-gradient-to-t from-[#1A1D46]/88 via-[#1A1D46]/35 to-[#1A1D46]/20 p-3.5 sm:p-5 flex flex-col justify-between gap-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTripId(null)}
+                              className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                              <span>ทริปทั้งหมด</span>
+                            </button>
+                          </div>
+                          <div className="flex items-end justify-between gap-3 sm:gap-4">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[11px] sm:text-xs text-slate-200 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-[1.45]">
+                                <span className="inline-flex items-center gap-1 min-w-0">
+                                  <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                                  <span className="break-words">{activeTrip.destination}</span>
+                                </span>
+                                {!isOwner && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="break-words">
+                                      {activeTrip.ownerName}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <div className="mt-1 text-[11px] sm:text-xs text-[#F4F0EB]/92 flex items-start sm:items-center gap-1.5 leading-snug">
+                                <Calendar className="w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0 block" />
+                                <span className="tabular-nums leading-snug">
+                                  {formatDateRange(activeTrip.startDate, activeTrip.endDate)} ·{' '}
+                                  {activeTrip.dayCount} วัน
+                                </span>
+                              </div>
+                              <h1 className="mt-1 text-xl sm:text-3xl font-bold tracking-tight leading-[1.35] break-words sm:line-clamp-2">
+                                {activeTrip.title}
+                              </h1>
+                              {activeTrip.notes && (
+                                <p className="mt-1 text-xs text-slate-200/90 line-clamp-1 max-w-2xl hidden sm:block">
+                                  {activeTrip.notes}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Desktop Trip Actions */}
+                            {renderTripActions(false)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Mobile Trip Actions Below Banner */}
+                      {renderTripActions(true)}
+                    </div>
+                  );
+                })()}
 
                 {workspaceTab === 'transport' ? (
                   <Suspense
@@ -2013,57 +2068,10 @@ function WorkspaceApp() {
 
                     {isEditor && (
                       <div className="relative shrink-0 mx-0.5 sm:mx-1">
-                        {dockFabOpen &&
-                          workspaceTab === 'timetable' &&
-                          planViewMode === 'list' &&
-                          !planEditMode &&
-                          !planInsertMode && (
-                            <div className="animate-dock-menu absolute bottom-[calc(100%+0.85rem)] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-50">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setDockFabOpen(false);
-                                  setPlanEditMode(false);
-                                  const dayStops =
-                                    selectedDay === 'all'
-                                      ? allSourceStops
-                                      : allSourceStops.filter((s) => s.dayNumber === selectedDay);
-                                  if (dayStops.length === 0) {
-                                    setEditingStop(null);
-                                    setStopModalPreset(null);
-                                    setStopModalDefaultDay(selectedDay === 'all' ? 1 : selectedDay);
-                                    setStopModalOpen(true);
-                                  } else {
-                                    setPlanInsertMode(true);
-                                  }
-                                }}
-                                className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#F1E3E3] transition-colors whitespace-nowrap cursor-pointer"
-                              >
-                                <span className="text-sm font-semibold text-[#1A1D46]">เพิ่มสถานที่</span>
-                                <span className="w-9 h-9 rounded-full bg-[#1A1D46] text-white flex items-center justify-center">
-                                  <Plus className="w-4 h-4" />
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setDockFabOpen(false);
-                                  setPlanInsertMode(false);
-                                  setPlanEditMode(true);
-                                }}
-                                className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 min-h-[48px] rounded-full bg-white/95 backdrop-blur-xl border border-[#E2E5F2] shadow-xl hover:bg-[#F4F0EB] transition-colors whitespace-nowrap cursor-pointer"
-                              >
-                                <span className="text-sm font-semibold text-[#1A1D46]">แก้ไขแผน</span>
-                                <span className="w-9 h-9 rounded-full bg-[#3A4366] text-white flex items-center justify-center">
-                                  <Edit3 className="w-4 h-4" />
-                                </span>
-                              </button>
-                            </div>
-                          )}
-
                         <button
                           type="button"
                           onClick={() => {
+                            setDockFabOpen(false);
                             if (workspaceTab === 'timetable') {
                               if (planViewMode === 'map') {
                                 setEditingStop(null);
@@ -2072,15 +2080,23 @@ function WorkspaceApp() {
                                 setStopModalOpen(true);
                                 return;
                               }
-                              if (planEditMode) {
-                                setPlanEditMode(false);
-                                return;
-                              }
                               if (planInsertMode) {
                                 setPlanInsertMode(false);
                                 return;
                               }
-                              setDockFabOpen((prev) => !prev);
+                              setPlanEditMode(false);
+                              const dayStops =
+                                selectedDay === 'all'
+                                  ? allSourceStops
+                                  : allSourceStops.filter((s) => s.dayNumber === selectedDay);
+                              if (dayStops.length === 0) {
+                                setEditingStop(null);
+                                setStopModalPreset(null);
+                                setStopModalDefaultDay(selectedDay === 'all' ? 1 : selectedDay);
+                                setStopModalOpen(true);
+                              } else {
+                                setPlanInsertMode(true);
+                              }
                               return;
                             }
                             if (workspaceTab === 'transport') {
@@ -2107,46 +2123,31 @@ function WorkspaceApp() {
                             }
                           }}
                           aria-label={
-                            workspaceTab === 'timetable' && planEditMode
-                              ? 'เสร็จสิ้นการแก้ไข'
-                              : workspaceTab === 'timetable' && planInsertMode
-                                ? 'ยกเลิกการแทรก'
-                                : workspaceTab === 'transport'
-                                  ? 'เพิ่มเที่ยวบิน'
-                                  : workspaceTab === 'budget'
-                                    ? 'เพิ่มค่าใช้จ่าย'
-                                    : workspaceTab === 'hotel'
-                                      ? 'เพิ่มที่พัก'
-                                      : 'แก้ไข'
+                            workspaceTab === 'timetable' && planInsertMode
+                              ? 'ยกเลิกการแทรก'
+                              : workspaceTab === 'transport'
+                                ? 'เพิ่มเที่ยวบิน'
+                                : workspaceTab === 'budget'
+                                  ? 'เพิ่มค่าใช้จ่าย'
+                                  : workspaceTab === 'hotel'
+                                    ? 'เพิ่มที่พัก'
+                                    : 'เพิ่มสถานที่'
                           }
-                          className={`min-h-[66px] sm:min-h-[62px] min-w-[78px] sm:min-w-[106px] px-3 sm:px-5 -my-2 rounded-full shadow-[0_10px_28px_rgba(91,111,224,0.34)] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-xs sm:text-sm font-bold transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
-                            workspaceTab === 'timetable' && planEditMode
-                              ? 'bg-[#6CC49B] hover:bg-[#5AB88C] text-white'
-                              : workspaceTab === 'timetable' && planInsertMode
-                                ? 'bg-[#464E6B] hover:bg-[#3A415A] text-white'
-                                : dockFabOpen
-                                  ? 'bg-[#3A4366] text-white'
-                                  : 'bg-[#1A1D46] hover:bg-[#2B2E59] text-white'
+                          className={`min-h-[66px] sm:min-h-[62px] min-w-[84px] sm:min-w-[120px] px-3 sm:px-5 -my-2 rounded-full shadow-[0_10px_28px_rgba(26,29,70,0.28)] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-sm font-bold transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
+                            workspaceTab === 'timetable' && planInsertMode
+                              ? 'bg-[#464E6B] hover:bg-[#3A415A] text-white'
+                              : 'bg-[#1A1D46] hover:bg-[#2B2E59] text-white'
                           }`}
                         >
-                          {workspaceTab === 'timetable' && planEditMode ? (
-                            <>
-                              <Check className="w-[22px] h-[22px] shrink-0" />
-                              <span>เสร็จ</span>
-                            </>
-                          ) : workspaceTab === 'timetable' && planInsertMode ? (
+                          {workspaceTab === 'timetable' && planInsertMode ? (
                             <>
                               <X className="w-[22px] h-[22px] shrink-0" />
                               <span>ยกเลิก</span>
                             </>
-                          ) : workspaceTab === 'timetable' && planViewMode === 'list' ? (
+                          ) : workspaceTab === 'timetable' ? (
                             <>
-                              {dockFabOpen ? (
-                                <X className="w-[22px] h-[22px] shrink-0" />
-                              ) : (
-                                <Edit3 className="w-[21px] h-[21px] shrink-0" />
-                              )}
-                              <span>{dockFabOpen ? 'ปิด' : 'แก้ไข'}</span>
+                              <Plus className="w-[22px] h-[22px] shrink-0" />
+                              <span>เพิ่มสถานที่</span>
                             </>
                           ) : (
                             <>
