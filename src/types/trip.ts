@@ -213,9 +213,9 @@ export const EXPENSE_CATEGORY_META: Record<
   },
   tickets: {
     label: 'ตั๋วเข้าชม',
-    chipBg: 'bg-[#EEF1FF]',
-    chipText: 'text-[#2F3E8E]',
-    barColor: '#7889E6',
+    chipBg: 'bg-[#F1E3E3]',
+    chipText: 'text-[#3B3B5E]',
+    barColor: '#3B3B5E',
   },
   shopping: {
     label: 'ช้อปปิ้ง',
@@ -328,9 +328,9 @@ export const CATEGORY_META: Record<
 > = {
   sightseeing: {
     label: 'ท่องเที่ยว',
-    color: 'text-[#394A9E]',
-    pinBg: '#6B7FE3',
-    pinBorder: '#4354B3',
+    color: 'text-[#3B3B5E]',
+    pinBg: '#3B3B5E',
+    pinBorder: '#1A1D46',
   },
   dining: {
     label: 'อาหารและคาเฟ่',

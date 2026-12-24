@@ -290,42 +290,42 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
   }).format(new Date());
 
   const documentContent = (
-    <div className="bg-white text-[#222638] space-y-5 text-[11px] leading-relaxed">
+    <div className="bg-white text-[#1A1D46] space-y-5 text-[11px] leading-relaxed">
       {/* Header Banner */}
-      <div className="rounded-2xl border border-[#DCE2F7] bg-[#F5F7FF] p-4 sm:p-5">
+      <div className="rounded-2xl border border-[#DCE2F7] bg-[#F8F5F1] p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold tracking-wide uppercase text-[#5B6FE0]">
+            <p className="text-[10px] font-bold tracking-wide uppercase text-[#1A1D46]">
               TripPlanner by Title.1k
             </p>
-            <h1 className="mt-0.5 text-xl sm:text-2xl font-bold text-[#1E243B] leading-tight">
+            <h1 className="mt-0.5 text-xl sm:text-2xl font-bold text-[#1A1D46] leading-tight">
               {trip.title}
             </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#454D66] font-medium">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#3B3B5E] font-medium">
               {trip.destination && (
                 <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-[#5B6FE0]" />
+                  <MapPin className="w-3 h-3 text-[#1A1D46]" />
                   {trip.destination}
                 </span>
               )}
               <span className="inline-flex items-center gap-1 tabular-nums">
-                <Calendar className="w-3 h-3 text-[#5B6FE0]" />
+                <Calendar className="w-3 h-3 text-[#1A1D46]" />
                 {formatThaiDate(trip.startDate)} – {formatThaiDate(trip.endDate)} ({trip.dayCount} วัน)
               </span>
               {tripMembers.length > 0 && (
                 <span className="inline-flex items-center gap-1">
-                  <Users className="w-3 h-3 text-[#5B6FE0]" />
+                  <Users className="w-3 h-3 text-[#1A1D46]" />
                   {tripMembers.length} คน: {tripMembers.join(', ')}
                 </span>
               )}
             </div>
             {trip.notes && (
-              <p className="mt-2 text-[11px] text-[#5A627A] border-t border-[#E1E6F8] pt-2">
+              <p className="mt-2 text-[11px] text-[#3B3B5E] border-t border-[#E1E6F8] pt-2">
                 {trip.notes}
               </p>
             )}
           </div>
-          <div className="text-right text-[10px] text-[#7A829A] shrink-0 whitespace-nowrap">
+          <div className="text-right text-[10px] text-[#6E6C80] shrink-0 whitespace-nowrap">
             ส่งออกเมื่อ {generatedDate}
           </div>
         </div>
@@ -334,27 +334,27 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
       {/* Flights / Transport */}
       {includeFlights && sortedFlights.length > 0 && (
         <section className="space-y-2">
-          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1E243B] border-b border-[#E6E8F2] pb-1">
-            <Plane className="w-3.5 h-3.5 text-[#5B6FE0]" />
+          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1A1D46] border-b border-[#E3DCD4] pb-1">
+            <Plane className="w-3.5 h-3.5 text-[#1A1D46]" />
             เที่ยวบินและการเดินทาง ({sortedFlights.length})
           </h2>
           <div className="space-y-2">
             {sortedFlights.map((fl) => (
               <div
                 key={fl.id}
-                className="rounded-xl border border-[#E6E8F2] bg-[#FAFBFD] px-3 py-2 break-inside-avoid"
+                className="rounded-xl border border-[#E3DCD4] bg-[#F8F5F1] px-3 py-2 break-inside-avoid"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-bold text-[#1E243B] text-xs">
+                  <div className="flex items-center gap-1.5 font-bold text-[#1A1D46] text-xs">
                     <span>{fl.fromAirport || '-'}</span>
-                    <ArrowRight className="w-3 h-3 text-[#5B6FE0]" />
+                    <ArrowRight className="w-3 h-3 text-[#1A1D46]" />
                     <span>{fl.toAirport || '-'}</span>
                   </div>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EEF1FF] text-[#2F3E8E]">
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F1E3E3] text-[#3B3B5E]">
                     {[fl.airline, fl.flightNumber].filter(Boolean).join(' ') || 'Flight'}
                   </span>
                 </div>
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-[#5A627A] tabular-nums">
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-[#3B3B5E] tabular-nums">
                   <span>
                     ออก: {formatThaiDate(fl.departDate)} {fl.departTime}
                   </span>
@@ -366,7 +366,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                   {fl.baggage && <span>กระเป๋า: {fl.baggage}</span>}
                   {fl.bookingRef && <span>Booking: {fl.bookingRef}</span>}
                 </div>
-                {fl.notes && <p className="mt-1 text-[10px] text-[#6B738C]">{fl.notes}</p>}
+                {fl.notes && <p className="mt-1 text-[10px] text-[#6E6C80]">{fl.notes}</p>}
               </div>
             ))}
           </div>
@@ -376,7 +376,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
       {/* Hotels */}
       {includeHotels && hotelRows.length > 0 && (
         <section className="space-y-2">
-          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1E243B] border-b border-[#E6E8F2] pb-1">
+          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1A1D46] border-b border-[#E3DCD4] pb-1">
             <BedDouble className="w-3.5 h-3.5 text-[#7B5CC7]" />
             ที่พัก ({hotelRows.length})
           </h2>
@@ -387,14 +387,14 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                 className="rounded-xl border border-[#E6E1F8] bg-[#FAF8FF] px-3 py-2 break-inside-avoid"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="font-bold text-[#222638] text-[11px]">{hotel.name}</p>
+                  <p className="font-bold text-[#1A1D46] text-[11px]">{hotel.name}</p>
                   {hotel.nights !== null && (
                     <span className="text-[10px] font-bold text-[#523996] bg-[#EFE9FF] px-1.5 py-0.5 rounded-md whitespace-nowrap">
                       {hotel.nights} คืน
                     </span>
                   )}
                 </div>
-                <div className="mt-1 space-y-0.5 text-[10px] text-[#5A627A] tabular-nums">
+                <div className="mt-1 space-y-0.5 text-[10px] text-[#3B3B5E] tabular-nums">
                   <p>
                     Check-in:{' '}
                     {hotel.checkInStop
@@ -409,7 +409,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                   </p>
                 </div>
                 {hotel.notes.length > 0 && (
-                  <p className="mt-1 text-[10px] text-[#6B738C]">{hotel.notes.join(' · ')}</p>
+                  <p className="mt-1 text-[10px] text-[#6E6C80]">{hotel.notes.join(' · ')}</p>
                 )}
               </div>
             ))}
@@ -420,8 +420,8 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
       {/* Itinerary */}
       {includeItinerary && (
         <section className="space-y-3">
-          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1E243B] border-b border-[#E6E8F2] pb-1">
-            <Calendar className="w-3.5 h-3.5 text-[#5B6FE0]" />
+          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1A1D46] border-b border-[#E3DCD4] pb-1">
+            <Calendar className="w-3.5 h-3.5 text-[#1A1D46]" />
             ตารางเวลาทริป
           </h2>
 
@@ -436,21 +436,21 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
             return (
               <div key={dayNumber} className="space-y-1.5">
                 <div className="flex items-center gap-2 pt-1 break-after-avoid">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#E8ECFF] text-[#2F3E8E] font-bold text-[10px]">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#EADADA] text-[#3B3B5E] font-bold text-[10px]">
                     วันที่ {dayNumber}
                   </span>
                   {dateLabel && (
-                    <span className="text-[10px] font-medium text-[#6B738C]">{dateLabel}</span>
+                    <span className="text-[10px] font-medium text-[#6E6C80]">{dateLabel}</span>
                   )}
                   {headerTitle && (
-                    <span className="text-[11px] font-bold text-[#1E243B]">— {headerTitle}</span>
+                    <span className="text-[11px] font-bold text-[#1A1D46]">— {headerTitle}</span>
                   )}
                 </div>
 
                 {mainStops.length === 0 ? (
-                  <p className="text-[10px] text-[#8B93AB] pl-2">ยังไม่มีรายการในวันนี้</p>
+                  <p className="text-[10px] text-[#7C798C] pl-2">ยังไม่มีรายการในวันนี้</p>
                 ) : (
-                  <div className="border border-[#E6E8F2] rounded-xl overflow-hidden divide-y divide-[#EFF1F7]">
+                  <div className="border border-[#E3DCD4] rounded-xl overflow-hidden divide-y divide-[#E9E2DA]">
                     {mainStops.map((stop) => {
                       if (stop.category === 'transit') {
                         const info = parseTravelStopTitle(stop.placeName);
@@ -484,15 +484,15 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                           key={stop.id}
                           className="px-3 py-1.5 flex items-start gap-2.5 bg-white break-inside-avoid"
                         >
-                          <span className="font-mono font-bold text-[10px] text-[#222638] tabular-nums w-[72px] shrink-0 pt-0.5">
+                          <span className="font-mono font-bold text-[10px] text-[#1A1D46] tabular-nums w-[72px] shrink-0 pt-0.5">
                             {timeText}
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-[11px] text-[#1E243B]">
+                              <span className="font-semibold text-[11px] text-[#1A1D46]">
                                 {stop.placeName}
                               </span>
-                              <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-[#F3F4FA] text-[#5A627A]">
+                              <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-[#EDE7DF] text-[#3B3B5E]">
                                 {hl ? hl.label : catMeta.label}
                               </span>
                               {mapsHref && (
@@ -500,14 +500,14 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                                   href={mapsHref}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="text-[9px] font-semibold text-[#5B6FE0] underline"
+                                  className="text-[9px] font-semibold text-[#1A1D46] underline"
                                 >
                                   Maps
                                 </a>
                               )}
                             </div>
                             {stop.notes && (
-                              <p className="text-[10px] text-[#6B738C] mt-0.5">{stop.notes}</p>
+                              <p className="text-[10px] text-[#6E6C80] mt-0.5">{stop.notes}</p>
                             )}
                           </div>
                         </div>
@@ -524,21 +524,21 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
       {/* Budget & Settlements */}
       {includeBudget && expenses.length > 0 && (
         <section className="space-y-2.5 break-inside-avoid">
-          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1E243B] border-b border-[#E6E8F2] pb-1">
+          <h2 className="flex items-center gap-1.5 text-xs font-bold text-[#1A1D46] border-b border-[#E3DCD4] pb-1">
             <Wallet className="w-3.5 h-3.5 text-[#176846]" />
             สรุปงบประมาณและยอดโอน
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="rounded-xl border border-[#E6E8F2] bg-[#F8FAFC] p-3 space-y-1.5">
+            <div className="rounded-xl border border-[#E3DCD4] bg-[#F8FAFC] p-3 space-y-1.5">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[10px] font-semibold text-[#5A627A]">ยอดใช้จ่ายรวม</span>
-                <span className="text-sm font-bold text-[#1E243B] tabular-nums">
+                <span className="text-[10px] font-semibold text-[#3B3B5E]">ยอดใช้จ่ายรวม</span>
+                <span className="text-sm font-bold text-[#1A1D46] tabular-nums">
                   {formatMoney(totalSpent, activeCurrency)}
                 </span>
               </div>
               {targetAmount > 0 && (
-                <p className="text-[10px] text-[#6B738C] tabular-nums">
+                <p className="text-[10px] text-[#6E6C80] tabular-nums">
                   เป้าหมาย {formatMoney(targetAmount, activeCurrency)} ·{' '}
                   {totalSpent > targetAmount
                     ? `เกินงบ ${formatMoney(totalSpent - targetAmount, activeCurrency)}`
@@ -551,8 +551,8 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                   const pct = totalSpent > 0 ? (val / totalSpent) * 100 : 0;
                   return (
                     <div key={cat} className="flex items-center justify-between text-[10px] tabular-nums">
-                      <span className="text-[#454D66]">{EXPENSE_CATEGORY_META[cat].label}</span>
-                      <span className="font-semibold text-[#1E243B]">
+                      <span className="text-[#3B3B5E]">{EXPENSE_CATEGORY_META[cat].label}</span>
+                      <span className="font-semibold text-[#1A1D46]">
                         {formatMoney(val, activeCurrency)} ({Math.round(pct)}%)
                       </span>
                     </div>
@@ -561,7 +561,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#E6E8F2] bg-[#FAF8FF] p-3 space-y-1.5">
+            <div className="rounded-xl border border-[#E3DCD4] bg-[#FAF8FF] p-3 space-y-1.5">
               <p className="text-[10px] font-bold text-[#31225E]">โอนเงินน้อยครั้งที่สุด</p>
               {minimumTransfers.length === 0 ? (
                 <p className="text-[10px] text-[#17553B] font-semibold">ยอดทุกคนลงตัวแล้ว</p>
@@ -578,7 +578,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                         key={key}
                         className="flex items-center justify-between gap-2 text-[10px] tabular-nums"
                       >
-                        <span className={paid ? 'line-through text-[#6B738C]' : 'text-[#31225E]'}>
+                        <span className={paid ? 'line-through text-[#6E6C80]' : 'text-[#31225E]'}>
                           {tr.from} → {tr.to}
                         </span>
                         <span className="font-bold whitespace-nowrap">
@@ -600,25 +600,25 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E243B]/35 backdrop-blur-[3px] p-0 sm:p-4"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
         onClick={onClose}
       >
         <div
           role="dialog"
           aria-modal="true"
           aria-label="บันทึกแผนทริปเป็น PDF"
-          className="animate-sheet-up w-full sm:max-w-3xl rounded-t-3xl sm:rounded-3xl bg-white border border-[#E6E8F2] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+          className="animate-sheet-up w-full sm:max-w-3xl rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Modal Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[#EFF1F7] shrink-0">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA] shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-[#EEF1FF] text-[#5B6FE0] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center shrink-0">
                 <FileDown className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-[#222638] truncate">บันทึกเป็น PDF</h3>
-                <p className="text-[10px] text-[#7A829A] truncate">
+                <h3 className="text-sm font-bold text-[#1A1D46] truncate">บันทึกเป็น PDF</h3>
+                <p className="text-[10px] text-[#6E6C80] truncate">
                   ในหน้าต่างพิมพ์ เลือก &ldquo;Save as PDF&rdquo; / &ldquo;บันทึกเป็น PDF&rdquo;
                 </p>
               </div>
@@ -626,7 +626,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer shrink-0"
               aria-label="ปิด"
             >
               <X className="w-4 h-4" />
@@ -634,7 +634,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
           </div>
 
           {/* Section Toggles */}
-          <div className="px-4 py-2.5 bg-[#F8F9FD] border-b border-[#EFF1F7] flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="px-4 py-2.5 bg-[#F8F5F1] border-b border-[#E9E2DA] flex flex-wrap items-center gap-1.5 shrink-0">
             {[
               { label: 'ตารางเวลา', checked: includeItinerary, onToggle: () => setIncludeItinerary((v) => !v) },
               { label: `ที่พัก (${hotelRows.length})`, checked: includeHotels, onToggle: () => setIncludeHotels((v) => !v) },
@@ -647,8 +647,8 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                 onClick={item.onToggle}
                 className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
                   item.checked
-                    ? 'bg-[#EEF1FF] text-[#2F3E8E] border border-[#C5CFF7]'
-                    : 'bg-white text-[#6B738C] border border-[#E6E8F2]'
+                    ? 'bg-[#F1E3E3] text-[#3B3B5E] border border-[#D5B0B0]'
+                    : 'bg-white text-[#6E6C80] border border-[#E3DCD4]'
                 }`}
               >
                 {item.checked && <Check className="w-3 h-3 shrink-0" />}
@@ -658,25 +658,25 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
           </div>
 
           {/* Live Scrollable Preview */}
-          <div className="p-4 overflow-y-auto flex-1 bg-[#F3F4FA]">
-            <div className="mx-auto max-w-[740px] rounded-2xl bg-white border border-[#E6E8F2] shadow-sm p-4 sm:p-6">
+          <div className="p-4 overflow-y-auto flex-1 bg-[#EDE7DF]">
+            <div className="mx-auto max-w-[740px] rounded-2xl bg-white border border-[#E3DCD4] shadow-sm p-4 sm:p-6">
               {documentContent}
             </div>
           </div>
 
           {/* Footer Action */}
-          <div className="px-4 py-3 border-t border-[#EFF1F7] bg-white flex items-center gap-2 shrink-0">
+          <div className="px-4 py-3 border-t border-[#E9E2DA] bg-white flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[38px] px-4 rounded-xl bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#454D66] text-xs font-semibold cursor-pointer"
+              className="min-h-[38px] px-4 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold cursor-pointer"
             >
               ปิด
             </button>
             <button
               type="button"
               onClick={handlePrintPdf}
-              className="flex-1 min-h-[38px] px-4 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 min-h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               บันทึกเป็น PDF / พิมพ์

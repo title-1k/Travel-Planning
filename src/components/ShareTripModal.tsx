@@ -141,28 +141,28 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1E243B]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
     >
-      <div className="animate-sheet-up bg-white border border-[#E6E8F2] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
         <div className="pt-2 pb-0.5 flex justify-center sm:hidden" aria-hidden="true">
-          <div className="w-9 h-1 rounded-full bg-[#DCE0EE]" />
+          <div className="w-9 h-1 rounded-full bg-[#D9D0C6]" />
         </div>
-        <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-b border-[#ECEEF6] flex items-center justify-between shrink-0">
+        <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-b border-[#E6DFD7] flex items-center justify-between shrink-0">
           <div className="min-w-0">
-            <h2 id="share-modal-title" className="text-sm sm:text-base font-bold text-[#222638]">
+            <h2 id="share-modal-title" className="text-sm sm:text-base font-bold text-[#1A1D46]">
               แชร์ทริป
             </h2>
-            <p className="text-[11px] text-[#6B738C] mt-0.5 truncate max-w-sm">
+            <p className="text-[11px] text-[#6E6C80] mt-0.5 truncate max-w-sm">
               {trip.title}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             aria-label="ปิดหน้าต่าง"
           >
             <X className="w-4 h-4" />
@@ -172,7 +172,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
           {/* Invite by Google Email */}
           <div>
-            <h3 className="text-[11px] font-semibold text-[#5A627A] mb-2">
+            <h3 className="text-[11px] font-semibold text-[#3B3B5E] mb-2">
               แชร์ให้บัญชี Google อื่น
             </h3>
             <form onSubmit={(e) => void handleAddCollaborator(e)} className="flex flex-col sm:flex-row gap-2">
@@ -182,13 +182,13 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                 onChange={(e) => setEmailInput(e.target.value)}
                 placeholder="friend@gmail.com"
                 required
-                className="flex-1 h-[38px] px-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white"
+                className="flex-1 h-[38px] px-3 text-xs text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
               />
               <div className="flex items-center gap-2">
                 <select
                   value={roleInput}
                   onChange={(e) => setRoleInput(e.target.value as 'editor' | 'viewer')}
-                  className="flex-1 sm:flex-none h-[38px] px-3 text-xs font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                  className="flex-1 sm:flex-none h-[38px] px-3 text-xs font-medium text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                 >
                   <option value="editor">แก้ไขได้</option>
                   <option value="viewer">ดูอย่างเดียว</option>
@@ -196,7 +196,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                 <button
                   type="submit"
                   disabled={isUpdating}
-                  className="inline-flex items-center justify-center gap-1.5 h-[38px] px-4 text-xs font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-[38px] px-4 text-xs font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>เพิ่ม</span>
@@ -205,17 +205,17 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
             </form>
 
             {/* Collaborator List */}
-            <div className="mt-3 divide-y divide-[#ECEEF6] border border-[#E6E8F2] rounded-xl overflow-hidden">
-              <div className="px-3 py-2.5 flex items-center justify-between text-xs bg-[#F8F9FD]">
+            <div className="mt-3 divide-y divide-[#E6DFD7] border border-[#E3DCD4] rounded-xl overflow-hidden">
+              <div className="px-3 py-2.5 flex items-center justify-between text-xs bg-[#F8F5F1]">
                 <div className="min-w-0">
-                  <span className="font-semibold text-[#222638]">{trip.ownerName}</span>
-                  <span className="text-[11px] text-[#6B738C] ml-2">{trip.ownerEmail}</span>
+                  <span className="font-semibold text-[#1A1D46]">{trip.ownerName}</span>
+                  <span className="text-[11px] text-[#6E6C80] ml-2">{trip.ownerEmail}</span>
                 </div>
-                <span className="text-[11px] font-semibold text-[#5B6FE0] shrink-0">เจ้าของ</span>
+                <span className="text-[11px] font-semibold text-[#1A1D46] shrink-0">เจ้าของ</span>
               </div>
 
               {trip.sharedEmails.length === 0 ? (
-                <div className="px-3 py-2.5 text-[11px] text-[#7A829A]">
+                <div className="px-3 py-2.5 text-[11px] text-[#6E6C80]">
                   ยังไม่ได้แชร์ให้บัญชีอื่น
                 </div>
               ) : (
@@ -226,7 +226,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                       key={email}
                       className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                     >
-                      <span className="text-[#222638] truncate">{email}</span>
+                      <span className="text-[#1A1D46] truncate">{email}</span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <select
                           value={isEditor ? 'editor' : 'viewer'}
@@ -237,7 +237,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                               e.target.value as 'editor' | 'viewer'
                             )
                           }
-                          className="h-[32px] px-2 text-[11px] bg-[#F6F7FB] border border-[#E2E5F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                          className="h-[32px] px-2 text-[11px] bg-[#F4F0EB] border border-[#DDD5CC] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                         >
                           <option value="editor">แก้ไขได้</option>
                           <option value="viewer">ดูอย่างเดียว</option>
@@ -246,7 +246,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                           type="button"
                           disabled={isUpdating}
                           onClick={() => void handleRemoveCollaborator(email)}
-                          className="p-1.5 text-[#7A829A] hover:text-[#9E2440] rounded-lg transition-colors cursor-pointer"
+                          className="p-1.5 text-[#6E6C80] hover:text-[#9E2440] rounded-lg transition-colors cursor-pointer"
                           aria-label={`ลบ ${email}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -260,13 +260,13 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
           </div>
 
           {/* Shareable Link Snapshot */}
-          <div className="pt-3 border-t border-[#ECEEF6]">
+          <div className="pt-3 border-t border-[#E6DFD7]">
             <div className="flex items-center justify-between gap-2 mb-2">
-              <h3 className="text-[11px] font-semibold text-[#5A627A] flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5 text-[#7A829A]" />
+              <h3 className="text-[11px] font-semibold text-[#3B3B5E] flex items-center gap-1.5">
+                <Link2 className="w-3.5 h-3.5 text-[#6E6C80]" />
                 <span>ลิงก์แชร์</span>
               </h3>
-              <span className="text-[10px] text-[#7A829A] font-mono tabular-nums">
+              <span className="text-[10px] text-[#6E6C80] font-mono tabular-nums">
                 {stops.length} จุด
               </span>
             </div>
@@ -278,12 +278,12 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                     type="text"
                     readOnly
                     value={shareUrl}
-                    className="flex-1 h-[38px] px-3 text-[11px] font-mono bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl text-[#3E455B]"
+                    className="flex-1 h-[38px] px-3 text-[11px] font-mono bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl text-[#3E455B]"
                   />
                   <button
                     type="button"
                     onClick={() => void handleCopyUrl()}
-                    className="inline-flex items-center gap-1.5 h-[38px] px-3 text-xs font-semibold text-[#2F3E8E] bg-[#EEF1FF] hover:bg-[#DFE5FF] rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 h-[38px] px-3 text-xs font-semibold text-[#3B3B5E] bg-[#F1E3E3] hover:bg-[#DFE5FF] rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                   >
                     {copied ? <Check className="w-3.5 h-3.5 text-[#1F7A5C]" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copied ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
@@ -294,7 +294,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                     type="button"
                     disabled={isSyncingLink}
                     onClick={() => void handlePublishOrSync()}
-                    className="inline-flex items-center gap-1.5 text-[#5B6FE0] hover:text-[#4456C4] font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-[#1A1D46] hover:text-[#4456C4] font-semibold cursor-pointer"
                   >
                     <RefreshCw className={`w-3 h-3 ${isSyncingLink ? 'animate-spin' : ''}`} />
                     <span>อัปเดตตารางล่าสุดลงลิงก์</span>
@@ -303,7 +303,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                     type="button"
                     disabled={isSyncingLink}
                     onClick={() => void handleDisableLink()}
-                    className="text-[#7A829A] hover:text-[#9E2440] font-semibold cursor-pointer"
+                    className="text-[#6E6C80] hover:text-[#9E2440] font-semibold cursor-pointer"
                   >
                     ปิดลิงก์
                   </button>
@@ -314,7 +314,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                 type="button"
                 disabled={isSyncingLink}
                 onClick={() => void handlePublishOrSync()}
-                className="inline-flex items-center gap-1.5 h-[38px] px-3.5 text-xs font-semibold text-[#2F3E8E] bg-[#EEF1FF] hover:bg-[#DFE5FF] rounded-xl transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-[38px] px-3.5 text-xs font-semibold text-[#3B3B5E] bg-[#F1E3E3] hover:bg-[#DFE5FF] rounded-xl transition-colors cursor-pointer"
               >
                 <Link2 className="w-3.5 h-3.5" />
                 <span>{isSyncingLink ? 'กำลังสร้างลิงก์…' : 'สร้างลิงก์สำหรับแชร์'}</span>

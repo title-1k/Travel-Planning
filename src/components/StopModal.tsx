@@ -1249,31 +1249,31 @@ export const StopModal: React.FC<StopModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1E243B]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="stop-modal-title"
       onClick={onClose}
     >
       <div
-        className="animate-sheet-up bg-white border border-[#E6E8F2] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+        className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* iOS grab handle */}
         <div className="pt-2 pb-0.5 flex justify-center sm:hidden shrink-0" aria-hidden="true">
-          <div className="w-9 h-1 rounded-full bg-[#DCE0EE]" />
+          <div className="w-9 h-1 rounded-full bg-[#D9D0C6]" />
         </div>
 
-        <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-b border-[#ECEEF6] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-b border-[#E6DFD7] flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <h2 id="stop-modal-title" className="text-sm sm:text-base font-bold text-[#222638]">
+            <h2 id="stop-modal-title" className="text-sm sm:text-base font-bold text-[#1A1D46]">
               {initialStop ? 'แก้ไขสถานที่' : isBackup ? 'เพิ่มสถานที่สำรอง' : 'เพิ่มสถานที่'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             aria-label="ปิดหน้าต่าง"
           >
             <X className="w-4 h-4" />
@@ -1285,7 +1285,7 @@ export const StopModal: React.FC<StopModalProps> = ({
             {/* Section 1: Place Name + Google Maps Collapsible */}
             <div className="space-y-2">
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   ชื่อสถานที่
                 </label>
                 <input
@@ -1295,7 +1295,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   maxLength={160}
                   required
                   placeholder="เช่น วัดอรุณ, คาเฟ่, Check-in โรงแรม"
-                  className="w-full h-[38px] px-3 text-xs sm:text-sm font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
+                  className="w-full h-[38px] px-3 text-xs sm:text-sm font-medium text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white transition-colors"
                 />
               </div>
 
@@ -1304,10 +1304,10 @@ export const StopModal: React.FC<StopModalProps> = ({
                 const { summary: hoursSummary, lines: hourLines } = getTodayHoursLine(openingHours);
                 const canExpandHours = hourLines.length > 1;
                 return (
-                  <div className="px-1 space-y-1 text-[11px] text-[#5A627A]">
+                  <div className="px-1 space-y-1 text-[11px] text-[#3B3B5E]">
                     {formattedAddress.trim() && (
                       <div className="flex items-start gap-2 min-w-0">
-                        <MapPin className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0 mt-0.5" />
+                        <MapPin className="w-3.5 h-3.5 text-[#1A1D46] shrink-0 mt-0.5" />
                         <span className="leading-snug break-words min-w-0">
                           {formattedAddress.trim()}
                         </span>
@@ -1318,7 +1318,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         <Clock className="w-3.5 h-3.5 text-[#176846] shrink-0 mt-0.5" />
                         <div className="min-w-0 flex-1">
                           {isLoadingHours && !openingHours.trim() ? (
-                            <span className="text-[#8B93AB]">กำลังดึงเวลาเปิด-ปิด...</span>
+                            <span className="text-[#7C798C]">กำลังดึงเวลาเปิด-ปิด...</span>
                           ) : (
                             <>
                               <button
@@ -1327,21 +1327,21 @@ export const StopModal: React.FC<StopModalProps> = ({
                                 onClick={() => canExpandHours && setShowAllHours((p) => !p)}
                                 className={`inline-flex items-center gap-1 text-left leading-snug ${
                                   canExpandHours
-                                    ? 'hover:text-[#222638] cursor-pointer'
+                                    ? 'hover:text-[#1A1D46] cursor-pointer'
                                     : 'cursor-default'
                                 }`}
                               >
                                 <span>{hoursSummary}</span>
                                 {canExpandHours && (
                                   <ChevronDown
-                                    className={`w-3.5 h-3.5 text-[#8B93AB] shrink-0 transition-transform ${
+                                    className={`w-3.5 h-3.5 text-[#7C798C] shrink-0 transition-transform ${
                                       showAllHours ? 'rotate-180' : ''
                                     }`}
                                   />
                                 )}
                               </button>
                               {showAllHours && canExpandHours && (
-                                <ul className="mt-1.5 space-y-0.5 text-[11px] text-[#6B738C] pl-0.5">
+                                <ul className="mt-1.5 space-y-0.5 text-[11px] text-[#6E6C80] pl-0.5">
                                   {hourLines.map((line, i) => (
                                     <li key={i} className="leading-snug">
                                       {line}
@@ -1359,7 +1359,7 @@ export const StopModal: React.FC<StopModalProps> = ({
               })()}
 
               {/* Edit Location (Google Maps Search & Link Collapsible) */}
-              <div className="rounded-xl border border-[#E2E5F0] overflow-hidden bg-[#F6F7FB]">
+              <div className="rounded-xl border border-[#DDD5CC] overflow-hidden bg-[#F4F0EB]">
                 <button
                   type="button"
                   onClick={() => setShowMapsTab((prev) => !prev)}
@@ -1367,8 +1367,8 @@ export const StopModal: React.FC<StopModalProps> = ({
                   className="w-full h-[36px] px-3 flex items-center justify-between gap-2 text-left hover:bg-[#ECEFF7] transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <MapPin className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0" />
-                    <span className="text-xs font-medium text-[#222638] truncate">
+                    <MapPin className="w-3.5 h-3.5 text-[#1A1D46] shrink-0" />
+                    <span className="text-xs font-medium text-[#1A1D46] truncate">
                       แก้ไขสถานที่
                     </span>
                     {hasCoords && (
@@ -1377,20 +1377,20 @@ export const StopModal: React.FC<StopModalProps> = ({
                       </span>
                     )}
                     {!hasCoords && mapsUrl.trim() && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#EEF1FF] text-[10px] font-semibold text-[#2F3E8E] shrink-0">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#F1E3E3] text-[10px] font-semibold text-[#3B3B5E] shrink-0">
                         มีลิงก์แล้ว
                       </span>
                     )}
                   </div>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-[#737B94] shrink-0 transition-transform duration-200 ${
+                    className={`w-3.5 h-3.5 text-[#6E6C80] shrink-0 transition-transform duration-200 ${
                       showMapsTab ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
 
                 {showMapsTab && (
-                  <div className="p-3 border-t border-[#ECEEF6] space-y-2 bg-white">
+                  <div className="p-3 border-t border-[#E6DFD7] space-y-2 bg-white">
                     {hasCoords && (
                       <div className="flex justify-end">
                         <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#E5F6EE] text-[10px] font-semibold text-[#17553B]">
@@ -1416,7 +1416,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
                     <div className="relative">
                       <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-[#8B93AB] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Search className="w-3.5 h-3.5 text-[#7C798C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
                           value={placeSearchQuery}
@@ -1432,10 +1432,10 @@ export const StopModal: React.FC<StopModalProps> = ({
                                 ? 'กำลังโหลดระบบค้นหา...'
                                 : 'วางลิงก์ Google Maps ด้านล่าง'
                           }
-                          className="w-full h-[38px] pl-9 pr-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] disabled:text-[#8B93AB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
+                          className="w-full h-[38px] pl-9 pr-3 text-xs text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] disabled:text-[#7C798C] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white transition-colors"
                         />
                         {(isSearchingPlaces || isFetchingPlace) && (
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#737B94]">
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#6E6C80]">
                             {isFetchingPlace ? 'กำลังโหลด…' : 'กำลังค้นหา…'}
                           </span>
                         )}
@@ -1455,7 +1455,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                       )}
 
                       {placeSuggestions.length > 0 && (
-                        <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-[#E2E5F0] rounded-xl divide-y divide-[#F1F3FA] shadow-xs">
+                        <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-[#DDD5CC] rounded-xl divide-y divide-[#EDE7DF] shadow-xs">
                           {placeSuggestions.map((s, idx) => {
                             const pred = s.placePrediction;
                             if (!pred) return null;
@@ -1465,15 +1465,15 @@ export const StopModal: React.FC<StopModalProps> = ({
                                   type="button"
                                   disabled={isFetchingPlace}
                                   onClick={() => void handleSelectSuggestion(s)}
-                                  className="w-full text-left px-3 py-2 hover:bg-[#EEF1FF]/70 transition-colors flex items-start gap-2 cursor-pointer"
+                                  className="w-full text-left px-3 py-2 hover:bg-[#F1E3E3]/70 transition-colors flex items-start gap-2 cursor-pointer"
                                 >
-                                  <MapPin className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0 mt-0.5" />
+                                  <MapPin className="w-3.5 h-3.5 text-[#1A1D46] shrink-0 mt-0.5" />
                                   <span className="min-w-0">
-                                    <span className="block text-xs font-medium text-[#222638] truncate">
+                                    <span className="block text-xs font-medium text-[#1A1D46] truncate">
                                       {pred.mainText?.text || pred.text.text}
                                     </span>
                                     {pred.secondaryText?.text && (
-                                      <span className="block text-[11px] text-[#737B94] truncate">
+                                      <span className="block text-[11px] text-[#6E6C80] truncate">
                                         {pred.secondaryText.text}
                                       </span>
                                     )}
@@ -1487,19 +1487,19 @@ export const StopModal: React.FC<StopModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                      <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                         หรือวางลิงก์ Google Maps
                       </label>
                       <div className="flex items-center gap-2">
                         <div className="relative flex-1 min-w-0">
-                          <Link2 className="w-3.5 h-3.5 text-[#8B93AB] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Link2 className="w-3.5 h-3.5 text-[#7C798C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="url"
                             value={mapsUrl}
                             onChange={(e) => handleMapsUrlChange(e.target.value)}
                             maxLength={1000}
                             placeholder="https://maps.app.goo.gl/..."
-                            className="w-full h-[38px] pl-8 pr-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
+                            className="w-full h-[38px] pl-8 pr-3 text-xs text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white transition-colors"
                           />
                         </div>
                         {(() => {
@@ -1518,7 +1518,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                               href={previewHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-1 h-[38px] px-3 text-xs font-semibold text-[#2F3E8E] bg-[#EEF1FF] hover:bg-[#E0E5FF] rounded-xl transition-colors shrink-0"
+                              className="inline-flex items-center justify-center gap-1 h-[38px] px-3 text-xs font-semibold text-[#3B3B5E] bg-[#F1E3E3] hover:bg-[#E0E5FF] rounded-xl transition-colors shrink-0"
                               title="เปิดใน Google Maps"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
@@ -1549,7 +1549,7 @@ export const StopModal: React.FC<StopModalProps> = ({
               <div className="space-y-2.5">
                 {!activeHighlight && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-[#5A627A]">ประเภทแผน</span>
+                    <span className="text-[11px] font-semibold text-[#3B3B5E]">ประเภทแผน</span>
                     <div
                       role="group"
                       aria-label="ประเภทแผน"
@@ -1561,8 +1561,8 @@ export const StopModal: React.FC<StopModalProps> = ({
                         aria-pressed={!isBackup}
                         className={`min-h-[30px] px-3 text-[11px] font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                           !isBackup
-                            ? 'bg-white text-[#222638] shadow-xs'
-                            : 'text-[#666E88] hover:text-[#222638]'
+                            ? 'bg-white text-[#1A1D46] shadow-xs'
+                            : 'text-[#6E6C80] hover:text-[#1A1D46]'
                         }`}
                       >
                         แผนหลัก
@@ -1574,7 +1574,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         className={`min-h-[30px] px-3 text-[11px] font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                           isBackup
                             ? 'bg-[#FCE8C2] text-[#7B4B0D] shadow-xs'
-                            : 'text-[#666E88] hover:text-[#222638]'
+                            : 'text-[#6E6C80] hover:text-[#1A1D46]'
                         }`}
                       >
                         สถานที่สำรอง
@@ -1585,7 +1585,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
                 {!isSpotTimeMilestone && (
                   <div className="min-w-0">
-                    <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                       หมวดหมู่
                     </label>
                     <select
@@ -1600,7 +1600,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                           }
                         }
                       }}
-                      className="w-full min-w-0 h-[38px] px-3 text-xs font-medium bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                      className="w-full min-w-0 h-[38px] px-3 text-xs font-medium bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                     >
                       {Object.entries(CATEGORY_META).map(([key, meta]) => (
                         <option key={key} value={key}>
@@ -1628,7 +1628,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         className={`min-h-[36px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
                           activeHighlight?.type === 'checkin'
                             ? 'bg-[#FFF3DC] text-[#7B4B0D] border-[#E8C078] shadow-xs'
-                            : 'bg-white text-[#555D77] border-[#E2E5F0] hover:bg-[#FFF8EB]'
+                            : 'bg-white text-[#3B3B5E] border-[#DDD5CC] hover:bg-[#FFF8EB]'
                         }`}
                       >
                         <LogIn className="w-3.5 h-3.5 shrink-0" />
@@ -1645,7 +1645,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         className={`min-h-[36px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
                           activeHighlight?.type === 'checkout'
                             ? 'bg-[#E5DCFE] text-[#4C328E] border-[#BDA9F1] shadow-xs'
-                            : 'bg-white text-[#555D77] border-[#E2E5F0] hover:bg-[#F3EEFF]'
+                            : 'bg-white text-[#3B3B5E] border-[#DDD5CC] hover:bg-[#F3EEFF]'
                         }`}
                       >
                         <LogOut className="w-3.5 h-3.5 shrink-0" />
@@ -1658,14 +1658,14 @@ export const StopModal: React.FC<StopModalProps> = ({
             )}
 
             {/* Section 3: Time Card */}
-            <div className="rounded-xl bg-[#F7F8FC] border border-[#EAECF5] p-3 space-y-2.5">
+            <div className="rounded-xl bg-[#F4F0EB] border border-[#EAECF5] p-3 space-y-2.5">
               {isSpotTimeMilestone ? (
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <label className="block text-xs font-semibold text-[#5A627A]">
+                    <label className="block text-xs font-semibold text-[#3B3B5E]">
                       {isStartTrip ? 'เวลาออกจากบ้าน' : 'เวลาถึงบ้าน'}
                     </label>
-                    <span className="font-mono text-xs font-semibold text-[#2F3E8E] tabular-nums">
+                    <span className="font-mono text-xs font-semibold text-[#3B3B5E] tabular-nums">
                       {startTime}
                     </span>
                   </div>
@@ -1691,14 +1691,14 @@ export const StopModal: React.FC<StopModalProps> = ({
                 return (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex p-1 bg-white rounded-2xl border border-[#E6E8F2]">
+                      <div className="inline-flex p-1 bg-white rounded-2xl border border-[#E3DCD4]">
                         <button
                           type="button"
                           onClick={() => setTimeMode('range')}
                           className={`min-h-[34px] px-3 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
                             timeMode === 'range'
-                              ? 'bg-[#EEF1FF] text-[#2F3E8E]'
-                              : 'text-[#666E88] hover:text-[#222638]'
+                              ? 'bg-[#F1E3E3] text-[#3B3B5E]'
+                              : 'text-[#6E6C80] hover:text-[#1A1D46]'
                           }`}
                         >
                           ช่วงเวลา
@@ -1715,15 +1715,15 @@ export const StopModal: React.FC<StopModalProps> = ({
                           }}
                           className={`min-h-[34px] px-3 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
                             timeMode === 'duration'
-                              ? 'bg-[#EEF1FF] text-[#2F3E8E]'
-                              : 'text-[#666E88] hover:text-[#222638]'
+                              ? 'bg-[#F1E3E3] text-[#3B3B5E]'
+                              : 'text-[#6E6C80] hover:text-[#1A1D46]'
                           }`}
                         >
                           ระยะเวลา
                         </button>
                       </div>
 
-                      <span className="font-mono text-xs font-semibold text-[#4A526B] tabular-nums">
+                      <span className="font-mono text-xs font-semibold text-[#3B3B5E] tabular-nums">
                         {rawDur > 0 ? formatDurationLabel(rawDur) : '0m'} · {startTime}–{endTime}
                       </span>
                     </div>
@@ -1731,7 +1731,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                     {timeMode === 'range' ? (
                       <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                         <div className="min-w-0">
-                          <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                          <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
                             {activeHighlight?.type === 'checkin'
                               ? 'เวลาเช็คอิน'
                               : activeHighlight?.type === 'checkout'
@@ -1754,7 +1754,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                           />
                         </div>
                         <div className="min-w-0">
-                          <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                          <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
                             {activeHighlight?.type === 'checkin' ||
                             activeHighlight?.type === 'checkout'
                               ? 'ออกจากโรงแรม'
@@ -1785,8 +1785,8 @@ export const StopModal: React.FC<StopModalProps> = ({
                               onClick={() => handleDurationPick(preset.mins)}
                               className={`min-h-[38px] px-2 text-xs font-mono font-semibold rounded-xl transition-colors cursor-pointer ${
                                 durationMins === preset.mins
-                                  ? 'bg-[#5B6FE0] text-white'
-                                  : 'bg-white text-[#4A526B] border border-[#E2E5F0] hover:bg-[#EEF1FF]'
+                                  ? 'bg-[#1A1D46] text-white'
+                                  : 'bg-white text-[#3B3B5E] border border-[#DDD5CC] hover:bg-[#F1E3E3]'
                               }`}
                             >
                               {preset.label}
@@ -1795,7 +1795,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         </div>
                         <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                           <div className="min-w-0">
-                            <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                            <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
                               เริ่ม
                             </label>
                             <IosTimeWheelPicker
@@ -1813,7 +1813,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                             />
                           </div>
                           <div className="min-w-0">
-                            <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                            <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
                               ระยะเวลา
                             </label>
                             <IosDurationWheelPicker
@@ -1829,7 +1829,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                 );
               })()}
               {activeHighlight && (
-                <p className="text-[11px] text-[#6B738C]">{activeHighlight.timeHint}</p>
+                <p className="text-[11px] text-[#6E6C80]">{activeHighlight.timeHint}</p>
               )}
               {(editShiftsInfo.prevShiftsCount > 0 || editShiftsInfo.nextShiftsCount > 0) && (() => {
                 const fmtDelta = (delta: number) => {
@@ -1842,7 +1842,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                 return (
                   <div className="space-y-1.5">
                     {editShiftsInfo.prevShiftsCount > 0 && (
-                      <p className="text-[11px] text-[#2F3E8E] bg-[#EEF1FF] rounded-xl px-3 py-2">
+                      <p className="text-[11px] text-[#3B3B5E] bg-[#F1E3E3] rounded-xl px-3 py-2">
                         รายการก่อนหน้า {editShiftsInfo.prevShiftsCount} รายการจะเลื่อนเวลา{' '}
                         <span className="font-mono font-semibold">
                           {fmtDelta(editShiftsInfo.startDeltaMins)}
@@ -1851,7 +1851,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                       </p>
                     )}
                     {editShiftsInfo.nextShiftsCount > 0 && (
-                      <p className="text-[11px] text-[#2F3E8E] bg-[#EEF1FF] rounded-xl px-3 py-2">
+                      <p className="text-[11px] text-[#3B3B5E] bg-[#F1E3E3] rounded-xl px-3 py-2">
                         รายการถัดไป {editShiftsInfo.nextShiftsCount} รายการจะเลื่อนเวลา{' '}
                         <span className="font-mono font-semibold">
                           {fmtDelta(editShiftsInfo.endDeltaMins)}
@@ -1863,7 +1863,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                 );
               })()}
               {collidingSlotPreview && (
-                <p className="text-[11px] text-[#2F3E8E] bg-[#EEF1FF] rounded-xl px-3 py-2">
+                <p className="text-[11px] text-[#3B3B5E] bg-[#F1E3E3] rounded-xl px-3 py-2">
                   เวลาชนกับรายการก่อนหน้า · จะปรับเป็น{' '}
                   <span className="font-mono font-semibold">
                     {collidingSlotPreview.startTime}–{collidingSlotPreview.endTime}
@@ -2008,17 +2008,17 @@ export const StopModal: React.FC<StopModalProps> = ({
                   onClick={() => setPictureMenuOpen((prev) => !prev)}
                   aria-expanded={pictureMenuOpen}
                   aria-haspopup="menu"
-                  className="inline-flex items-center gap-1.5 h-[38px] px-3 text-xs font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] hover:bg-[#ECEFF7] rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 h-[38px] px-3 text-xs font-medium text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] hover:bg-[#ECEFF7] rounded-xl transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {previewPhotoSrc ? (
                     <img
                       src={previewPhotoSrc}
                       alt=""
                       referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded-md object-cover border border-[#E2E5F0] shrink-0"
+                      className="w-5 h-5 rounded-md object-cover border border-[#DDD5CC] shrink-0"
                     />
                   ) : (
-                    <Camera className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0" />
+                    <Camera className="w-3.5 h-3.5 text-[#1A1D46] shrink-0" />
                   )}
                   <span>
                     {isCompressingPhoto
@@ -2028,7 +2028,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         : 'รูปสถานที่'}
                   </span>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-[#737B94] transition-transform duration-150 ${
+                    className={`w-3.5 h-3.5 text-[#6E6C80] transition-transform duration-150 ${
                       pictureMenuOpen ? 'rotate-180' : ''
                     }`}
                   />
@@ -2038,7 +2038,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   <div
                     role="menu"
                     aria-label="ตัวเลือกรูปสถานที่"
-                    className="absolute left-0 bottom-[calc(100%+0.5rem)] z-30 w-56 rounded-2xl bg-white border border-[#E6E8F2] shadow-xl overflow-hidden divide-y divide-[#F1F3FA]"
+                    className="absolute left-0 bottom-[calc(100%+0.5rem)] z-30 w-56 rounded-2xl bg-white border border-[#E3DCD4] shadow-xl overflow-hidden divide-y divide-[#EDE7DF]"
                   >
                     <button
                       type="button"
@@ -2047,9 +2047,9 @@ export const StopModal: React.FC<StopModalProps> = ({
                         setPictureMenuOpen(false);
                         fileInputRef.current?.click();
                       }}
-                      className="w-full min-h-[38px] px-3.5 flex items-center gap-2 text-left text-xs font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
+                      className="w-full min-h-[38px] px-3.5 flex items-center gap-2 text-left text-xs font-medium text-[#1A1D46] hover:bg-[#F4F0EB] transition-colors cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0" />
+                      <Upload className="w-3.5 h-3.5 text-[#1A1D46] shrink-0" />
                       <span>{previewPhotoSrc ? 'เปลี่ยนรูปภาพ' : 'อัปโหลดรูปภาพ'}</span>
                     </button>
                     <button
@@ -2059,9 +2059,9 @@ export const StopModal: React.FC<StopModalProps> = ({
                         setPictureMenuOpen(false);
                         setShowPhotoUrlInput((prev) => !prev);
                       }}
-                      className="w-full min-h-[38px] px-3.5 flex items-center gap-2 text-left text-xs font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
+                      className="w-full min-h-[38px] px-3.5 flex items-center gap-2 text-left text-xs font-medium text-[#1A1D46] hover:bg-[#F4F0EB] transition-colors cursor-pointer"
                     >
-                      <Link2 className="w-3.5 h-3.5 text-[#6B738C] shrink-0" />
+                      <Link2 className="w-3.5 h-3.5 text-[#6E6C80] shrink-0" />
                       <span>{showPhotoUrlInput ? 'ซ่อนลิงก์รูปภาพ' : 'วางลิงก์รูปภาพ'}</span>
                     </button>
                     {previewPhotoSrc && (
@@ -2103,7 +2103,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
             {showPhotoUrlInput && (
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   ลิงก์รูปภาพ
                 </label>
                 <input
@@ -2112,13 +2112,13 @@ export const StopModal: React.FC<StopModalProps> = ({
                   onChange={(e) => setCustomPhotoUrl(e.target.value)}
                   maxLength={600}
                   placeholder="https://example.com/photo.jpg"
-                  className="w-full h-[38px] px-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
+                  className="w-full h-[38px] px-3 text-xs text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white transition-colors"
                 />
               </div>
             )}
 
             {previewPhotoSrc && (
-              <div className="w-full h-36 rounded-2xl overflow-hidden border border-[#E6E8F2] bg-[#F1F2FA]">
+              <div className="w-full h-36 rounded-2xl overflow-hidden border border-[#E3DCD4] bg-[#F1F2FA]">
                 <img
                   src={previewPhotoSrc}
                   alt="ตัวอย่างรูปสถานที่"
@@ -2131,7 +2131,7 @@ export const StopModal: React.FC<StopModalProps> = ({
             {/* Section 5: Notes & Per-Place Budget */}
             <div className="space-y-3">
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   โน้ตเพิ่มเติม
                 </label>
                 <textarea
@@ -2140,7 +2140,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   maxLength={600}
                   rows={2}
                   placeholder="เลขจอง, เมนูแนะนำ, ที่จอดรถ..."
-                  className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors resize-none"
+                  className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white transition-colors resize-none"
                 />
               </div>
 
@@ -2148,7 +2148,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                 const parsedAmt = Number(expenseAmount.replace(/,/g, '').trim());
                 const activeAmt = Number.isFinite(parsedAmt) && parsedAmt > 0 ? parsedAmt : 0;
                 return (
-                  <div className="rounded-xl bg-[#F7F8FC] border border-[#EAECF5] p-3 space-y-2.5">
+                  <div className="rounded-xl bg-[#F4F0EB] border border-[#EAECF5] p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#17553B]">
                         <Wallet className="w-3.5 h-3.5 text-[#2E7D5B]" />
@@ -2175,13 +2175,13 @@ export const StopModal: React.FC<StopModalProps> = ({
                         onChange={(e) => setExpenseAmount(e.target.value)}
                         placeholder="0 (เว้นว่างได้)"
                         aria-label="จำนวนเงินค่าใช้จ่าย"
-                        className="w-full h-[38px] px-3 text-xs sm:text-sm font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-xl tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                        className="w-full h-[38px] px-3 text-xs sm:text-sm font-semibold text-[#1A1D46] bg-white border border-[#DDD5CC] rounded-xl tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                       />
                       <select
                         value={expenseCurrency}
                         onChange={(e) => setExpenseCurrency(e.target.value as BudgetCurrency)}
                         aria-label="สกุลเงิน"
-                        className="w-full h-[38px] px-2 text-xs font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                        className="w-full h-[38px] px-2 text-xs font-semibold text-[#1A1D46] bg-white border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                       >
                         {CURRENCY_ORDER.map((c) => (
                           <option key={c} value={c}>
@@ -2225,7 +2225,7 @@ export const StopModal: React.FC<StopModalProps> = ({
             )}
           </div>
 
-          <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-t border-[#ECEEF6] bg-white flex items-center gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-t border-[#E6DFD7] bg-white flex items-center gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {initialStop && onDeleteStop && (
               <button
                 type="button"
@@ -2242,14 +2242,14 @@ export const StopModal: React.FC<StopModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-4 text-xs sm:text-sm font-semibold text-[#4A526B] bg-[#F4F5FA] hover:bg-[#E9ECF6] rounded-xl transition-colors cursor-pointer"
+              className="min-h-[40px] px-4 text-xs sm:text-sm font-semibold text-[#3B3B5E] bg-[#EDE7DF] hover:bg-[#E3DCD4] rounded-xl transition-colors cursor-pointer"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
               disabled={isSubmitting || isCompressingPhoto}
-              className="flex-1 min-h-[40px] px-5 text-xs sm:text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] disabled:opacity-60 rounded-xl shadow-sm transition-colors cursor-pointer"
+              className="flex-1 min-h-[40px] px-5 text-xs sm:text-sm font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-60 rounded-xl shadow-sm transition-colors cursor-pointer"
             >
               {isSubmitting
                 ? 'กำลังบันทึก…'

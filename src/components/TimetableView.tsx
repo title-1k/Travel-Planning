@@ -87,7 +87,7 @@ interface TimetableViewProps {
   onNotify?: (msg: string) => void;
 }
 
-const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -95,22 +95,10 @@ const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4
     className={className}
   >
     <path
-      d="M12 2C8.13 2 5 5.13 5 9c0 1.74.5 3.37 1.41 4.84.95 1.54 2.2 2.86 3.16 4.4.47.75.81 1.45 1.17 2.26.26.55.47 1.5 1.26 1.5s1-.95 1.26-1.5c.36-.81.7-1.51 1.17-2.26.96-1.54 2.21-2.86 3.16-4.4C18.5 12.37 19 10.74 19 9c0-3.87-3.13-7-7-7z"
-      fill="#4285F4"
+      d="M12 2.75C8.27 2.75 5.25 5.77 5.25 9.5c0 4.88 5.95 10.65 6.2 10.89a.78.78 0 0 0 1.1 0c.25-.24 6.2-6.01 6.2-10.89 0-3.73-3.02-6.75-6.75-6.75Z"
+      fill="#3B3B5E"
     />
-    <path
-      d="M12 2C8.13 2 5 5.13 5 9c0 1.46.45 2.82 1.21 3.95l5.79-6.9V2z"
-      fill="#EA4335"
-    />
-    <path
-      d="M12 6.05L6.21 12.95c.46.69.98 1.33 1.49 1.98l4.3-5.13V6.05z"
-      fill="#FBBC04"
-    />
-    <path
-      d="M12 9.8l-4.3 5.13c.65.83 1.26 1.65 1.87 2.61.47.75.81 1.45 1.17 2.26.26.55.47 1.5 1.26 1.5s1-.95 1.26-1.5c.36-.81.7-1.51 1.17-2.26.96-1.54 2.21-2.86 3.16-4.4.55-.89.94-1.83 1.16-2.82L12 9.8z"
-      fill="#34A853"
-    />
-    <circle cx="12" cy="9" r="2.6" fill="#FFFFFF" />
+    <circle cx="12" cy="9.5" r="2.75" fill="#F4F0EB" />
   </svg>
 );
 
@@ -1133,7 +1121,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   return (
     <div className="flex flex-col gap-3 sm:gap-3.5">
       {/* Toolbar: Day Tabs + View Switcher */}
-      <div className="bg-white border border-[#E6E8F2] rounded-3xl px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+      <div className="bg-white border border-[#E3DCD4] rounded-3xl px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 py-0.5">
           <button
             type="button"
@@ -1141,13 +1129,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             className={`min-h-[44px] px-3.5 rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer flex flex-col items-center justify-center leading-tight ${
               selectedDay === 'all'
                 ? 'bg-[#3A4366] text-white shadow-xs'
-                : 'bg-[#F5F6FB] text-[#555D77] hover:text-[#222638] hover:bg-[#ECEEF7]'
+                : 'bg-[#F4F0EB] text-[#3B3B5E] hover:text-[#1A1D46] hover:bg-[#ECEEF7]'
             }`}
           >
             <span className="text-xs sm:text-sm font-semibold">ทั้งหมด</span>
             <span
               className={`text-[10px] font-medium tabular-nums ${
-                selectedDay === 'all' ? 'text-white/80' : 'text-[#7A829A]'
+                selectedDay === 'all' ? 'text-white/80' : 'text-[#6E6C80]'
               }`}
             >
               {stops.length} จุด
@@ -1164,8 +1152,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 onClick={() => onSelectDay(d)}
                 className={`min-h-[44px] px-3.5 rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer flex flex-col items-center justify-center leading-tight ${
                   active
-                    ? 'bg-[#5B6FE0] text-white shadow-xs'
-                    : 'bg-[#F5F6FB] text-[#555D77] hover:text-[#222638] hover:bg-[#ECEEF7]'
+                    ? 'bg-[#1A1D46] text-white shadow-xs'
+                    : 'bg-[#F4F0EB] text-[#3B3B5E] hover:text-[#1A1D46] hover:bg-[#ECEEF7]'
                 }`}
               >
                 <span className="text-xs sm:text-sm font-semibold">
@@ -1173,7 +1161,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 </span>
                 <span
                   className={`text-[10px] font-medium tabular-nums ${
-                    active ? 'text-white/85' : 'text-[#7A829A]'
+                    active ? 'text-white/85' : 'text-[#6E6C80]'
                   }`}
                 >
                   {tabDate || (count > 0 ? `${count} จุด` : 'ว่าง')}
@@ -1187,7 +1175,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           <div
             role="group"
             aria-label="รูปแบบการแสดงตาราง"
-            className="inline-flex items-center p-1 rounded-2xl border border-[#E6E8F2] bg-[#F5F6FB] shrink-0"
+            className="inline-flex items-center p-1 rounded-2xl border border-[#E3DCD4] bg-[#F4F0EB] shrink-0"
           >
             <button
               type="button"
@@ -1198,8 +1186,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               aria-pressed={viewMode === 'list'}
               className={`inline-flex items-center justify-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'list'
-                  ? 'bg-white text-[#222638] shadow-xs'
-                  : 'text-[#666E88] hover:text-[#222638]'
+                  ? 'bg-white text-[#1A1D46] shadow-xs'
+                  : 'text-[#6E6C80] hover:text-[#1A1D46]'
               }`}
             >
               <List className="w-4 h-4" />
@@ -1216,8 +1204,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               aria-pressed={viewMode === 'map'}
               className={`inline-flex items-center justify-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'map'
-                  ? 'bg-white text-[#5B6FE0] shadow-xs'
-                  : 'text-[#666E88] hover:text-[#222638]'
+                  ? 'bg-white text-[#1A1D46] shadow-xs'
+                  : 'text-[#6E6C80] hover:text-[#1A1D46]'
               }`}
             >
               <MapIcon className="w-4 h-4" />
@@ -1229,12 +1217,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
       {/* Insert Mode Helper Strip */}
       {viewMode === 'list' && insertMode && (
-        <div className="px-4 py-2.5 rounded-2xl border bg-[#EEF1FF] border-[#D8E0FF] flex items-center justify-between gap-2 text-xs sm:text-sm text-[#2F3E8E]">
+        <div className="px-4 py-2.5 rounded-2xl border bg-[#F1E3E3] border-[#D5B0B0] flex items-center justify-between gap-2 text-xs sm:text-sm text-[#3B3B5E]">
           <span className="font-semibold">แตะ + เพื่อแทรกสถานที่</span>
           <button
             type="button"
             onClick={() => setInsertMode(false)}
-            className="text-xs sm:text-sm font-bold text-[#495BD0] hover:text-[#2F3E8E] whitespace-nowrap shrink-0 cursor-pointer"
+            className="text-xs sm:text-sm font-bold text-[#495BD0] hover:text-[#3B3B5E] whitespace-nowrap shrink-0 cursor-pointer"
           >
             ยกเลิก
           </button>
@@ -1243,17 +1231,17 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
       {/* Updating Status Strip */}
       {viewMode === 'list' && isSwapping && (
-        <div className="px-4 py-2 rounded-2xl border bg-[#EEF1FF] border-[#D8E0FF] text-xs text-[#3C4DBB] font-medium">
+        <div className="px-4 py-2 rounded-2xl border bg-[#F1E3E3] border-[#D5B0B0] text-xs text-[#3B3B5E] font-medium">
           กำลังอัปเดต…
         </div>
       )}
 
       {/* Map View or Timetable Body */}
       {viewMode === 'map' ? (
-        <div className="bg-white border border-[#E6E8F2] rounded-3xl overflow-hidden shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+        <div className="bg-white border border-[#E3DCD4] rounded-3xl overflow-hidden shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
           <Suspense
             fallback={
-              <div className="h-[360px] flex items-center justify-center text-xs font-medium text-[#7A829A]">
+              <div className="h-[360px] flex items-center justify-center text-xs font-medium text-[#6E6C80]">
                 กำลังโหลดแผนที่...
               </div>
             }
@@ -1335,11 +1323,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 className="w-full flex items-center gap-2 py-0.5 group cursor-pointer"
                 aria-label={`แทรกสถานที่ในวันที่ ${dayNumber}`}
               >
-                <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#5B6FE0] group-hover:bg-[#4B5ECD] text-white shadow-sm group-hover:scale-105 transition-all shrink-0">
+                <span className="flex-1 h-px bg-[#D5B0B0] group-hover:bg-[#1A1D46] transition-colors" />
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#1A1D46] group-hover:bg-[#2B2E59] text-white shadow-sm group-hover:scale-105 transition-all shrink-0">
                   <Plus className="w-4 h-4" />
                 </span>
-                <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
+                <span className="flex-1 h-px bg-[#D5B0B0] group-hover:bg-[#1A1D46] transition-colors" />
               </button>
             </div>
           );
@@ -1364,9 +1352,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   }}
                   className="absolute left-0 right-0 z-30 pointer-events-none flex items-center"
                 >
-                  <span className="w-2.5 h-2.5 -ml-1 rounded-full bg-[#5B6FE0] ring-2 ring-white shadow-xs shrink-0" />
-                  <div className="flex-1 h-0.5 bg-[#5B6FE0] shadow-xs" />
-                  <span className="mr-2 -mt-6 px-2 py-0.5 rounded-full bg-[#5B6FE0] text-white text-[10px] font-semibold shadow-sm whitespace-nowrap">
+                  <span className="w-2.5 h-2.5 -ml-1 rounded-full bg-[#1A1D46] ring-2 ring-white shadow-xs shrink-0" />
+                  <div className="flex-1 h-0.5 bg-[#1A1D46] shadow-xs" />
+                  <span className="mr-2 -mt-6 px-2 py-0.5 rounded-full bg-[#1A1D46] text-white text-[10px] font-semibold shadow-sm whitespace-nowrap">
                     แทรกที่นี่ · วันที่ {dayNumber}
                   </span>
                 </div>
@@ -1379,9 +1367,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     height: `${Math.max(36, dragBox.height - 4)}px`,
                     transition: 'top 180ms cubic-bezier(0.2, 0.9, 0.2, 1)',
                   }}
-                  className="absolute left-1 right-1 z-0 pointer-events-none rounded-2xl border-2 border-dashed border-[#8E9EF0] bg-[#EEF1FF]/85 flex items-center justify-center animate-drop-slot"
+                  className="absolute left-1 right-1 z-0 pointer-events-none rounded-2xl border-2 border-dashed border-[#D5B0B0] bg-[#F1E3E3]/85 flex items-center justify-center animate-drop-slot"
                 >
-                  <span className="text-[11px] font-medium text-[#3C4DBB]">
+                  <span className="text-[11px] font-medium text-[#3B3B5E]">
                     {targetStop ? 'วางตรงนี้' : 'ตำแหน่งเดิม'}
                   </span>
                 </div>
@@ -1669,7 +1657,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="inline-flex items-center justify-center p-1 bg-white hover:bg-[#F5FBFC] border border-[#BDE0E8] rounded-lg transition-colors shrink-0"
+                                    className="inline-flex items-center justify-center p-1 bg-[#F4F0EB] hover:bg-[#F1E3E3] border border-[#E3DCD4] rounded-lg transition-colors shrink-0"
                                     title="เปิดเส้นทางใน Google Maps"
                                     aria-label={`เปิดเส้นทาง ${travelInfo.route} ใน Google Maps`}
                                   >
@@ -1732,7 +1720,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onDeleteStop(stop)}
-                                  className="p-1.5 rounded-xl text-[#666E88] hover:text-[#A12645] hover:bg-[#FDECEF] transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-xl text-[#6E6C80] hover:text-[#A12645] hover:bg-[#FDECEF] transition-colors cursor-pointer"
                                   aria-label={`ลบ ${stop.placeName}`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1799,7 +1787,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center justify-center p-1 hover:bg-[#FCE8C2] rounded-lg transition-colors shrink-0"
+                                className="inline-flex items-center justify-center p-1 bg-[#F4F0EB] hover:bg-[#F1E3E3] border border-[#E3DCD4] rounded-lg transition-colors shrink-0"
                                 title="เปิดใน Google Maps"
                                 aria-label={`เปิด ${stop.placeName} ใน Google Maps`}
                               >
@@ -1893,10 +1881,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                     : isLiveNow
                                       ? 'bg-[#F0FBF6] border-[#73C4A0] ring-2 ring-[#73C4A0]/35'
                                       : isLiveNext
-                                        ? 'bg-[#F6F8FF] border-[#B9C5F5] ring-1 ring-[#5B6FE0]/25'
+                                        ? 'bg-[#F3EBEB] border-[#D5B0B0] ring-1 ring-[#1A1D46]/25'
                                         : isSelected
-                                          ? 'bg-[#EEF1FF] border-[#C5CFF7]'
-                                          : 'bg-white hover:bg-[#FAFBFD] border-[#E6E8F2]'
+                                          ? 'bg-[#F1E3E3] border-[#D5B0B0]'
+                                          : 'bg-white hover:bg-[#F8F5F1] border-[#E3DCD4]'
                                 }`
                         }`}
                       >
@@ -1910,7 +1898,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               className={`p-1 -ml-1 cursor-grab active:cursor-grabbing shrink-0 ${
                                 highlight
                                   ? `${highlight.textClass} opacity-60 hover:opacity-100`
-                                  : 'text-[#BCC3D6] hover:text-[#4D5570]'
+                                  : 'text-[#B7ADA8] hover:text-[#4D5570]'
                               }`}
                               aria-label="กดค้างแล้วลากเพื่อสลับลำดับ"
                             >
@@ -1931,7 +1919,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                             {isPinnedMilestone ? (
                               <div
                                 className={`font-mono text-xs sm:text-[13px] font-bold tabular-nums leading-tight ${
-                                  highlight ? highlight.textClass : 'text-[#222638]'
+                                  highlight ? highlight.textClass : 'text-[#1A1D46]'
                                 }`}
                               >
                                 {stop.startTime}
@@ -1940,14 +1928,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               <>
                                 <div
                                   className={`font-mono text-xs sm:text-[13px] font-bold tabular-nums leading-tight ${
-                                    highlight ? highlight.textClass : 'text-[#222638]'
+                                    highlight ? highlight.textClass : 'text-[#1A1D46]'
                                   }`}
                                 >
                                   {stop.startTime}
                                 </div>
                                 <div
                                   className={`font-mono text-[11px] tabular-nums leading-tight ${
-                                    highlight ? highlight.subTextClass : 'text-[#7A829A]'
+                                    highlight ? highlight.subTextClass : 'text-[#6E6C80]'
                                   }`}
                                 >
                                   {stop.endTime}
@@ -1961,7 +1949,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         <div className="min-w-0 flex-1">
                           <div
                             className={`font-semibold text-[13.5px] sm:text-[15px] leading-snug flex flex-wrap items-center gap-1.5 ${
-                              highlight ? highlight.textClass : 'text-[#222638]'
+                              highlight ? highlight.textClass : 'text-[#1A1D46]'
                             }`}
                           >
                             <span className="break-words">{stop.placeName}</span>
@@ -1971,11 +1959,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center justify-center p-1 bg-white/85 hover:bg-white rounded-lg shadow-2xs transition-colors shrink-0"
+                                className="inline-flex items-center justify-center p-1 bg-[#F4F0EB] hover:bg-[#F1E3E3] border border-[#E3DCD4] rounded-lg transition-colors shrink-0"
                                 title="เปิดใน Google Maps"
                                 aria-label={`เปิด ${stop.placeName} ใน Google Maps`}
                               >
-                                <GoogleMapsIcon className="w-4 h-4" />
+                                <GoogleMapsIcon className="w-3.5 h-3.5" />
                               </a>
                             )}
                             {altList.length > 0 && (
@@ -1996,7 +1984,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
                           <div
                             className={`mt-0.5 text-[11px] sm:text-xs leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${
-                              highlight ? highlight.subTextClass : 'text-[#6B738C]'
+                              highlight ? highlight.subTextClass : 'text-[#6E6C80]'
                             }`}
                           >
                             {highlight ? (
@@ -2021,7 +2009,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               </span>
                             )}
                             {isLiveNext && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF1FF] border border-[#C5CFF7] text-[#2F3E8E] text-[10px] font-bold leading-tight shrink-0">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F1E3E3] border border-[#D5B0B0] text-[#3B3B5E] text-[10px] font-bold leading-tight shrink-0">
                                 ถัดไป
                                 {liveInfo?.minutesUntil
                                   ? ` · ${formatMinutesUntilLabel(liveInfo.minutesUntil)}`
@@ -2034,7 +2022,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#DCE1F2] hover:bg-[#F5F7FF] text-[#2F3E8E] text-[10px] font-semibold leading-tight shrink-0"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#D9D0C6] hover:bg-[#F8F5F1] text-[#3B3B5E] text-[10px] font-semibold leading-tight shrink-0"
                               >
                                 <Navigation className="w-2.5 h-2.5" />
                                 นำทาง
@@ -2078,7 +2066,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 className={`p-2 rounded-xl transition-colors cursor-pointer ${
                                   highlight
                                     ? `${highlight.textClass} opacity-80 hover:opacity-100 hover:bg-black/5`
-                                    : 'text-[#666E88] hover:text-[#5B6FE0] hover:bg-[#EEF1FF]'
+                                    : 'text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F1E3E3]'
                                 }`}
                                 aria-label={`แก้ไข ${stop.placeName}`}
                               >
@@ -2092,7 +2080,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                                 className={`p-2 rounded-xl transition-colors cursor-pointer ${
                                   highlight
                                     ? `${highlight.textClass} opacity-80 hover:opacity-100 hover:bg-black/5`
-                                    : 'text-[#666E88] hover:text-[#A12645] hover:bg-[#FDECEF]'
+                                    : 'text-[#6E6C80] hover:text-[#A12645] hover:bg-[#FDECEF]'
                                 }`}
                                 aria-label={`ลบ ${stop.placeName}`}
                               >
@@ -2139,11 +2127,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           return (
             <div className="px-1.5 pb-1.5 flex items-center justify-between gap-2 min-w-0">
               <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
-                <span className="inline-flex items-center px-3 py-1 text-xs font-bold text-[#2F3E8E] bg-[#E8ECFF] rounded-xl whitespace-nowrap shrink-0">
+                <span className="inline-flex items-center px-3 py-1 text-xs font-bold text-[#3B3B5E] bg-[#EADADA] rounded-xl whitespace-nowrap shrink-0">
                   วันที่ {dayNumber}
                 </span>
                 {formattedDate && (
-                  <span className="text-xs font-medium text-[#7A829A] whitespace-nowrap shrink-0">
+                  <span className="text-xs font-medium text-[#6E6C80] whitespace-nowrap shrink-0">
                     {formattedDate}
                   </span>
                 )}
@@ -2167,12 +2155,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                       maxLength={120}
                       autoFocus
                       placeholder="เช่น โอซาก้า · นัมบะ"
-                      className="flex-1 min-w-0 min-h-[34px] px-3 text-xs sm:text-sm font-semibold text-[#222638] bg-white border border-[#B9C5F5] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                      className="flex-1 min-w-0 min-h-[34px] px-3 text-xs sm:text-sm font-semibold text-[#1A1D46] bg-white border border-[#D5B0B0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                     />
                     <button
                       type="submit"
                       disabled={savingHeaderDay === dayNumber}
-                      className="w-8 h-8 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+                      className="w-8 h-8 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
                       aria-label="บันทึกหัวข้อวัน"
                     >
                       <Check className="w-4 h-4" />
@@ -2180,7 +2168,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditingHeaderDay(null)}
-                      className="w-8 h-8 rounded-xl bg-[#F3F4FA] hover:bg-[#E6E8F2] text-[#5A627A] flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-8 h-8 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0 cursor-pointer"
                       aria-label="ยกเลิก"
                     >
                       <X className="w-4 h-4" />
@@ -2197,12 +2185,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           setHeaderDraft(customTitle);
                           setEditingHeaderDay(dayNumber);
                         }}
-                        className={`inline-flex items-center gap-1 text-sm sm:text-[15px] font-bold text-[#222638] truncate ${
-                          canEditHeader ? 'hover:text-[#5B6FE0] cursor-pointer' : 'cursor-default'
+                        className={`inline-flex items-center gap-1 text-sm sm:text-[15px] font-bold text-[#1A1D46] truncate ${
+                          canEditHeader ? 'hover:text-[#1A1D46] cursor-pointer' : 'cursor-default'
                         }`}
                       >
                         <span className="truncate">{customTitle}</span>
-                        {canEditHeader && <Pencil className="w-3.5 h-3.5 text-[#8B93AB] shrink-0" />}
+                        {canEditHeader && <Pencil className="w-3.5 h-3.5 text-[#7C798C] shrink-0" />}
                       </button>
                     ) : canEditHeader ? (
                       <button
@@ -2211,7 +2199,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           setHeaderDraft('');
                           setEditingHeaderDay(dayNumber);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-[#7A829A] hover:text-[#5B6FE0] hover:bg-[#EEF1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F1E3E3] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />
                         <span>เพิ่มหัวข้อวัน</span>
@@ -2227,7 +2215,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-xl border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     copiedDay === dayNumber
                       ? 'bg-[#E5F6EE] border-[#BFE6D3] text-[#17553B]'
-                      : 'bg-white border-[#E6E8F2] text-[#454D66] hover:bg-[#F3F5FC] hover:text-[#2F3E8E]'
+                      : 'bg-white border-[#E3DCD4] text-[#3B3B5E] hover:bg-[#F3F5FC] hover:text-[#3B3B5E]'
                   }`}
                   aria-label={`คัดลอกแผนวันที่ ${dayNumber}`}
                 >
@@ -2251,11 +2239,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         if (selectedDay === 'all') {
           if (visibleStops.length === 0) {
             return (
-              <div className="bg-white border border-[#E6E8F2] rounded-3xl p-8 sm:p-12 text-center shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
-                <div className="w-12 h-12 rounded-2xl bg-[#EEF1FF] text-[#5B6FE0] flex items-center justify-center mx-auto mb-2.5">
+              <div className="bg-white border border-[#E3DCD4] rounded-3xl p-8 sm:p-12 text-center shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+                <div className="w-12 h-12 rounded-2xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center mx-auto mb-2.5">
                   <Clock className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-semibold text-[#2A2F45]">ยังไม่มีสถานที่</h3>
+                <h3 className="text-base font-semibold text-[#1A1D46]">ยังไม่มีสถานที่</h3>
               </div>
             );
           }
@@ -2279,18 +2267,18 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     {renderDayHeader(dayNum)}
                     {dayStops.length === 0 ? (
                       insertMode ? (
-                        <div className="px-2 py-2 bg-[#EEF1FF]/60 hover:bg-[#EEF1FF] rounded-2xl transition-colors">
+                        <div className="px-2 py-2 bg-[#F1E3E3]/60 hover:bg-[#F1E3E3] rounded-2xl transition-colors">
                           <button
                             type="button"
                             onClick={() => handleInsertAt(dayNum, null, null)}
                             className="w-full flex items-center gap-2 py-0.5 group cursor-pointer"
                             aria-label={`แทรกสถานที่ในวันที่ ${dayNum}`}
                           >
-                            <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#5B6FE0] group-hover:bg-[#4B5ECD] text-white shadow-sm group-hover:scale-105 transition-all shrink-0">
+                            <span className="flex-1 h-px bg-[#D5B0B0] group-hover:bg-[#1A1D46] transition-colors" />
+                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#1A1D46] group-hover:bg-[#2B2E59] text-white shadow-sm group-hover:scale-105 transition-all shrink-0">
                               <Plus className="w-4 h-4" />
                             </span>
-                            <span className="flex-1 h-px bg-[#C4CEFA] group-hover:bg-[#5B6FE0] transition-colors" />
+                            <span className="flex-1 h-px bg-[#D5B0B0] group-hover:bg-[#1A1D46] transition-colors" />
                           </button>
                         </div>
                       ) : (
@@ -2301,8 +2289,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           }}
                           className={`mt-1.5 px-4 py-4 rounded-2xl text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors border ${
                             isEmptyDropTarget
-                              ? 'bg-[#EEF1FF] text-[#3C4DBB] font-semibold border-2 border-dashed border-[#7F90EC]'
-                              : 'bg-white/70 border-[#E6E8F2] border-dashed text-[#8B93AB]'
+                              ? 'bg-[#F1E3E3] text-[#3B3B5E] font-semibold border-2 border-dashed border-[#3B3B5E]'
+                              : 'bg-white/70 border-[#E3DCD4] border-dashed text-[#7C798C]'
                           }`}
                         >
                           <span>
@@ -2324,11 +2312,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           <div className={`w-full ${canDrag || canEdit ? 'select-none' : ''}`}>
             {renderDayHeader(selectedDay)}
             {visibleStops.length === 0 ? (
-              <div className="mt-2 bg-white border border-[#E6E8F2] rounded-3xl p-8 sm:p-12 text-center shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
-                <div className="w-12 h-12 rounded-2xl bg-[#EEF1FF] text-[#5B6FE0] flex items-center justify-center mx-auto mb-2.5">
+              <div className="mt-2 bg-white border border-[#E3DCD4] rounded-3xl p-8 sm:p-12 text-center shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
+                <div className="w-12 h-12 rounded-2xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center mx-auto mb-2.5">
                   <Clock className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-semibold text-[#2A2F45]">
+                <h3 className="text-base font-semibold text-[#1A1D46]">
                   วันที่ {selectedDay} ยังไม่มีสถานที่
                 </h3>
               </div>
@@ -2368,7 +2356,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">
                     เพิ่มสถานที่
                   </span>
-                  <span className="w-9 h-9 rounded-full bg-[#5B6FE0] text-white flex items-center justify-center">
+                  <span className="w-9 h-9 rounded-full bg-[#1A1D46] text-white flex items-center justify-center">
                     <Plus className="w-4 h-4" />
                   </span>
                 </button>
@@ -2431,12 +2419,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               }
               className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full shadow-lg flex items-center justify-center transition-all active:scale-95 ${
                 editMode
-                  ? 'bg-[#5B6FE0] hover:bg-[#4E61CC] text-white ring-4 ring-[#5B6FE0]/20'
+                  ? 'bg-[#1A1D46] hover:bg-[#2B2E59] text-white ring-4 ring-[#1A1D46]/20'
                   : insertMode
                     ? 'bg-[#4E5670] hover:bg-[#3E455B] text-white ring-4 ring-[#4E5670]/20'
                     : fabOpen
                       ? 'bg-[#3A4366] hover:bg-[#2F3654] text-white'
-                      : 'bg-[#5B6FE0] hover:bg-[#4E61CC] text-white'
+                      : 'bg-[#1A1D46] hover:bg-[#2B2E59] text-white'
               }`}
             >
               {viewMode === 'map' ? (
@@ -2512,13 +2500,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   ? `${highlight.rowClass} border-black/10`
                   : draggedIsTransit
                     ? 'bg-[#E7F6F9] border-[#8ED0DD] text-[#155A6B]'
-                    : 'bg-white border-[#8E9EF0] text-[#222638] ring-2 ring-[#5B6FE0]/25'
+                    : 'bg-white border-[#D5B0B0] text-[#1A1D46] ring-2 ring-[#1A1D46]/25'
               }`}
             >
               <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
                 <GripVertical
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    highlight ? `${highlight.textClass} opacity-70` : 'text-[#5B6FE0]'
+                    highlight ? `${highlight.textClass} opacity-70` : 'text-[#1A1D46]'
                   }`}
                 />
                 <div className="w-[46px] sm:w-[68px] shrink-0">
@@ -2528,7 +2516,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         ? highlight.textClass
                         : draggedIsTransit
                           ? 'text-[#155A6B]'
-                          : 'text-[#222638]'
+                          : 'text-[#1A1D46]'
                     }`}
                   >
                     {draggedTimeLabel}
@@ -2536,7 +2524,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   {!draggedIsTransit && (
                     <div
                       className={`font-mono text-[10px] sm:text-[11px] tabular-nums leading-tight ${
-                        highlight ? highlight.subTextClass : 'text-[#737B94]'
+                        highlight ? highlight.subTextClass : 'text-[#6E6C80]'
                       }`}
                     >
                       {draggedStop.endTime}
@@ -2556,13 +2544,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     <>
                       <div
                         className={`text-xs sm:text-sm font-semibold truncate ${
-                          highlight ? highlight.textClass : 'text-[#222638]'
+                          highlight ? highlight.textClass : 'text-[#1A1D46]'
                         }`}
                       >
                         {draggedStop.placeName}
                       </div>
                       {!highlight && (
-                        <div className="text-[11px] text-[#737B94] truncate">
+                        <div className="text-[11px] text-[#6E6C80] truncate">
                           <span className={`font-medium ${catMeta.color}`}>
                             {catMeta.label}
                           </span>
@@ -2576,10 +2564,10 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   targetStop || (hoverEmptyDay !== null && hoverEmptyDay !== draggedStop.dayNumber)
-                    ? 'bg-[#5B6FE0] text-white'
+                    ? 'bg-[#1A1D46] text-white'
                     : highlight
                       ? `bg-white/75 ${highlight.textClass}`
-                      : 'bg-[#F2F3F9] text-[#555D77]'
+                      : 'bg-[#F2F3F9] text-[#3B3B5E]'
                 }`}
               >
                 <span>{targetBadge}</span>
@@ -2806,7 +2794,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     ? 'bg-[#E7F6F9] border-[#A7DFE9] text-[#155A6B]'
                     : isBackup
                       ? 'bg-[#FFF3DC] border-[#F0D5A2] text-[#7B4B0D]'
-                      : 'bg-white border-white/80 text-[#222638]'
+                      : 'bg-white border-white/80 text-[#1A1D46]'
               }`}
             >
               <div className="w-[54px] sm:w-[68px] shrink-0">
@@ -2821,7 +2809,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 ) : isPinnedMilestone ? (
                   <div
                     className={`font-mono text-xs font-bold tabular-nums leading-tight ${
-                      highlight ? highlight.textClass : 'text-[#222638]'
+                      highlight ? highlight.textClass : 'text-[#1A1D46]'
                     }`}
                   >
                     {menuStop.startTime}
@@ -2830,14 +2818,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   <>
                     <div
                       className={`font-mono text-xs font-semibold tabular-nums leading-tight ${
-                        highlight ? highlight.textClass : 'text-[#222638]'
+                        highlight ? highlight.textClass : 'text-[#1A1D46]'
                       }`}
                     >
                       {menuStop.startTime}
                     </div>
                     <div
                       className={`font-mono text-[11px] tabular-nums leading-tight ${
-                        highlight ? highlight.subTextClass : 'text-[#737B94]'
+                        highlight ? highlight.subTextClass : 'text-[#6E6C80]'
                       }`}
                     >
                       {menuStop.endTime}
@@ -2859,7 +2847,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 border border-[#F0D5A2] text-[10px] font-semibold text-[#7B4B0D] leading-none shrink-0">
                       สำรอง
                     </span>
-                    <span className="text-sm font-semibold text-[#222638] truncate">
+                    <span className="text-sm font-semibold text-[#1A1D46] truncate">
                       {menuStop.placeName}
                     </span>
                   </div>
@@ -2867,7 +2855,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   <>
                     <div
                       className={`text-sm font-semibold truncate ${
-                        highlight ? highlight.textClass : 'text-[#222638]'
+                        highlight ? highlight.textClass : 'text-[#1A1D46]'
                       }`}
                     >
                       {menuStop.placeName}

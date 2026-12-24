@@ -197,16 +197,16 @@ export const TransportView: React.FC<TransportViewProps> = ({
       </div>
 
       {flights.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-[#E6E8F2] px-5 py-10 text-center">
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] px-5 py-10 text-center">
           <div className="w-11 h-11 mx-auto rounded-xl bg-[#E7F6F9] text-[#186073] flex items-center justify-center mb-2.5">
             <Plane className="w-5 h-5" />
           </div>
-          <p className="text-sm font-semibold text-[#2A2F45]">ยังไม่มีข้อมูลเที่ยวบิน</p>
+          <p className="text-sm font-semibold text-[#1A1D46]">ยังไม่มีข้อมูลเที่ยวบิน</p>
           {canEdit && (
             <button
               type="button"
               onClick={openNewFlight}
-              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               เพิ่มเที่ยวบิน
@@ -339,7 +339,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 {hasDetails && (
                   <div className="flex flex-wrap gap-1">
                     {flight.bookingRef && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#EEF1FF] text-[#2F3E8E] text-[10px] font-semibold font-mono">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-semibold font-mono">
                         <Ticket className="w-3 h-3 shrink-0" />
                         {flight.bookingRef}
                       </span>
@@ -364,7 +364,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 )}
 
                 {flight.notes && (
-                  <p className="text-xs text-[#4F566D] bg-[#F7F8FC] rounded-xl px-3 py-2 line-clamp-2">
+                  <p className="text-xs text-[#3B3B5E] bg-[#F4F0EB] rounded-xl px-3 py-2 line-clamp-2">
                     {flight.notes}
                   </p>
                 )}
@@ -376,21 +376,21 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E243B]/35 backdrop-blur-[3px] p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setModalOpen(false)}
         >
           <div
-            className="animate-sheet-up w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E6E8F2] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            className="animate-sheet-up w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#EFF1F7]">
-              <h3 className="text-sm sm:text-base font-bold text-[#222638]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
+              <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">
                 {editingFlight ? 'แก้ไขเที่ยวบิน' : 'เพิ่มเที่ยวบิน'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
                 aria-label="ปิด"
               >
                 <X className="w-4 h-4" />
@@ -400,7 +400,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
             <form onSubmit={handleSave} className="p-4 space-y-3 overflow-y-auto">
               <div className="grid grid-cols-[1fr_126px] gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     สายการบิน
                   </label>
                   <input
@@ -409,11 +409,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setAirline(e.target.value)}
                     placeholder="Thai Airways, JAL..."
                     maxLength={80}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     เลขเที่ยวบิน *
                   </label>
                   <input
@@ -423,14 +423,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     placeholder="TG622"
                     maxLength={24}
                     required
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm font-mono font-bold text-[#222638] uppercase focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm font-mono font-bold text-[#1A1D46] uppercase focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     สนามบินต้นทาง
                   </label>
                   <input
@@ -439,11 +439,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setFromAirport(e.target.value)}
                     placeholder="BKK สุวรรณภูมิ"
                     maxLength={60}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     สนามบินปลายทาง
                   </label>
                   <input
@@ -452,7 +452,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setToAirport(e.target.value)}
                     placeholder="KIX คันไซ"
                     maxLength={60}
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
               </div>
@@ -468,14 +468,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
                       if (!arriveDate) setArriveDate(e.target.value);
                     }}
                     aria-label="วันที่ขาออก"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                   <input
                     type="time"
                     value={departTime}
                     onChange={(e) => setDepartTime(e.target.value)}
                     aria-label="เวลาขาออก"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm font-mono text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
 
@@ -486,21 +486,21 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     value={arriveDate}
                     onChange={(e) => setArriveDate(e.target.value)}
                     aria-label="วันที่ถึง"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                   <input
                     type="time"
                     value={arriveTime}
                     onChange={(e) => setArriveTime(e.target.value)}
                     aria-label="เวลาถึง"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm font-mono text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-xs sm:text-sm font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     รหัสจอง (PNR)
                   </label>
                   <input
@@ -509,11 +509,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setBookingRef(e.target.value.toUpperCase())}
                     placeholder="ABC123"
                     maxLength={40}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-xs sm:text-sm font-mono uppercase text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm font-mono uppercase text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     Terminal
                   </label>
                   <input
@@ -522,14 +522,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setTerminal(e.target.value)}
                     placeholder="T1"
                     maxLength={40}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-xs sm:text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     ที่นั่ง
                   </label>
                   <input
@@ -538,11 +538,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setSeat(e.target.value)}
                     placeholder="12A, 12B"
                     maxLength={40}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-xs sm:text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     น้ำหนักกระเป๋า
                   </label>
                   <input
@@ -551,20 +551,20 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onChange={(e) => setBaggage(e.target.value)}
                     placeholder="20 กก."
                     maxLength={80}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-xs sm:text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">โน้ต</label>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">โน้ต</label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   maxLength={400}
                   placeholder="เกท, เคาน์เตอร์เช็คอิน, อาหารบนเครื่อง..."
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
                 />
               </div>
 
@@ -585,7 +585,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 min-h-[42px] rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="flex-1 min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
                   {saving ? 'กำลังบันทึก...' : 'บันทึก'}

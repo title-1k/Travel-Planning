@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="TripPlanner">
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6A7FF0" />
-      <stop offset="100%" stop-color="#4A5CC8" />
+      <stop offset="0%" stop-color="#3B3B5E" />
+      <stop offset="100%" stop-color="#1A1D46" />
     </linearGradient>
     <linearGradient id="pin" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="100%" stop-color="#EEF1FF" />
+      <stop offset="100%" stop-color="#F1E3E3" />
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)" />
@@ -23,6 +23,6 @@
     d="M256 108C202.98 108 160 150.98 160 204C160 272 256 364 256 364C256 364 352 272 352 204C352 150.98 309.02 108 256 108Z"
     fill="url(#pin)"
   />
-  <circle cx="256" cy="202" r="38" fill="#5B6FE0" />
+  <circle cx="256" cy="202" r="38" fill="#1A1D46" />
   <circle cx="256" cy="202" r="14" fill="#FFFFFF" />
 </svg>

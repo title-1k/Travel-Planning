@@ -225,16 +225,16 @@ export const HotelView: React.FC<HotelViewProps> = ({
       </div>
 
       {hotelGroups.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-[#E6E8F2] px-5 py-10 text-center">
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] px-5 py-10 text-center">
           <div className="w-11 h-11 mx-auto rounded-xl bg-[#F1ECFF] text-[#5B41A8] flex items-center justify-center mb-2.5">
             <BedDouble className="w-5 h-5" />
           </div>
-          <p className="text-sm font-semibold text-[#2A2F45]">ยังไม่มีที่พัก</p>
+          <p className="text-sm font-semibold text-[#1A1D46]">ยังไม่มีที่พัก</p>
           {canEdit && (
             <button
               type="button"
               onClick={() => onAddStay('checkin')}
-              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               เพิ่มที่พัก
@@ -256,7 +256,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
               <article
                 key={group.key}
                 className={`rounded-2xl bg-white border p-3.5 shadow-[0_2px_10px_rgba(40,48,88,0.04)] flex flex-col gap-2.5 ${
-                  hasWarning ? 'border-[#F2C6CE]' : 'border-[#E6E8F2]'
+                  hasWarning ? 'border-[#F2C6CE]' : 'border-[#E3DCD4]'
                 }`}
               >
                 {/* Hotel Header */}
@@ -285,12 +285,12 @@ export const HotelView: React.FC<HotelViewProps> = ({
                       )}
                     </div>
 
-                    <h3 className="mt-0.5 text-sm font-bold text-[#222638] leading-snug line-clamp-2">
+                    <h3 className="mt-0.5 text-sm font-bold text-[#1A1D46] leading-snug line-clamp-2">
                       {group.name}
                     </h3>
 
                     {group.primaryStop.formattedAddress && (
-                      <p className="mt-0.5 text-[11px] text-[#6B738C] line-clamp-1">
+                      <p className="mt-0.5 text-[11px] text-[#6E6C80] line-clamp-1">
                         {group.primaryStop.formattedAddress}
                       </p>
                     )}
@@ -421,7 +421,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                 </div>
 
                 {group.notes.length > 0 && (
-                  <p className="text-xs text-[#4F566D] bg-[#F7F8FC] rounded-xl px-3 py-2 line-clamp-2">
+                  <p className="text-xs text-[#3B3B5E] bg-[#F4F0EB] rounded-xl px-3 py-2 line-clamp-2">
                     {group.notes.join(' · ')}
                   </p>
                 )}
@@ -432,7 +432,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                       href={mapsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#EEF1FF] hover:bg-[#E1E6FF] text-[#2F3E8E] text-xs font-semibold transition-colors whitespace-nowrap"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       แผนที่
@@ -442,7 +442,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditStop(group.checkInStop || group.primaryStop)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#E9ECF6] text-[#32384D] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5 shrink-0" />
                       แก้ไข

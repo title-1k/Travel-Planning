@@ -562,18 +562,18 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl bg-white border border-[#E6E8F2] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.04)]">
+      <div className="rounded-2xl bg-white border border-[#E3DCD4] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.04)]">
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5B6FE0]">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1A1D46]">
               <Wallet className="w-3.5 h-3.5" />
               ใช้ไป
             </div>
-            <p className="mt-0.5 text-2xl sm:text-3xl font-bold text-[#222638] tabular-nums tracking-tight">
+            <p className="mt-0.5 text-2xl sm:text-3xl font-bold text-[#1A1D46] tabular-nums tracking-tight">
               {formatMoney(totalSpent, activeCurrency)}
             </p>
             {targetAmount > 0 ? (
-              <p className="mt-0.5 text-xs text-[#5A627A] tabular-nums">
+              <p className="mt-0.5 text-xs text-[#3B3B5E] tabular-nums">
                 จาก {formatMoney(targetAmount, activeCurrency)} ·{' '}
                 <span
                   className={
@@ -588,7 +588,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 </span>
               </p>
             ) : (
-              <p className="mt-0.5 text-xs text-[#7A829A] tabular-nums">
+              <p className="mt-0.5 text-xs text-[#6E6C80] tabular-nums">
                 {expenses.length} รายการ
               </p>
             )}
@@ -598,7 +598,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             <button
               type="button"
               onClick={openTargetModal}
-              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-[#EEF1FF] hover:bg-[#E1E6FF] text-[#2F3E8E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" />
               {targetAmount > 0 ? 'ตั้งเป้า' : 'ตั้งงบ'}
@@ -620,7 +620,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             )}
 
             {totalSpent > 0 && (
-              <div className="h-2.5 rounded-full bg-[#F3F4FA] overflow-hidden flex gap-0.5">
+              <div className="h-2.5 rounded-full bg-[#EDE7DF] overflow-hidden flex gap-0.5">
                 {CATEGORY_ORDER.map((cat) => {
                   const val = categoryTotals[cat] || 0;
                   if (val <= 0) return null;
@@ -643,21 +643,21 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
         )}
 
         {foreignCurrencies.length > 0 && (
-          <div className="mt-3 pt-2.5 border-t border-[#EFF1F7] flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-3 pt-2.5 border-t border-[#E9E2DA] flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setAutoConvert((prev) => !prev)}
               className={`inline-flex items-center gap-1.5 min-h-[28px] px-2.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 autoConvert
-                  ? 'bg-[#EEF1FF] text-[#2F3E8E] border border-[#D4DCFA]'
-                  : 'bg-[#F4F5FA] text-[#5A627A] border border-[#E6E8F2]'
+                  ? 'bg-[#F1E3E3] text-[#3B3B5E] border border-[#D5B0B0]'
+                  : 'bg-[#EDE7DF] text-[#3B3B5E] border border-[#E3DCD4]'
               }`}
             >
               <RefreshCw className="w-3 h-3 shrink-0" />
               {autoConvert ? `แปลงเป็น ${activeCurrency} อัตโนมัติ` : 'ปิดการแปลงสกุลเงิน'}
             </button>
             {autoConvert && (
-              <span className="text-[10px] font-medium text-[#6B738C] tabular-nums">
+              <span className="text-[10px] font-medium text-[#6E6C80] tabular-nums">
                 {foreignCurrencies
                   .slice(0, 2)
                   .map((fc) => formatFxRateHint(fc, activeCurrency, fxRates))
@@ -671,12 +671,12 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       </div>
 
       {/* Trip Members Card */}
-      <div className="rounded-2xl bg-white border border-[#E6E8F2] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.03)]">
+      <div className="rounded-2xl bg-white border border-[#E3DCD4] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.03)]">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#5B6FE0] min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1A1D46] min-w-0">
             <Users className="w-3.5 h-3.5 shrink-0" />
             <span>สมาชิกในทริป</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-[#EEF1FF] text-[#2F3E8E] text-[10px] font-bold tabular-nums">
+            <span className="px-1.5 py-0.5 rounded-full bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-bold tabular-nums">
               {savedMemberList.length} คน
             </span>
           </div>
@@ -684,7 +684,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             <button
               type="button"
               onClick={openMembersModal}
-              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-xl bg-[#F4F5FA] hover:bg-[#E9ECF6] text-[#32384D] text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Pencil className="w-3 h-3" />
               จัดการ
@@ -695,9 +695,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
           {savedMemberList.map((memberName, idx) => (
             <span
               key={`${memberName}-${idx}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F6F7FB] border border-[#E6E8F2] text-xs font-medium text-[#2A2F45]"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] text-xs font-medium text-[#1A1D46]"
             >
-              <span className="w-4 h-4 rounded-full bg-[#EEF1FF] text-[#4255BD] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+              <span className="w-4 h-4 rounded-full bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                 {idx + 1}
               </span>
               <span className="truncate max-w-[130px]">{memberName}</span>
@@ -708,9 +708,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
       {/* Category Breakdown Graph */}
       {categoryChartData.length > 0 && (
-        <div className="rounded-2xl bg-white border border-[#E6E8F2] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.03)] space-y-3">
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.03)] space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#5B6FE0]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1A1D46]">
               <PieChart className="w-3.5 h-3.5" />
               <span>กราฟสรุปตามหมวดหมู่</span>
             </div>
@@ -718,7 +718,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <button
                 type="button"
                 onClick={() => setFilterCategory('all')}
-                className="text-[11px] font-semibold text-[#5B6FE0] hover:underline cursor-pointer"
+                className="text-[11px] font-semibold text-[#1A1D46] hover:underline cursor-pointer"
               >
                 ดูทั้งหมด
               </button>
@@ -733,7 +733,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   cy="72"
                   r="56"
                   fill="none"
-                  stroke="#F1F3FA"
+                  stroke="#EDE7DF"
                   strokeWidth="18"
                 />
                 {categoryChartData.map((seg) => {
@@ -760,8 +760,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 })}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-                <span className="text-[10px] font-semibold text-[#6B738C]">รวมทั้งหมด</span>
-                <span className="text-xs font-bold text-[#222638] tabular-nums leading-tight truncate max-w-full">
+                <span className="text-[10px] font-semibold text-[#6E6C80]">รวมทั้งหมด</span>
+                <span className="text-xs font-bold text-[#1A1D46] tabular-nums leading-tight truncate max-w-full">
                   {formatMoneyShort(totalSpent, activeCurrency)}
                 </span>
               </div>
@@ -779,28 +779,28 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                       setFilterCategory((prev) => (prev === seg.cat ? 'all' : seg.cat))
                     }
                     className={`w-full text-left rounded-xl px-2 py-1 transition-colors cursor-pointer ${
-                      active ? 'bg-[#F4F6FD]' : 'hover:bg-[#F8F9FD]'
+                      active ? 'bg-[#F1E3E3]' : 'hover:bg-[#F8F5F1]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="flex items-center gap-1.5 min-w-0 font-semibold text-[#2A2F45]">
+                      <span className="flex items-center gap-1.5 min-w-0 font-semibold text-[#1A1D46]">
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: seg.meta.barColor }}
                         />
-                        <Icon className="w-3 h-3 shrink-0 text-[#5A627A]" />
+                        <Icon className="w-3 h-3 shrink-0 text-[#3B3B5E]" />
                         <span className="truncate">{seg.meta.label}</span>
                       </span>
                       <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                        <span className="text-[#6B738C] font-medium">
+                        <span className="text-[#6E6C80] font-medium">
                           {Math.round(seg.pct)}%
                         </span>
-                        <span className="font-bold text-[#222638]">
+                        <span className="font-bold text-[#1A1D46]">
                           {formatMoney(seg.value, activeCurrency)}
                         </span>
                       </span>
                     </div>
-                    <div className="mt-1 h-1.5 rounded-full bg-[#F1F3FA] overflow-hidden">
+                    <div className="mt-1 h-1.5 rounded-full bg-[#EDE7DF] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-300"
                         style={{
@@ -818,9 +818,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       )}
 
       {settlements.length > 0 && totalSpent > 0 && (
-        <div className="rounded-2xl bg-white border border-[#E6E8F2] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.03)] space-y-3">
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] p-3.5 sm:p-4 shadow-[0_2px_12px_rgba(40,48,88,0.03)] space-y-3">
           <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#5B6FE0]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1A1D46]">
               <Users className="w-3.5 h-3.5" />
               <span>สรุปยอดแต่ละคน</span>
             </div>
@@ -831,11 +831,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 return (
                   <div
                     key={member.name}
-                    className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F6F7FB] px-3 py-2"
+                    className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F4F0EB] px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#222638] truncate">{member.name}</p>
-                      <p className="text-[10px] text-[#6B738C] tabular-nums">
+                      <p className="text-xs font-semibold text-[#1A1D46] truncate">{member.name}</p>
+                      <p className="text-[10px] text-[#6E6C80] tabular-nums">
                         จ่าย {formatMoneyShort(member.paid, activeCurrency)} · ส่วนแบ่ง{' '}
                         {formatMoneyShort(member.share, activeCurrency)}
                       </p>
@@ -846,7 +846,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                           ? 'bg-[#E5F6EE] text-[#17553B]'
                           : isOwe
                             ? 'bg-[#FDECEF] text-[#8F243E]'
-                            : 'bg-[#ECEEF6] text-[#5A627A]'
+                            : 'bg-[#E6DFD7] text-[#3B3B5E]'
                       }`}
                     >
                       {isReceive
@@ -861,7 +861,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             </div>
           </div>
 
-          <div className="border-t border-[#EFF1F7] pt-3 space-y-2">
+          <div className="border-t border-[#E9E2DA] pt-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-[#31225E]">
                 โอนเงินน้อยครั้งที่สุด
@@ -970,8 +970,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
           onClick={() => setFilterCategory('all')}
           className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             filterCategory === 'all'
-              ? 'bg-[#5B6FE0] text-white shadow-xs'
-              : 'bg-white border border-[#E6E8F2] text-[#454D66] hover:bg-[#F7F8FC]'
+              ? 'bg-[#1A1D46] text-white shadow-xs'
+              : 'bg-white border border-[#E3DCD4] text-[#3B3B5E] hover:bg-[#F4F0EB]'
           }`}
         >
           ทั้งหมด
@@ -988,7 +988,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
                 active
                   ? `${meta.chipBg} ${meta.chipText} ring-2 ring-inset ring-current/25`
-                  : 'bg-white border border-[#E6E8F2] text-[#454D66] hover:bg-[#F7F8FC]'
+                  : 'bg-white border border-[#E3DCD4] text-[#3B3B5E] hover:bg-[#F4F0EB]'
               }`}
             >
               <span>{meta.label}</span>
@@ -1003,16 +1003,16 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       </div>
 
       {filteredExpenses.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-[#E6E8F2] px-5 py-10 text-center">
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] px-5 py-10 text-center">
           <div className="w-11 h-11 mx-auto rounded-xl bg-[#E5F6EE] text-[#17553B] flex items-center justify-center mb-2.5">
             <Wallet className="w-5 h-5" />
           </div>
-          <p className="text-sm font-semibold text-[#2A2F45]">ยังไม่มีค่าใช้จ่าย</p>
+          <p className="text-sm font-semibold text-[#1A1D46]">ยังไม่มีค่าใช้จ่าย</p>
           {canEdit && (
             <button
               type="button"
               onClick={openNewExpense}
-              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               เพิ่มค่าใช้จ่าย
@@ -1020,7 +1020,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="rounded-2xl bg-white border border-[#E6E8F2] overflow-hidden divide-y divide-[#EFF1F7]">
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] overflow-hidden divide-y divide-[#E9E2DA]">
           {filteredExpenses.map((expense) => {
             const meta = EXPENSE_CATEGORY_META[expense.category] || EXPENSE_CATEGORY_META.other;
             const Icon = CATEGORY_ICON_MAP[expense.category] || Sparkles;
@@ -1038,7 +1038,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 disabled={!canEdit}
                 onClick={() => canEdit && openEditExpense(expense)}
                 className={`w-full min-h-[56px] px-3.5 py-2.5 flex items-center gap-3 text-left transition-colors ${
-                  canEdit ? 'hover:bg-[#F9FAFE] active:bg-[#F2F4FC] cursor-pointer' : 'cursor-default'
+                  canEdit ? 'hover:bg-[#F8F5F1] active:bg-[#EDE7DF] cursor-pointer' : 'cursor-default'
                 }`}
               >
                 <div
@@ -1048,13 +1048,13 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm font-semibold text-[#222638] truncate">
+                  <p className="text-xs sm:text-sm font-semibold text-[#1A1D46] truncate">
                     {expense.title}
                   </p>
                   <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                    <span className="text-[11px] text-[#6B738C] truncate">{metaParts.join(' · ')}</span>
+                    <span className="text-[11px] text-[#6E6C80] truncate">{metaParts.join(' · ')}</span>
                     {splitBadge && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#EEF1FF] text-[#2F3E8E] text-[10px] font-semibold whitespace-nowrap">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-semibold whitespace-nowrap">
                         {splitBadge}
                       </span>
                     )}
@@ -1062,11 +1062,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <p className="text-xs sm:text-sm font-bold text-[#222638] tabular-nums">
+                  <p className="text-xs sm:text-sm font-bold text-[#1A1D46] tabular-nums">
                     {formatMoney(expense.amount, expense.currency)}
                   </p>
                   {autoConvert && expense.currency !== activeCurrency && (
-                    <p className="text-[10px] font-medium text-[#6B738C] tabular-nums">
+                    <p className="text-[10px] font-medium text-[#6E6C80] tabular-nums">
                       ≈{' '}
                       {formatMoney(
                         convertCurrency(expense.amount, expense.currency, activeCurrency, fxRates),
@@ -1083,21 +1083,21 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
       {expenseModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E243B]/35 backdrop-blur-[3px] p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setExpenseModalOpen(false)}
         >
           <div
-            className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E6E8F2] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#EFF1F7]">
-              <h3 className="text-sm sm:text-base font-bold text-[#222638]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
+              <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">
                 {editingExpense ? 'แก้ไขค่าใช้จ่าย' : 'เพิ่มค่าใช้จ่าย'}
               </h3>
               <button
                 type="button"
                 onClick={() => setExpenseModalOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
                 aria-label="ปิด"
               >
                 <X className="w-4 h-4" />
@@ -1106,7 +1106,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
             <form onSubmit={handleSaveExpense} className="p-4 space-y-3 overflow-y-auto">
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">ชื่อรายการ</label>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">ชื่อรายการ</label>
                 <input
                   type="text"
                   value={title}
@@ -1114,13 +1114,13 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   placeholder="ราเมง, ตั๋วรถไฟ, ที่พัก..."
                   maxLength={120}
                   required
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                 />
               </div>
 
               <div className="grid grid-cols-[1fr_104px] gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     จำนวนเงิน
                   </label>
                   <input
@@ -1132,17 +1132,17 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                     onChange={(e) => setAmountInput(e.target.value)}
                     placeholder="0"
                     required
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm font-semibold text-[#222638] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     สกุลเงิน
                   </label>
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value as BudgetCurrency)}
-                    className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-xs sm:text-sm font-semibold text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   >
                     {CURRENCY_ORDER.map((c) => (
                       <option key={c} value={c}>
@@ -1154,7 +1154,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   หมวดหมู่
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -1170,7 +1170,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                         className={`min-h-[36px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                           active
                             ? `${meta.chipBg} ${meta.chipText} ring-2 ring-inset ring-current/30`
-                            : 'bg-[#F6F7FB] text-[#555D77] hover:bg-[#ECEFF7]'
+                            : 'bg-[#F4F0EB] text-[#3B3B5E] hover:bg-[#ECEFF7]'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -1182,11 +1182,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">วัน</label>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">วัน</label>
                 <select
                   value={dayNumber}
                   onChange={(e) => setDayNumber(Number(e.target.value))}
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                 >
                   <option value={0}>ทั้งทริป</option>
                   {Array.from({ length: trip.dayCount }, (_, i) => i + 1).map((d) => (
@@ -1198,7 +1198,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </div>
 
               {parsedAmountPreview > 0 && (
-                <div className="rounded-xl bg-[#F6F7FB] border border-[#E6E8F2] p-3">
+                <div className="rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] p-3">
                   <ExpenseSplitEditor
                     amount={parsedAmountPreview}
                     currency={currency}
@@ -1217,14 +1217,14 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               )}
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">โน้ต</label>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">โน้ต</label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   maxLength={300}
                   placeholder="ไม่บังคับ"
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                 />
               </div>
 
@@ -1245,7 +1245,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 min-h-[42px] rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="flex-1 min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
                   {saving ? 'กำลังบันทึก...' : 'บันทึก'}
@@ -1258,19 +1258,19 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
       {targetModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E243B]/35 backdrop-blur-[3px] p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setTargetModalOpen(false)}
         >
           <div
-            className="animate-sheet-up w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-white border border-[#E6E8F2] shadow-2xl overflow-hidden"
+            className="animate-sheet-up w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#EFF1F7]">
-              <h3 className="text-sm sm:text-base font-bold text-[#222638]">งบทริป</h3>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
+              <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">งบทริป</h3>
               <button
                 type="button"
                 onClick={() => setTargetModalOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
                 aria-label="ปิด"
               >
                 <X className="w-4 h-4" />
@@ -1279,7 +1279,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             <form onSubmit={handleSaveTarget} className="p-4 space-y-3">
               <div className="grid grid-cols-[1fr_104px] gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     เป้าหมาย
                   </label>
                   <input
@@ -1290,17 +1290,17 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                     value={draftTarget}
                     onChange={(e) => setDraftTarget(e.target.value)}
                     placeholder="30000"
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm font-semibold text-[#222638] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     สกุลเงิน
                   </label>
                   <select
                     value={draftCurrency}
                     onChange={(e) => setDraftCurrency(e.target.value as BudgetCurrency)}
-                    className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-xs sm:text-sm font-semibold text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                    className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-xs sm:text-sm font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                   >
                     {CURRENCY_ORDER.map((c) => (
                       <option key={c} value={c}>
@@ -1314,7 +1314,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <button
                 type="submit"
                 disabled={savingTarget}
-                className="w-full min-h-[42px] rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="w-full min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Check className="w-4 h-4" />
                 {savingTarget ? 'กำลังบันทึก...' : 'บันทึกงบ'}
@@ -1325,45 +1325,45 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       )}
       {membersModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E243B]/35 backdrop-blur-[3px] p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setMembersModalOpen(false)}
         >
           <div
-            className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E6E8F2] shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
+            className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#EFF1F7]">
-              <h3 className="text-sm sm:text-base font-bold text-[#222638]">สมาชิกในทริป</h3>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
+              <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">สมาชิกในทริป</h3>
               <button
                 type="button"
                 onClick={() => setMembersModalOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
                 aria-label="ปิด"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSaveMembers} className="p-4 space-y-3 overflow-y-auto">
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F6F7FB] border border-[#E6E8F2] px-3.5 py-2.5">
-                <span className="text-xs font-semibold text-[#2A2F45]">จำนวนคน</span>
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] px-3.5 py-2.5">
+                <span className="text-xs font-semibold text-[#1A1D46]">จำนวนคน</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     disabled={draftMembers.length <= 1}
                     onClick={() => handleSetMemberCount(draftMembers.length - 1)}
-                    className="w-8 h-8 rounded-lg bg-white border border-[#DCE0EE] text-[#2A2F45] hover:bg-[#EEF1FF] disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                    className="w-8 h-8 rounded-lg bg-white border border-[#D9D0C6] text-[#1A1D46] hover:bg-[#F1E3E3] disabled:opacity-40 flex items-center justify-center cursor-pointer"
                     aria-label="ลดจำนวนคน"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="min-w-[32px] text-center text-sm font-bold text-[#222638] tabular-nums">
+                  <span className="min-w-[32px] text-center text-sm font-bold text-[#1A1D46] tabular-nums">
                     {draftMembers.length}
                   </span>
                   <button
                     type="button"
                     disabled={draftMembers.length >= 12}
                     onClick={() => handleSetMemberCount(draftMembers.length + 1)}
-                    className="w-8 h-8 rounded-lg bg-white border border-[#DCE0EE] text-[#2A2F45] hover:bg-[#EEF1FF] disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                    className="w-8 h-8 rounded-lg bg-white border border-[#D9D0C6] text-[#1A1D46] hover:bg-[#F1E3E3] disabled:opacity-40 flex items-center justify-center cursor-pointer"
                     aria-label="เพิ่มจำนวนคน"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1374,7 +1374,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <div className="space-y-2">
                 {draftMembers.map((member, idx) => (
                   <div key={member.originalName ? `orig-${member.originalName}-${idx}` : `new-${idx}`} className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-[#EEF1FF] text-[#2F3E8E] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="w-6 h-6 rounded-full bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                       {idx + 1}
                     </span>
                     <input
@@ -1388,7 +1388,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                       }}
                       placeholder={`คนที่ ${idx + 1}`}
                       maxLength={80}
-                      className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#F6F7FB] border border-[#E2E5F0] text-sm text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                      className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                     />
                     {draftMembers.length > 1 && (
                       <button
@@ -1409,7 +1409,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <button
                 type="submit"
                 disabled={savingMembers}
-                className="w-full min-h-[42px] rounded-xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="w-full min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Check className="w-4 h-4" />
                 {savingMembers ? 'กำลังบันทึก...' : 'บันทึกสมาชิก'}

@@ -18,32 +18,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1E243B]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
       onClick={onClose}
     >
       <div
-        className="animate-sheet-up bg-white border border-[#E6E8F2] rounded-t-3xl sm:rounded-3xl w-full max-w-md overflow-hidden shadow-2xl"
+        className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-t-3xl sm:rounded-3xl w-full max-w-md overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="pt-2.5 pb-1 flex justify-center sm:hidden" aria-hidden="true">
-          <div className="w-10 h-1 rounded-full bg-[#DCE0EE]" />
+          <div className="w-10 h-1 rounded-full bg-[#D9D0C6]" />
         </div>
-        <div className="px-5 py-3.5 border-b border-[#ECEEF6] flex items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-b border-[#E6DFD7] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#F3F4FA] text-[#4A526B] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-2xl bg-[#EDE7DF] text-[#3B3B5E] flex items-center justify-center shrink-0">
               <Settings className="w-4 h-4" />
             </div>
-            <h2 id="settings-modal-title" className="text-base sm:text-lg font-bold text-[#222638]">
+            <h2 id="settings-modal-title" className="text-base sm:text-lg font-bold text-[#1A1D46]">
               ตั้งค่า
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center transition-colors cursor-pointer"
             aria-label="ปิดการตั้งค่า"
           >
             <X className="w-4 h-4" />
@@ -58,7 +58,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <Navigation className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#1E243B]">
+                  <div className="text-sm font-semibold text-[#1A1D46]">
                     ปรับเวลาเดินทางอัตโนมัติ (Google Maps)
                   </div>
                 </div>
@@ -70,8 +70,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 aria-checked={autoMapsTravel}
                 aria-label="เปิดปิดการปรับเวลาเดินทางอัตโนมัติ"
                 onClick={() => onChangeAutoMapsTravel(!autoMapsTravel)}
-                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#5B6FE0] focus:ring-offset-1 ${
-                  autoMapsTravel ? 'bg-[#34A0B5]' : 'bg-[#CDD3E2]'
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#1A1D46] focus:ring-offset-1 ${
+                  autoMapsTravel ? 'bg-[#34A0B5]' : 'bg-[#CFC6BD]'
                 }`}
               >
                 <span
@@ -86,7 +86,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="text-[#667085]">สถานะ</span>
               <span
                 className={`font-semibold ${
-                  autoMapsTravel ? 'text-[#155A6B]' : 'text-[#5A627A]'
+                  autoMapsTravel ? 'text-[#155A6B]' : 'text-[#3B3B5E]'
                 }`}
               >
                 {autoMapsTravel ? 'เปิดใช้งาน' : 'ปิดอยู่'}
@@ -95,11 +95,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        <div className="px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#ECEEF6] bg-white flex justify-end">
+        <div className="px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#E6DFD7] bg-white flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto min-h-[46px] px-6 text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl transition-colors cursor-pointer"
+            className="w-full sm:w-auto min-h-[46px] px-6 text-sm font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] rounded-2xl transition-colors cursor-pointer"
           >
             เสร็จสิ้น
           </button>

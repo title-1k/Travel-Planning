@@ -42,27 +42,27 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E243B]/35 backdrop-blur-[3px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="alt-sheet-title"
       onClick={onClose}
     >
       <div
-        className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E6E8F2] shadow-2xl overflow-hidden max-h-[86dvh] flex flex-col"
+        className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[86dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* iOS grab handle */}
         <div className="pt-2.5 pb-1 flex justify-center sm:hidden" aria-hidden="true">
-          <div className="w-10 h-1 rounded-full bg-[#DCE0EE]" />
+          <div className="w-10 h-1 rounded-full bg-[#D9D0C6]" />
         </div>
 
-        <div className="px-5 py-3.5 border-b border-[#ECEEF6] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-5 py-3.5 border-b border-[#E6DFD7] flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <h2 id="alt-sheet-title" className="text-base sm:text-lg font-bold text-[#222638] truncate">
+            <h2 id="alt-sheet-title" className="text-base sm:text-lg font-bold text-[#1A1D46] truncate">
               ตัวเลือกสถานที่สำรอง
             </h2>
-            <p className="text-xs text-[#6B738C] font-mono tabular-nums">
+            <p className="text-xs text-[#6E6C80] font-mono tabular-nums">
               {anchorStop.startTime}–{anchorStop.endTime}
             </p>
           </div>
@@ -70,7 +70,7 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่าง"
-            className="w-10 h-10 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-10 h-10 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -79,8 +79,8 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
         <div className="p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain">
           {/* Current Main Plan */}
           <div>
-            <p className="text-xs font-semibold text-[#5A627A] mb-2">แผนหลักตอนนี้</p>
-            <div className="rounded-2xl bg-[#EEF1FF] border border-[#D8E0FF] p-3.5 flex items-center gap-3">
+            <p className="text-xs font-semibold text-[#3B3B5E] mb-2">แผนหลักตอนนี้</p>
+            <div className="rounded-2xl bg-[#F1E3E3] border border-[#D5B0B0] p-3.5 flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-bold text-[#222B5C] truncate">
                   {anchorStop.placeName}
@@ -97,7 +97,7 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="เปิดใน Google Maps"
-                    className="w-10 h-10 rounded-xl bg-white/80 hover:bg-white text-[#394A9E] flex items-center justify-center transition-colors"
+                    className="w-10 h-10 rounded-xl bg-white/80 hover:bg-white text-[#3B3B5E] flex items-center justify-center transition-colors"
                   >
                     <ExternalLink className="w-4 h-4" />
                   </a>
@@ -110,7 +110,7 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
                       onEditStop(anchorStop);
                     }}
                     aria-label="แก้ไขแผนหลัก"
-                    className="w-10 h-10 rounded-xl bg-white/80 hover:bg-white text-[#394A9E] flex items-center justify-center transition-colors cursor-pointer"
+                    className="w-10 h-10 rounded-xl bg-white/80 hover:bg-white text-[#3B3B5E] flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -122,14 +122,14 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
           {/* Alternatives List */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-semibold text-[#5A627A]">
+              <p className="text-xs font-semibold text-[#3B3B5E]">
                 ตัวเลือกสำรอง ({alternatives.length})
               </p>
             </div>
 
             {alternatives.length === 0 ? (
-              <div className="rounded-2xl bg-[#FAFBFD] border border-dashed border-[#D8DCEB] py-7 px-4 text-center">
-                <p className="text-sm font-medium text-[#6B738C]">
+              <div className="rounded-2xl bg-[#F8F5F1] border border-dashed border-[#D8DCEB] py-7 px-4 text-center">
+                <p className="text-sm font-medium text-[#6E6C80]">
                   ยังไม่มีสถานที่สำรองในช่วงเวลานี้
                 </p>
               </div>
@@ -213,14 +213,14 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
         </div>
 
         {canEdit && (
-          <div className="px-4 sm:px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#ECEEF6] bg-white shrink-0">
+          <div className="px-4 sm:px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#E6DFD7] bg-white shrink-0">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onAddAlternative(anchorStop);
               }}
-              className="w-full min-h-[48px] rounded-2xl bg-[#5B6FE0] hover:bg-[#4E61CC] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[48px] rounded-2xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>เพิ่มสถานที่สำรอง</span>

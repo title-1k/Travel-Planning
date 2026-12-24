@@ -19,8 +19,8 @@ export const PLACE_CATEGORY_STYLE: Record<
 > = {
   sightseeing: {
     Icon: Landmark,
-    badgeClass: 'bg-[#EEF1FF] text-[#394A9E] border-[#D9E0FF]',
-    softBg: 'bg-[#F5F7FF]',
+    badgeClass: 'bg-[#F1E3E3] text-[#3B3B5E] border-[#D9E0FF]',
+    softBg: 'bg-[#F8F5F1]',
   },
   dining: {
     Icon: Utensils,
