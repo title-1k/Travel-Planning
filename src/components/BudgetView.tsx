@@ -7,6 +7,7 @@ import {
   Pencil,
   PieChart,
   Plus,
+  RefreshCw,
   ShoppingBag,
   Sparkles,
   Ticket,
@@ -18,6 +19,13 @@ import {
   X,
 } from 'lucide-react';
 import {
+  convertCurrency,
+  fetchLiveFxRates,
+  formatFxRateHint,
+  getCachedFxRates,
+  type FxRateTable,
+} from '../lib/currency';
+import {
   collectTripMemberNames,
   computeMemberSettlements,
   computeMinimumTransfers,
@@ -27,6 +35,7 @@ import {
 import {
   addTripExpense,
   deleteTripExpense,
+  saveTripBudgetSettledKeys,
   saveTripBudgetSettings,
   saveTripMembersAndRenameExpenses,
   updateTripExpense,
@@ -87,6 +96,13 @@ function formatMoney(amount: number, currency: BudgetCurrency): string {
   return `${meta.symbol}${formatted}`;
 }
 
+function getTransferSettlementKey(tr: { from: string; to: string; amount: number }): string {
+  return `${tr.from.trim().toLowerCase()}|${tr.to.trim().toLowerCase()}|${Math.round(tr.amount)}`.slice(
+    0,
+    160
+  );
+}
+
 export const BudgetView: React.FC<BudgetViewProps> = ({
   trip,
   expenses,
@@ -129,6 +145,16 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     Array<{ originalName: string | null; name: string }>
   >([]);
   const [savingMembers, setSavingMembers] = useState(false);
+
+  const [fxRates, setFxRates] = useState<FxRateTable>(() => getCachedFxRates());
+  const [autoConvert, setAutoConvert] = useState(true);
+  const [localSettledKeys, setLocalSettledKeys] = useState<string[]>(
+    () => budgetSettings?.settledKeys || []
+  );
+
+  useEffect(() => {
+    setLocalSettledKeys(budgetSettings?.settledKeys || []);
+  }, [budgetSettings?.settledKeys]);
 
   const tripMembers = useMemo(() => {
     const base = collectTripMemberNames(
@@ -293,9 +319,56 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addExpenseSignal]);
 
+  const foreignCurrencies = useMemo(() => {
+    const set = new Set<BudgetCurrency>();
+    for (const item of expenses) {
+      if (item.currency && item.currency !== activeCurrency) {
+        set.add(item.currency);
+      }
+    }
+    return Array.from(set);
+  }, [expenses, activeCurrency]);
+
+  useEffect(() => {
+    if (foreignCurrencies.length === 0) return;
+    let active = true;
+    void fetchLiveFxRates().then((table) => {
+      if (active) setFxRates(table);
+    });
+    return () => {
+      active = false;
+    };
+  }, [foreignCurrencies.length]);
+
+  const effectiveExpenses = useMemo(() => {
+    if (!autoConvert || foreignCurrencies.length === 0) return expenses;
+    return expenses.map((item) => {
+      if (item.currency === activeCurrency) return item;
+      const convertedAmount = convertCurrency(
+        Number(item.amount) || 0,
+        item.currency,
+        activeCurrency,
+        fxRates
+      );
+      const convertedCustomSplits =
+        Array.isArray(item.customSplits) && item.customSplits.length > 0
+          ? item.customSplits.map((entry) => ({
+              ...entry,
+              amount: convertCurrency(entry.amount, item.currency, activeCurrency, fxRates),
+            }))
+          : item.customSplits;
+      return {
+        ...item,
+        amount: convertedAmount,
+        currency: activeCurrency,
+        customSplits: convertedCustomSplits,
+      };
+    });
+  }, [autoConvert, foreignCurrencies.length, expenses, activeCurrency, fxRates]);
+
   const totalSpent = useMemo(() => {
-    return expenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-  }, [expenses]);
+    return effectiveExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  }, [effectiveExpenses]);
 
   const remaining = targetAmount - totalSpent;
   const percentUsed = targetAmount > 0 ? Math.min(100, (totalSpent / targetAmount) * 100) : 0;
@@ -310,11 +383,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       shopping: 0,
       other: 0,
     };
-    for (const item of expenses) {
+    for (const item of effectiveExpenses) {
       totals[item.category] = (totals[item.category] || 0) + (Number(item.amount) || 0);
     }
     return totals;
-  }, [expenses]);
+  }, [effectiveExpenses]);
 
   const filteredExpenses = useMemo(() => {
     if (filterCategory === 'all') return expenses;
@@ -322,14 +395,49 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   }, [expenses, filterCategory]);
 
   const settlements = useMemo(
-    () => computeMemberSettlements(expenses, tripMembers),
-    [expenses, tripMembers]
+    () => computeMemberSettlements(effectiveExpenses, tripMembers),
+    [effectiveExpenses, tripMembers]
   );
 
   const minimumTransfers = useMemo(
     () => computeMinimumTransfers(settlements),
     [settlements]
   );
+
+  const settledKeySet = useMemo(() => new Set(localSettledKeys), [localSettledKeys]);
+  const settledTransferCount = useMemo(
+    () =>
+      minimumTransfers.filter((tr) => settledKeySet.has(getTransferSettlementKey(tr))).length,
+    [minimumTransfers, settledKeySet]
+  );
+  const unsettledTransferCount = Math.max(0, minimumTransfers.length - settledTransferCount);
+
+  const handleToggleTransferSettled = async (tr: {
+    from: string;
+    to: string;
+    amount: number;
+  }) => {
+    if (!canEdit) return;
+    const targetKey = getTransferSettlementKey(tr);
+    const activeKeys = new Set(minimumTransfers.map(getTransferSettlementKey));
+    const prevKeys = localSettledKeys;
+    const wasSettled = prevKeys.includes(targetKey);
+
+    const nextKeys = prevKeys.filter((k) => activeKeys.has(k) && k !== targetKey);
+    if (!wasSettled) {
+      nextKeys.push(targetKey);
+    }
+    const clamped = nextKeys.slice(0, 12);
+
+    setLocalSettledKeys(clamped);
+    try {
+      await saveTripBudgetSettledKeys(trip.id, targetAmount, activeCurrency, clamped);
+      onNotify(wasSettled ? 'ยกเลิกสถานะโอนแล้ว' : `ทำเครื่องหมายว่า ${tr.from} โอนแล้ว`);
+    } catch {
+      setLocalSettledKeys(prevKeys);
+      onNotify('ไม่สามารถบันทึกสถานะการโอนได้');
+    }
+  };
 
   const categoryChartData = useMemo(() => {
     if (totalSpent <= 0) return [];
@@ -533,6 +641,33 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             )}
           </div>
         )}
+
+        {foreignCurrencies.length > 0 && (
+          <div className="mt-3 pt-2.5 border-t border-[#EFF1F7] flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setAutoConvert((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 min-h-[28px] px-2.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                autoConvert
+                  ? 'bg-[#EEF1FF] text-[#2F3E8E] border border-[#D4DCFA]'
+                  : 'bg-[#F4F5FA] text-[#5A627A] border border-[#E6E8F2]'
+              }`}
+            >
+              <RefreshCw className="w-3 h-3 shrink-0" />
+              {autoConvert ? `แปลงเป็น ${activeCurrency} อัตโนมัติ` : 'ปิดการแปลงสกุลเงิน'}
+            </button>
+            {autoConvert && (
+              <span className="text-[10px] font-medium text-[#6B738C] tabular-nums">
+                {foreignCurrencies
+                  .slice(0, 2)
+                  .map((fc) => formatFxRateHint(fc, activeCurrency, fxRates))
+                  .filter(Boolean)
+                  .join(' · ')}
+                {fxRates.source === 'fallback' ? ' (อ้างอิง)' : ''}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Trip Members Card */}
@@ -731,8 +866,18 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <span className="text-[11px] font-semibold text-[#31225E]">
                 โอนเงินน้อยครั้งที่สุด
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-[#F1ECFF] text-[#4C328E] text-[10px] font-bold tabular-nums">
-                {minimumTransfers.length} ครั้ง
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                  minimumTransfers.length > 0 && unsettledTransferCount === 0
+                    ? 'bg-[#E5F6EE] text-[#17553B]'
+                    : 'bg-[#F1ECFF] text-[#4C328E]'
+                }`}
+              >
+                {minimumTransfers.length > 0 && unsettledTransferCount === 0
+                  ? 'ครบแล้ว'
+                  : settledTransferCount > 0
+                    ? `เหลือ ${unsettledTransferCount}/${minimumTransfers.length} ครั้ง`
+                    : `${minimumTransfers.length} ครั้ง`}
               </span>
             </div>
 
@@ -742,25 +887,77 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </div>
             ) : (
               <div className="space-y-1.5">
-                {minimumTransfers.map((tr, idx) => (
-                  <div
-                    key={`${tr.from}-${tr.to}-${idx}`}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-[#F6F2FF] border border-[#E4DBFA] px-3 py-2"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-[#31225E]">
-                      <span className="truncate max-w-[100px] sm:max-w-[150px] text-[#8F243E]">
-                        {tr.from}
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-[#7F67C2] shrink-0" />
-                      <span className="truncate max-w-[100px] sm:max-w-[150px] text-[#17553B]">
-                        {tr.to}
-                      </span>
+                {minimumTransfers.map((tr) => {
+                  const trKey = getTransferSettlementKey(tr);
+                  const isPaid = settledKeySet.has(trKey);
+                  return (
+                    <div
+                      key={trKey}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors ${
+                        isPaid
+                          ? 'bg-[#E5F6EE]/80 border-[#BFE6D3]'
+                          : 'bg-[#F6F2FF] border-[#E4DBFA]'
+                      }`}
+                    >
+                      <div
+                        className={`flex items-center gap-1.5 min-w-0 text-xs font-semibold ${
+                          isPaid
+                            ? 'text-[#17553B] line-through opacity-75'
+                            : 'text-[#31225E]'
+                        }`}
+                      >
+                        <span
+                          className={`truncate max-w-[90px] sm:max-w-[140px] ${
+                            isPaid ? 'text-[#17553B]' : 'text-[#8F243E]'
+                          }`}
+                        >
+                          {tr.from}
+                        </span>
+                        <ArrowRight
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isPaid ? 'text-[#3F9D72]' : 'text-[#7F67C2]'
+                          }`}
+                        />
+                        <span className="truncate max-w-[90px] sm:max-w-[140px] text-[#17553B]">
+                          {tr.to}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-lg bg-white border text-[11px] font-bold tabular-nums whitespace-nowrap ${
+                            isPaid
+                              ? 'border-[#BFE6D3] text-[#17553B] line-through opacity-75'
+                              : 'border-[#DED4F7] text-[#4C328E]'
+                          }`}
+                        >
+                          {formatMoneyShort(tr.amount, activeCurrency)}
+                        </span>
+                        {canEdit ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleTransferSettled(tr)}
+                            className={`inline-flex items-center gap-1 min-h-[28px] px-2 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                              isPaid
+                                ? 'bg-[#17553B] text-white hover:bg-[#12452F]'
+                                : 'bg-white border border-[#DED4F7] text-[#4C328E] hover:bg-[#EFEAFF]'
+                            }`}
+                            aria-label={isPaid ? `ยกเลิกโอนแล้ว ${tr.from}` : `ทำเครื่องหมาย ${tr.from} โอนแล้ว`}
+                          >
+                            <Check className="w-3 h-3 shrink-0" />
+                            <span>{isPaid ? 'โอนแล้ว' : 'จ่าย'}</span>
+                          </button>
+                        ) : (
+                          isPaid && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-[#17553B] text-white text-[10px] font-semibold whitespace-nowrap">
+                              <Check className="w-2.5 h-2.5" />
+                              โอนแล้ว
+                            </span>
+                          )
+                        )}
+                      </div>
                     </div>
-                    <span className="shrink-0 px-2 py-0.5 rounded-lg bg-white border border-[#DED4F7] text-[#4C328E] text-[11px] font-bold tabular-nums whitespace-nowrap">
-                      {formatMoneyShort(tr.amount, activeCurrency)}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -868,6 +1065,15 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   <p className="text-xs sm:text-sm font-bold text-[#222638] tabular-nums">
                     {formatMoney(expense.amount, expense.currency)}
                   </p>
+                  {autoConvert && expense.currency !== activeCurrency && (
+                    <p className="text-[10px] font-medium text-[#6B738C] tabular-nums">
+                      ≈{' '}
+                      {formatMoney(
+                        convertCurrency(expense.amount, expense.currency, activeCurrency, fxRates),
+                        activeCurrency
+                      )}
+                    </p>
+                  )}
                 </div>
               </button>
             );

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CopyPlus,
   Edit3,
+  FileDown,
   FolderOpen,
   Home,
   LogOut,
@@ -24,18 +25,42 @@ import {
   X,
 } from 'lucide-react';
 import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
-import { BudgetView } from './components/BudgetView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
-import { HotelView } from './components/HotelView';
-import { SettingsModal } from './components/SettingsModal';
-import { ShareTripModal } from './components/ShareTripModal';
-import { StopModal, type StopExpenseDraft, type StopSlotPreset } from './components/StopModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { TimetableView } from './components/TimetableView';
-import { TransportView } from './components/TransportView';
-import { TravelModal, type TravelPairSelection } from './components/TravelModal';
-import { TripModal, type TripMemberUpdatePayload } from './components/TripModal';
+import type { StopExpenseDraft, StopSlotPreset } from './components/StopModal';
+import type { TravelPairSelection } from './components/TravelModal';
+import type { TripMemberUpdatePayload } from './components/TripModal';
 import { collectTripMemberNames } from './lib/expenseSplit';
+
+const BudgetView = lazy(() =>
+  import('./components/BudgetView').then((m) => ({ default: m.BudgetView }))
+);
+const HotelView = lazy(() =>
+  import('./components/HotelView').then((m) => ({ default: m.HotelView }))
+);
+const TransportView = lazy(() =>
+  import('./components/TransportView').then((m) => ({ default: m.TransportView }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const ShareTripModal = lazy(() =>
+  import('./components/ShareTripModal').then((m) => ({ default: m.ShareTripModal }))
+);
+const StopModal = lazy(() =>
+  import('./components/StopModal').then((m) => ({ default: m.StopModal }))
+);
+const TravelModal = lazy(() =>
+  import('./components/TravelModal').then((m) => ({ default: m.TravelModal }))
+);
+const TripPdfSheet = lazy(() =>
+  import('./components/TripPdfSheet').then((m) => ({ default: m.TripPdfSheet }))
+);
+const TripModal = lazy(() =>
+  import('./components/TripModal').then((m) => ({ default: m.TripModal }))
+);
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from './lib/firebase';
 import {
   buildGoogleMapsDirectionsUrl,
@@ -47,6 +72,8 @@ import {
   addTravelBetweenStops,
   addTripExpense,
   addTripStop,
+  buildOptimisticMovedToEmptyDayStops,
+  buildOptimisticReorderedStops,
   cloneSharedTripToUser,
   createTrip,
   deleteTrip,
@@ -177,6 +204,7 @@ function WorkspaceApp() {
   const [travelModalDefaultDay, setTravelModalDefaultDay] = useState(1);
   const [travelPairSelection, setTravelPairSelection] = useState<TravelPairSelection | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -695,19 +723,40 @@ function WorkspaceApp() {
     options?: ReorderStopOptions
   ) => {
     if (!activeTrip) return;
-    const fullA = stops.find((s) => s.id === stopA.id);
-    const fullB = stops.find((s) => s.id === stopB.id);
+    const prevStops = stops;
+    const fullA = prevStops.find((s) => s.id === stopA.id);
+    const fullB = prevStops.find((s) => s.id === stopB.id);
     if (!fullA || !fullB) return;
-    await reorderTimetableStops(
+
+    const optimistic = buildOptimisticReorderedStops(
       activeTrip.id,
-      stops,
+      prevStops,
       fullA,
       fullB,
       user?.uid ?? '',
-      activeRouteResolver,
       options
     );
+    if (optimistic) {
+      setStops(optimistic);
+    }
     setSelectedStopId(stopA.id);
+
+    try {
+      await reorderTimetableStops(
+        activeTrip.id,
+        prevStops,
+        fullA,
+        fullB,
+        user?.uid ?? '',
+        activeRouteResolver,
+        options
+      );
+    } catch (err) {
+      if (optimistic) {
+        setStops(prevStops);
+      }
+      throw err;
+    }
   };
 
   const handleMoveStopToEmptyDay = async (
@@ -715,17 +764,37 @@ function WorkspaceApp() {
     targetDay: number
   ) => {
     if (!activeTrip) return;
-    const fullA = stops.find((s) => s.id === stopA.id);
+    const prevStops = stops;
+    const fullA = prevStops.find((s) => s.id === stopA.id);
     if (!fullA) return;
-    await moveStopToEmptyDay(
+
+    const optimistic = buildOptimisticMovedToEmptyDayStops(
       activeTrip.id,
-      stops,
+      prevStops,
       fullA,
       targetDay,
-      user?.uid ?? '',
-      activeRouteResolver
+      user?.uid ?? ''
     );
+    if (optimistic) {
+      setStops(optimistic);
+    }
     setSelectedStopId(stopA.id);
+
+    try {
+      await moveStopToEmptyDay(
+        activeTrip.id,
+        prevStops,
+        fullA,
+        targetDay,
+        user?.uid ?? '',
+        activeRouteResolver
+      );
+    } catch (err) {
+      if (optimistic) {
+        setStops(prevStops);
+      }
+      throw err;
+    }
   };
 
   const handleSwitchBackupToMain = async (backupStop: MapStopItem) => {
@@ -853,25 +922,13 @@ function WorkspaceApp() {
           {/* Zone 2: Minimal Spacer */}
           <div className="flex-1" />
 
-          {/* Zone 3: Primary Action */}
+          {/* Zone 3: Install App Action */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {user && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingTrip(null);
-                  setTripModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 text-xs sm:text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] rounded-2xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">ทริปใหม่</span>
-                <span className="sm:hidden">ทริป</span>
-              </button>
-            )}
+            <PWAInstallButton />
           </div>
         </div>
       </header>
+      <OfflineIndicator />
 
       {/* Signed-Out Slide-Out Hamburger Drawer (Login + Landing Links) */}
       {!user && authReady && (
@@ -1645,6 +1702,15 @@ function WorkspaceApp() {
 
                       {/* Trip Actions */}
                       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPdfModalOpen(true)}
+                          className="inline-flex items-center gap-1 min-h-[38px] px-2.5 sm:px-3.5 text-xs font-medium text-white bg-white/18 hover:bg-white/28 backdrop-blur-xs rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
+                          aria-label="บันทึกเป็น PDF"
+                        >
+                          <FileDown className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">PDF</span>
+                        </button>
                         {isOwner && (
                           <>
                             <button
@@ -1713,6 +1779,13 @@ function WorkspaceApp() {
                 </div>
 
                 {workspaceTab === 'transport' ? (
+                  <Suspense
+                    fallback={
+                      <div className="rounded-2xl bg-white border border-[#E6E8F2] p-8 flex items-center justify-center text-xs text-[#6B738C]">
+                        กำลังโหลด...
+                      </div>
+                    }
+                  >
                   <TransportView
                     trip={activeTrip}
                     flights={flights}
@@ -1721,7 +1794,15 @@ function WorkspaceApp() {
                     addFlightSignal={transportAddSignal}
                     onNotify={showToast}
                   />
+                  </Suspense>
                 ) : workspaceTab === 'hotel' ? (
+                  <Suspense
+                    fallback={
+                      <div className="rounded-2xl bg-white border border-[#E6E8F2] p-8 flex items-center justify-center text-xs text-[#6B738C]">
+                        กำลังโหลด...
+                      </div>
+                    }
+                  >
                   <HotelView
                     trip={activeTrip}
                     stops={stops}
@@ -1768,7 +1849,15 @@ function WorkspaceApp() {
                       setWorkspaceTab('timetable');
                     }}
                   />
+                  </Suspense>
                 ) : workspaceTab === 'budget' ? (
+                  <Suspense
+                    fallback={
+                      <div className="rounded-2xl bg-white border border-[#E6E8F2] p-8 flex items-center justify-center text-xs text-[#6B738C]">
+                        กำลังโหลด...
+                      </div>
+                    }
+                  >
                   <BudgetView
                     trip={activeTrip}
                     expenses={expenses}
@@ -1779,9 +1868,12 @@ function WorkspaceApp() {
                     addExpenseSignal={budgetAddSignal}
                     onNotify={showToast}
                   />
+                  </Suspense>
                 ) : (
                   /* Full-Width Timetable & Day Map Workspace */
                   <TimetableView
+                    tripTitle={activeTrip.title}
+                    onNotify={showToast}
                     stops={allSourceStops}
                     expensesByStopId={expensesByStopId}
                     dayHeaders={dayHeaders}
@@ -2116,27 +2208,29 @@ function WorkspaceApp() {
         })()
       )}
 
-      {/* Modals */}
-      <TripModal
-        isOpen={tripModalOpen}
-        initialTrip={editingTrip}
-        initialMembers={
-          editingTrip && editingTrip.id === activeTrip?.id
-            ? budgetSettings?.memberNames?.length
-              ? budgetSettings.memberNames
-              : tripMembers
-            : undefined
-        }
-        defaultNewMembers={currentUserName ? [currentUserName] : ['คนที่ 1']}
-        onClose={() => {
-          setTripModalOpen(false);
-          setEditingTrip(null);
-        }}
-        onSave={handleSaveTrip}
-      />
+      {/* Modals (lazy-loaded on demand) */}
+      <Suspense fallback={null}>
+        {tripModalOpen && (
+          <TripModal
+            isOpen={tripModalOpen}
+            initialTrip={editingTrip}
+            initialMembers={
+              editingTrip && editingTrip.id === activeTrip?.id
+                ? budgetSettings?.memberNames?.length
+                  ? budgetSettings.memberNames
+                  : tripMembers
+                : undefined
+            }
+            defaultNewMembers={currentUserName ? [currentUserName] : ['คนที่ 1']}
+            onClose={() => {
+              setTripModalOpen(false);
+              setEditingTrip(null);
+            }}
+            onSave={handleSaveTrip}
+          />
+        )}
 
-      {activeTrip && (
-        <>
+        {activeTrip && stopModalOpen && (
           <StopModal
             isOpen={stopModalOpen}
             dayCount={activeTrip.dayCount}
@@ -2183,7 +2277,9 @@ function WorkspaceApp() {
               setStopModalOpen(true);
             }}
           />
+        )}
 
+        {activeTrip && travelModalOpen && (
           <TravelModal
             isOpen={travelModalOpen}
             dayCount={activeTrip.dayCount}
@@ -2209,7 +2305,9 @@ function WorkspaceApp() {
               setSelectedStopId(stopId);
             }}
           />
+        )}
 
+        {activeTrip && shareModalOpen && (
           <ShareTripModal
             isOpen={shareModalOpen}
             trip={activeTrip}
@@ -2227,15 +2325,31 @@ function WorkspaceApp() {
               return publishOrSyncShareLink(activeTrip, stops, photosByStopId, isActive);
             }}
           />
-        </>
-      )}
+        )}
 
-      <SettingsModal
-        isOpen={settingsModalOpen}
-        autoMapsTravel={autoMapsTravel}
-        onChangeAutoMapsTravel={setAutoMapsTravel}
-        onClose={() => setSettingsModalOpen(false)}
-      />
+        {activeTrip && pdfModalOpen && (
+          <TripPdfSheet
+            isOpen={pdfModalOpen}
+            trip={activeTrip}
+            stops={stops}
+            flights={flights}
+            expenses={expenses}
+            budgetSettings={budgetSettings}
+            dayHeaders={dayHeaders}
+            currentUserName={user?.displayName || user?.email?.split('@')[0] || ''}
+            onClose={() => setPdfModalOpen(false)}
+          />
+        )}
+
+        {settingsModalOpen && (
+          <SettingsModal
+            isOpen={settingsModalOpen}
+            autoMapsTravel={autoMapsTravel}
+            onChangeAutoMapsTravel={setAutoMapsTravel}
+            onClose={() => setSettingsModalOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

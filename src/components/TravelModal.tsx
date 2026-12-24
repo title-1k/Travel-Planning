@@ -636,19 +636,26 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1E243B]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="travel-modal-title"
+      onClick={onClose}
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+      <div
+        className="animate-sheet-up bg-white border border-[#E6E8F2] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="pt-2 pb-0.5 flex justify-center sm:hidden shrink-0" aria-hidden="true">
+          <div className="w-9 h-1 rounded-full bg-[#DCE0EE]" />
+        </div>
+        <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-b border-[#ECEEF6] flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-cyan-50 text-cyan-700 border border-cyan-200 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-xl bg-[#E7F6F9] text-[#155A6B] border border-[#C5E8EF] flex items-center justify-center shrink-0">
               <Navigation className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0">
-              <h2 id="travel-modal-title" className="text-base font-semibold text-slate-900">
+              <h2 id="travel-modal-title" className="text-sm sm:text-base font-bold text-[#222638]">
                 {resolvedExistingTravelId ? 'ปรับเวลาเดินทาง' : 'เพิ่มเวลาเดินทาง'}
               </h2>
             </div>
@@ -656,7 +663,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 rounded-lg transition-colors shrink-0"
+            className="w-9 h-9 rounded-full bg-[#F3F4FA] hover:bg-[#E8EAF4] text-[#4A526B] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             aria-label="ปิดหน้าต่าง"
           >
             <X className="w-4 h-4" />
@@ -664,32 +671,32 @@ export const TravelModal: React.FC<TravelModalProps> = ({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3.5 sm:space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-3">
             {/* Day + Route Selection */}
             {initialPair && fromPlace && toPlace ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <div className="rounded-xl border border-[#E6E8F2] bg-[#F7F8FC] p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#6B738C]">
                   <span>วันที่ {dayNumber}</span>
                   <span className="font-mono tabular-nums">
                     เริ่ม {fromPlace.endTime}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-900 flex-wrap leading-[1.6]">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#222638] flex-wrap leading-[1.5]">
                   <span className="break-words">{fromPlace.placeName}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#186073] shrink-0" />
                   <span className="break-words">{toPlace.placeName}</span>
                 </div>
               </div>
             ) : (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
                     วัน
                   </label>
                   <select
                     value={dayNumber}
                     onChange={(e) => handleSelectDay(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="w-full h-[38px] px-3 text-xs font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                   >
                     {Array.from({ length: dayCount }, (_, i) => i + 1).map((d) => (
                       <option key={d} value={d}>
@@ -700,15 +707,15 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                 </div>
 
                 {dayPlaces.length >= 2 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="min-w-0">
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                      <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
                         จากสถานที่
                       </label>
                       <select
                         value={fromStopId}
                         onChange={(e) => handlePickFromStop(e.target.value)}
-                        className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        className="w-full min-w-0 h-[38px] px-2.5 text-xs font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                       >
                         {dayPlaces.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -718,7 +725,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                       </select>
                     </div>
                     <div className="min-w-0">
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                      <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
                         ไปสถานที่
                       </label>
                       <select
@@ -734,7 +741,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           setManualCalcRequested(false);
                           lastAutoCalcKeyRef.current = null;
                         }}
-                        className="w-full min-w-0 px-2.5 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        className="w-full min-w-0 h-[38px] px-2.5 text-xs font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                       >
                         {dayPlaces.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -757,10 +764,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                 {/* Transport Mode Selector */}
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <label className="block text-xs font-medium text-slate-700">
-                      Transportation
+                    <label className="block text-[11px] font-semibold text-[#5A627A]">
+                      วิธีการเดินทาง
                     </label>
-                    <span className="text-[11px] font-medium text-cyan-800">
+                    <span className="text-[11px] font-semibold text-[#155A6B]">
                       {TRAVEL_MODE_LABELS[mode]}
                     </span>
                   </div>
@@ -775,13 +782,13 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           onClick={() => handleSelectMode(m)}
                           aria-label={label}
                           title={label}
-                          className={`py-2.5 px-1 flex items-center justify-center rounded-lg border transition-colors ${
+                          className={`h-[38px] px-1 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                             mode === m
-                              ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                              ? 'bg-[#E7F6F9] text-[#155A6B] border-[#8ED0DD] ring-1 ring-[#8ED0DD]'
+                              : 'bg-[#F6F7FB] text-[#555D77] border-[#E2E5F0] hover:bg-[#ECEFF7]'
                           }`}
                         >
-                          <ModeIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+                          <ModeIcon className="w-4 h-4" />
                         </button>
                       );
                     })}
@@ -1265,7 +1272,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
                 {/* Notes */}
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
                     โน้ต (ไม่บังคับ)
                   </label>
                   <input
@@ -1274,31 +1281,31 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     onChange={(e) => setNotes(e.target.value)}
                     maxLength={300}
                     placeholder="เช่น รถสาย 100 ชานชาลา 4 หรือค่าทางด่วน"
-                    className="w-full px-3 py-2 text-base sm:text-sm leading-[1.65] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="w-full h-[38px] px-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
                   />
                 </div>
               </>
             )}
 
             {error && (
-              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+              <div className="text-[11px] font-medium text-[#8F243E] bg-[#FDECEF] border border-[#F4C4CF] rounded-xl px-3 py-2">
                 {error}
               </div>
             )}
           </div>
 
-          <div className="px-4 py-3 sm:px-6 sm:py-4 border-t border-slate-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
+          <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-t border-[#ECEEF6] bg-white flex items-center gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
+              className="min-h-[40px] px-4 text-xs sm:text-sm font-semibold text-[#4A526B] bg-[#F4F5FA] hover:bg-[#E9ECF6] rounded-xl transition-colors cursor-pointer"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
               disabled={isSubmitting || dayPlaces.length < 2 || !schedulePreview || isForbiddenEdge}
-              className="px-5 py-2 text-sm font-medium text-white bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 rounded-lg transition-colors"
+              className="flex-1 min-h-[40px] px-5 text-xs sm:text-sm font-semibold text-white bg-[#5B6FE0] hover:bg-[#4E61CC] disabled:opacity-50 rounded-xl shadow-sm transition-colors cursor-pointer"
             >
               {isSubmitting
                 ? 'กำลังบันทึก…'

@@ -466,71 +466,6 @@ service cloud.firestore {
           && isTripEditorData(getTrip(tripId).data);
       }
 
-      match /album/{photoId} {
-        function isValidTripAlbumPhoto(data, parentTripId) {
-          return data.keys().hasAll([
-              'tripId', 'title', 'tag', 'dayNumber', 'dataUrl',
-              'createdByUid', 'createdAt', 'updatedAt'
-            ])
-            && data.keys().hasOnly([
-              'tripId', 'title', 'tag', 'dayNumber', 'dataUrl',
-              'createdByUid', 'createdAt', 'updatedAt'
-            ])
-            && isValidId(data.tripId)
-            && data.tripId == parentTripId
-            && data.title is string
-            && data.title.size() >= 1
-            && data.title.size() <= 120
-            && data.tag in ['timetable', 'map', 'ticket', 'other']
-            && data.dayNumber is int
-            && data.dayNumber >= 0
-            && data.dayNumber <= 30
-            && data.dataUrl is string
-            && data.dataUrl.size() >= 20
-            && data.dataUrl.size() <= 700000
-            && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
-            && isValidId(data.createdByUid)
-            && data.createdAt is timestamp
-            && data.updatedAt == request.time;
-        }
-
-        allow get: if isValidId(tripId)
-          && isValidId(photoId)
-          && tripExists(tripId)
-          && isTripViewerData(getTrip(tripId).data);
-
-        allow list: if isValidId(tripId)
-          && tripExists(tripId)
-          && isTripViewerData(getTrip(tripId).data);
-
-        allow create: if isValidId(tripId)
-          && isValidId(photoId)
-          && isEmailVerified()
-          && isValidTripAlbumPhoto(incoming(), tripId)
-          && incoming().createdByUid == request.auth.uid
-          && incoming().createdAt == request.time
-          && tripExists(tripId)
-          && isTripEditorData(getTrip(tripId).data);
-
-        allow update: if isValidId(tripId)
-          && isValidId(photoId)
-          && isEmailVerified()
-          && isValidTripAlbumPhoto(incoming(), tripId)
-          && incoming().tripId == existing().tripId
-          && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt
-          && tripExists(tripId)
-          && isTripEditorData(getTrip(tripId).data)
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'tag', 'dayNumber', 'updatedAt'
-          ]);
-
-        allow delete: if isValidId(tripId)
-          && isValidId(photoId)
-          && tripExists(tripId)
-          && isTripEditorData(getTrip(tripId).data);
-      }
-
       match /expenses/{expenseId} {
         function isValidTripExpense(data, parentTripId) {
           return data.keys().hasAll([
@@ -610,9 +545,30 @@ service cloud.firestore {
       }
 
       match /budgetSettings/{settingId} {
+        function isValidSettledKey(val) {
+          return val is string && val.size() >= 1 && val.size() <= 160;
+        }
+
+        function isValidSettledKeys(listVal) {
+          return listVal is list
+            && listVal.size() <= 12
+            && (listVal.size() <= 0 || isValidSettledKey(listVal[0]))
+            && (listVal.size() <= 1 || isValidSettledKey(listVal[1]))
+            && (listVal.size() <= 2 || isValidSettledKey(listVal[2]))
+            && (listVal.size() <= 3 || isValidSettledKey(listVal[3]))
+            && (listVal.size() <= 4 || isValidSettledKey(listVal[4]))
+            && (listVal.size() <= 5 || isValidSettledKey(listVal[5]))
+            && (listVal.size() <= 6 || isValidSettledKey(listVal[6]))
+            && (listVal.size() <= 7 || isValidSettledKey(listVal[7]))
+            && (listVal.size() <= 8 || isValidSettledKey(listVal[8]))
+            && (listVal.size() <= 9 || isValidSettledKey(listVal[9]))
+            && (listVal.size() <= 10 || isValidSettledKey(listVal[10]))
+            && (listVal.size() <= 11 || isValidSettledKey(listVal[11]));
+        }
+
         function isValidBudgetSettings(data, parentTripId) {
           return data.keys().hasAll(['tripId', 'targetAmount', 'currency', 'updatedAt'])
-            && data.keys().hasOnly(['tripId', 'targetAmount', 'currency', 'memberNames', 'updatedAt'])
+            && data.keys().hasOnly(['tripId', 'targetAmount', 'currency', 'memberNames', 'settledKeys', 'updatedAt'])
             && isValidId(data.tripId)
             && data.tripId == parentTripId
             && data.targetAmount is number
@@ -620,6 +576,7 @@ service cloud.firestore {
             && data.targetAmount <= 100000000
             && data.currency in ['THB', 'JPY', 'USD', 'EUR', 'GBP', 'KRW', 'SGD']
             && (!('memberNames' in data) || isValidSplitMembers(data.memberNames))
+            && (!('settledKeys' in data) || isValidSettledKeys(data.settledKeys))
             && data.updatedAt == request.time;
         }
 
@@ -647,7 +604,7 @@ service cloud.firestore {
           && tripExists(tripId)
           && isTripEditorData(getTrip(tripId).data)
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'targetAmount', 'currency', 'memberNames', 'updatedAt'
+            'targetAmount', 'currency', 'memberNames', 'settledKeys', 'updatedAt'
           ]);
 
         allow delete: if isValidId(tripId)

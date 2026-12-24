@@ -107,42 +107,6 @@ export interface SaveLocationInput {
   mapsUrl: string;
 }
 
-export type AlbumTag = 'timetable' | 'map' | 'ticket' | 'other';
-
-export interface TripAlbumPhoto {
-  id: string;
-  tripId: string;
-  title: string;
-  tag: AlbumTag;
-  dayNumber: number;
-  dataUrl: string;
-  createdByUid: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
-}
-
-export const ALBUM_TAG_META: Record<
-  AlbumTag,
-  { label: string; badgeClass: string }
-> = {
-  timetable: {
-    label: 'ตารางรถไฟ',
-    badgeClass: 'bg-[#E7F6F9] text-[#155A6B] border-[#C5E8EF]',
-  },
-  map: {
-    label: 'แผนที่เมือง',
-    badgeClass: 'bg-[#E5F6EE] text-[#17553B] border-[#C2E7D6]',
-  },
-  ticket: {
-    label: 'ตั๋ว / พาส',
-    badgeClass: 'bg-[#FFF3DC] text-[#7B4B0D] border-[#F4DFB4]',
-  },
-  other: {
-    label: 'รูปภาพ / โน้ต',
-    badgeClass: 'bg-[#F1F2F7] text-[#4A5068] border-[#E0E3EE]',
-  },
-};
-
 export type BudgetCurrency = 'THB' | 'JPY' | 'USD' | 'EUR' | 'GBP' | 'KRW' | 'SGD';
 
 export type ExpenseCategory = 'stay' | 'food' | 'transit' | 'tickets' | 'shopping' | 'other';
@@ -179,6 +143,7 @@ export interface TripBudgetSettings {
   targetAmount: number;
   currency: BudgetCurrency;
   memberNames?: string[];
+  settledKeys?: string[];
   updatedAt?: Timestamp | null;
 }
 

@@ -26,7 +26,7 @@ import {
   OperationType,
   TIME_PATTERN,
 } from '../lib/firebase';
-import { isValidAlbumPhotoDataUrl, isValidPhotoDataUrl } from '../lib/imageUtils';
+import { isValidPhotoDataUrl } from '../lib/imageUtils';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   formatTravelDuration,
@@ -35,7 +35,6 @@ import {
   type TravelMode,
 } from '../lib/travelMeta';
 import type {
-  AlbumTag,
   BudgetCurrency,
   CoverPreset,
   ExpenseCategory,
@@ -50,7 +49,6 @@ import type {
   TransitLeg,
   TransitLegKind,
   Trip,
-  TripAlbumPhoto,
   TripBudgetSettings,
   TripDayHeader,
   TripExpense,
@@ -191,113 +189,6 @@ export function subscribeTripPhotos(
       }
     }
   );
-}
-
-const VALID_ALBUM_TAGS = new Set<AlbumTag>(['timetable', 'map', 'ticket', 'other']);
-
-export function subscribeTripAlbum(
-  tripId: string,
-  onData: (photos: TripAlbumPhoto[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `trips/${tripId}/album`;
-  const q = query(collection(db, 'trips', tripId, 'album'), limit(60));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows: TripAlbumPhoto[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<TripAlbumPhoto, 'id'>),
-      }));
-      rows.sort((a, b) => {
-        const aTime = a.createdAt?.toMillis?.() ?? 0;
-        const bTime = b.createdAt?.toMillis?.() ?? 0;
-        return bTime - aTime;
-      });
-      onData(rows);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export interface CreateAlbumPhotoInput {
-  title: string;
-  tag: AlbumTag;
-  dayNumber: number;
-  dataUrl: string;
-}
-
-export async function uploadTripAlbumPhoto(
-  tripId: string,
-  userUid: string,
-  input: CreateAlbumPhotoInput
-): Promise<string> {
-  if (!userUid) throw new Error('You must be signed in to upload album photos.');
-  if (!isValidAlbumPhotoDataUrl(input.dataUrl)) {
-    throw new Error('Image format or size is invalid. Please try another picture.');
-  }
-
-  const photoId = generateSafeId('alb');
-  const path = `trips/${tripId}/album/${photoId}`;
-  const safeTag: AlbumTag = VALID_ALBUM_TAGS.has(input.tag) ? input.tag : 'other';
-  const safeDay = Math.min(30, Math.max(0, Math.round(input.dayNumber || 0)));
-  const safeTitle = clampString(input.title, 120) || 'Trip Photo';
-
-  try {
-    await setDoc(doc(db, 'trips', tripId, 'album', photoId), {
-      tripId,
-      title: safeTitle,
-      tag: safeTag,
-      dayNumber: safeDay,
-      dataUrl: input.dataUrl,
-      createdByUid: userUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return photoId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function updateTripAlbumPhotoMeta(
-  tripId: string,
-  photoId: string,
-  input: { title: string; tag: AlbumTag; dayNumber: number }
-): Promise<void> {
-  const path = `trips/${tripId}/album/${photoId}`;
-  const safeTag: AlbumTag = VALID_ALBUM_TAGS.has(input.tag) ? input.tag : 'other';
-  const safeDay = Math.min(30, Math.max(0, Math.round(input.dayNumber || 0)));
-  const safeTitle = clampString(input.title, 120) || 'Trip Photo';
-
-  try {
-    await updateDoc(doc(db, 'trips', tripId, 'album', photoId), {
-      title: safeTitle,
-      tag: safeTag,
-      dayNumber: safeDay,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteTripAlbumPhoto(
-  tripId: string,
-  photoId: string
-): Promise<void> {
-  const path = `trips/${tripId}/album/${photoId}`;
-  try {
-    await deleteDoc(doc(db, 'trips', tripId, 'album', photoId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
 }
 
 export interface CreateTripInput {
@@ -813,13 +704,6 @@ export async function deleteTrip(
       const photoBatch = writeBatch(db);
       photosSnap.docs.forEach((d) => photoBatch.delete(d.ref));
       await photoBatch.commit();
-    }
-
-    const albumSnap = await getDocs(query(collection(db, 'trips', tripId, 'album'), limit(60)));
-    if (!albumSnap.empty) {
-      const albumBatch = writeBatch(db);
-      albumSnap.docs.forEach((d) => albumBatch.delete(d.ref));
-      await albumBatch.commit();
     }
 
     const expensesSnap = await getDocs(query(collection(db, 'trips', tripId, 'expenses'), limit(200)));
@@ -2340,6 +2224,209 @@ export interface ReorderStopOptions {
   insertPosition?: 'before' | 'after';
 }
 
+function applyDayPlansOptimistically(
+  allStops: TripStop[],
+  plans: DayPlanResult[],
+  extraUpdates?: TripStop[]
+): TripStop[] {
+  const deletedIds = new Set<string>();
+  const updatedById = new Map<string, TripStop>();
+  const createdStops: TripStop[] = [];
+
+  for (const plan of plans) {
+    for (const delId of plan.deletes) {
+      deletedIds.add(delId);
+    }
+    for (const u of plan.updates) {
+      updatedById.set(u.id, u);
+    }
+    for (const c of plan.creates) {
+      createdStops.push(c);
+    }
+  }
+  if (extraUpdates) {
+    for (const u of extraUpdates) {
+      updatedById.set(u.id, u);
+    }
+  }
+
+  const backupShiftByKey = new Map<string, { dayNumber: number; startTime: string }>();
+  for (const u of updatedById.values()) {
+    const prev = allStops.find((s) => s.id === u.id);
+    if (!prev || prev.isBackup || prev.category === 'transit') continue;
+    if (prev.dayNumber !== u.dayNumber || prev.startTime !== u.startTime) {
+      backupShiftByKey.set(`${prev.dayNumber}|${prev.startTime}`, {
+        dayNumber: u.dayNumber,
+        startTime: u.startTime,
+      });
+    }
+  }
+
+  const next: TripStop[] = [];
+  for (const stop of allStops) {
+    if (deletedIds.has(stop.id)) continue;
+    const updated = updatedById.get(stop.id);
+    if (updated) {
+      next.push(updated);
+      continue;
+    }
+    if (stop.isBackup && stop.category !== 'transit') {
+      const shifted = backupShiftByKey.get(`${stop.dayNumber}|${stop.startTime}`);
+      if (shifted) {
+        next.push({
+          ...stop,
+          dayNumber: shifted.dayNumber,
+          startTime: shifted.startTime,
+        });
+        continue;
+      }
+    }
+    next.push(stop);
+  }
+  for (const c of createdStops) {
+    next.push(c);
+  }
+  next.sort((a, b) => compareTripStopsChronologically(a, b));
+  return next;
+}
+
+export function buildOptimisticReorderedStops(
+  tripId: string,
+  allStops: TripStop[],
+  stopA: TripStop,
+  stopB: TripStop,
+  userUid = '',
+  options?: ReorderStopOptions
+): TripStop[] | null {
+  if (stopA.id === stopB.id || stopA.isBackup || stopB.isBackup) return null;
+  const dayA = Math.min(30, Math.max(1, Math.round(stopA.dayNumber)));
+  const dayB = Math.min(30, Math.max(1, Math.round(stopB.dayNumber)));
+  const preferredTransitIds = new Set<string>();
+  if (stopA.category === 'transit') preferredTransitIds.add(stopA.id);
+  else if (stopB.category === 'transit') preferredTransitIds.add(stopB.id);
+
+  if (dayA === dayB) {
+    const dayList = allStops.filter((s) => s.dayNumber === dayA && !s.isBackup);
+    const idxA = dayList.findIndex((s) => s.id === stopA.id);
+    const idxB = dayList.findIndex((s) => s.id === stopB.id);
+    if (idxA < 0 || idxB < 0) return null;
+
+    const anchorStartMins = parseTimeMinutes(dayList[0].startTime);
+    let nextOrder = [...dayList];
+    const [moved] = nextOrder.splice(idxA, 1);
+    nextOrder.splice(idxB, 0, moved);
+    if (stopA.category === 'transit' || stopB.category === 'transit') {
+      nextOrder = clampTransitInsidePlaces(nextOrder);
+    }
+
+    const plan = buildReconciledDayPlan(nextOrder, {
+      tripId,
+      dayNumber: dayA,
+      userUid: userUid || stopA.createdByUid,
+      flowMode: 'full',
+      anchorStartMins,
+      preferredTransitIds,
+      existingIds: new Set(dayList.map((s) => s.id)),
+      resolvedDurationsByPair: new Map(),
+    });
+    return applyDayPlansOptimistically(allStops, [plan]);
+  }
+
+  const listA = allStops.filter((s) => s.dayNumber === dayA && !s.isBackup);
+  const listB = allStops.filter((s) => s.dayNumber === dayB && !s.isBackup);
+  const idxA = listA.findIndex((s) => s.id === stopA.id);
+  const idxB = listB.findIndex((s) => s.id === stopB.id);
+  if (idxA < 0 || idxB < 0) return null;
+
+  const anchorA = parseTimeMinutes(listA[0].startTime);
+  const anchorB = parseTimeMinutes(listB[0].startTime);
+  const insertPosition = options?.insertPosition ?? 'before';
+
+  let nextA = listA.filter((s) => s.id !== stopA.id);
+  const movedStop: TripStop = { ...stopA, dayNumber: dayB };
+  let insertIdx = insertPosition === 'after' ? idxB + 1 : idxB;
+
+  const startTripIdx = listB.findIndex(
+    (s) =>
+      s.category !== 'transit' &&
+      detectStopHighlight(s.placeName, s.notes)?.type === 'start_trip'
+  );
+  if (startTripIdx >= 0 && insertIdx <= startTripIdx) {
+    insertIdx = startTripIdx + 1;
+  }
+  const arriveHomeIdx = listB.findIndex(
+    (s) =>
+      s.category !== 'transit' &&
+      detectStopHighlight(s.placeName, s.notes)?.type === 'arrive_home'
+  );
+  if (arriveHomeIdx >= 0 && insertIdx > arriveHomeIdx) {
+    insertIdx = arriveHomeIdx;
+  }
+
+  let nextB = [...listB];
+  nextB.splice(insertIdx, 0, movedStop);
+  nextA = clampTransitInsidePlaces(nextA);
+  nextB = clampTransitInsidePlaces(nextB);
+
+  const planA = buildReconciledDayPlan(nextA, {
+    tripId,
+    dayNumber: dayA,
+    userUid: userUid || stopA.createdByUid,
+    flowMode: 'full',
+    anchorStartMins: anchorA,
+    preferredTransitIds,
+    existingIds: new Set(nextA.map((s) => s.id)),
+    resolvedDurationsByPair: new Map(),
+  });
+  const planB = buildReconciledDayPlan(nextB, {
+    tripId,
+    dayNumber: dayB,
+    userUid: userUid || stopB.createdByUid,
+    flowMode: 'full',
+    anchorStartMins: anchorB,
+    preferredTransitIds,
+    existingIds: new Set(nextB.map((s) => s.id)),
+    resolvedDurationsByPair: new Map(),
+  });
+  return applyDayPlansOptimistically(allStops, [planA, planB]);
+}
+
+export function buildOptimisticMovedToEmptyDayStops(
+  tripId: string,
+  allStops: TripStop[],
+  stopA: TripStop,
+  targetDay: number,
+  userUid = ''
+): TripStop[] | null {
+  if (stopA.isBackup || stopA.category === 'transit') return null;
+  const dayA = Math.min(30, Math.max(1, Math.round(stopA.dayNumber)));
+  const dayB = Math.min(30, Math.max(1, Math.round(targetDay)));
+  if (dayA === dayB) return null;
+
+  const existingDayB = allStops.filter((s) => s.dayNumber === dayB && !s.isBackup);
+  if (existingDayB.length > 0) {
+    const anchorTarget = existingDayB[existingDayB.length - 1];
+    const hl = detectStopHighlight(anchorTarget.placeName, anchorTarget.notes);
+    return buildOptimisticReorderedStops(tripId, allStops, stopA, anchorTarget, userUid, {
+      insertPosition: hl?.type === 'arrive_home' ? 'before' : 'after',
+    });
+  }
+
+  const listA = allStops.filter((s) => s.dayNumber === dayA && !s.isBackup);
+  const nextA = clampTransitInsidePlaces(listA.filter((s) => s.id !== stopA.id));
+  const anchorA = listA.length > 0 ? parseTimeMinutes(listA[0].startTime) : undefined;
+  const planA = buildReconciledDayPlan(nextA, {
+    tripId,
+    dayNumber: dayA,
+    userUid: userUid || stopA.createdByUid,
+    flowMode: 'full',
+    anchorStartMins: anchorA,
+    existingIds: new Set(nextA.map((s) => s.id)),
+    resolvedDurationsByPair: new Map(),
+  });
+  return applyDayPlansOptimistically(allStops, [planA], [{ ...stopA, dayNumber: dayB }]);
+}
+
 export async function reorderTimetableStops(
   tripId: string,
   allStops: TripStop[],
@@ -3450,7 +3537,8 @@ export async function saveTripBudgetSettings(
   tripId: string,
   targetAmount: number,
   currency: BudgetCurrency,
-  memberNames?: string[]
+  memberNames?: string[],
+  settledKeys?: string[]
 ): Promise<void> {
   const path = `trips/${tripId}/budgetSettings/default`;
   const safeTarget = Number.isFinite(targetAmount)
@@ -3469,6 +3557,12 @@ export async function saveTripBudgetSettings(
   if (Array.isArray(memberNames)) {
     payload.memberNames = sanitizeSplitMembers(memberNames);
   }
+  if (Array.isArray(settledKeys)) {
+    payload.settledKeys = settledKeys
+      .map((k) => clampString((k || '').trim(), 160))
+      .filter(Boolean)
+      .slice(0, 12);
+  }
 
   try {
     await setDoc(doc(db, 'trips', tripId, 'budgetSettings', 'default'), payload, {
@@ -3477,6 +3571,15 @@ export async function saveTripBudgetSettings(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function saveTripBudgetSettledKeys(
+  tripId: string,
+  targetAmount: number,
+  currency: BudgetCurrency,
+  settledKeys: string[]
+): Promise<void> {
+  await saveTripBudgetSettings(tripId, targetAmount, currency, undefined, settledKeys);
 }
 
 export async function saveTripMembersAndRenameExpenses(

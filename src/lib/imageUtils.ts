@@ -1,17 +1,8 @@
 const DATA_URL_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_DATA_URL_CHARS = 150000;
-const MAX_ALBUM_DATA_URL_CHARS = 650000;
 
 export function isValidPhotoDataUrl(value: string): boolean {
   return value.length >= 20 && value.length <= MAX_DATA_URL_CHARS && DATA_URL_PATTERN.test(value);
-}
-
-export function isValidAlbumPhotoDataUrl(value: string): boolean {
-  return (
-    value.length >= 20 &&
-    value.length <= MAX_ALBUM_DATA_URL_CHARS &&
-    DATA_URL_PATTERN.test(value)
-  );
 }
 
 async function compressFileWithLimits(
@@ -83,20 +74,5 @@ export async function compressImageFile(file: File): Promise<string> {
     MAX_DATA_URL_CHARS,
     2,
     0.7
-  );
-}
-
-/**
- * Compresses an album image (train timetable, town map, ticket) up to 1600px
- * and <= 650 KB base64 so small printed text remains sharp when zoomed.
- */
-export async function compressAlbumImageFile(file: File): Promise<string> {
-  return compressFileWithLimits(
-    file,
-    1600,
-    [0.85, 0.74, 0.62, 0.5],
-    MAX_ALBUM_DATA_URL_CHARS,
-    3,
-    0.78
   );
 }

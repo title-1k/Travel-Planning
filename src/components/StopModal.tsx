@@ -1295,7 +1295,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   maxLength={160}
                   required
                   placeholder="เช่น วัดอรุณ, คาเฟ่, Check-in โรงแรม"
-                  className="w-full min-h-[40px] px-3 text-sm font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
+                  className="w-full h-[38px] px-3 text-xs sm:text-sm font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
                 />
               </div>
 
@@ -1359,16 +1359,16 @@ export const StopModal: React.FC<StopModalProps> = ({
               })()}
 
               {/* Edit Location (Google Maps Search & Link Collapsible) */}
-              <div className="rounded-xl border border-[#E6E8F2] overflow-hidden bg-[#FAFBFD]">
+              <div className="rounded-xl border border-[#E2E5F0] overflow-hidden bg-[#F6F7FB]">
                 <button
                   type="button"
                   onClick={() => setShowMapsTab((prev) => !prev)}
                   aria-expanded={showMapsTab}
-                  className="w-full min-h-[38px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#F1F3FA] transition-colors cursor-pointer"
+                  className="w-full h-[36px] px-3 flex items-center justify-between gap-2 text-left hover:bg-[#ECEFF7] transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <MapPin className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0" />
-                    <span className="text-xs font-semibold text-[#2E344A] truncate">
+                    <span className="text-xs font-medium text-[#222638] truncate">
                       แก้ไขสถานที่
                     </span>
                     {hasCoords && (
@@ -1390,10 +1390,10 @@ export const StopModal: React.FC<StopModalProps> = ({
                 </button>
 
                 {showMapsTab && (
-                  <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#ECEEF6] space-y-2.5 bg-white">
+                  <div className="p-3 border-t border-[#ECEEF6] space-y-2 bg-white">
                     {hasCoords && (
                       <div className="flex justify-end">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#E5F6EE] text-[11px] font-semibold text-[#17553B]">
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#E5F6EE] text-[10px] font-semibold text-[#17553B]">
                           <span>
                             {lat.toFixed(4)}, {lng.toFixed(4)}
                           </span>
@@ -1416,7 +1416,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
                     <div className="relative">
                       <div className="relative">
-                        <Search className="w-4 h-4 text-[#8B93AB] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Search className="w-3.5 h-3.5 text-[#8B93AB] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
                           value={placeSearchQuery}
@@ -1432,17 +1432,17 @@ export const StopModal: React.FC<StopModalProps> = ({
                                 ? 'กำลังโหลดระบบค้นหา...'
                                 : 'วางลิงก์ Google Maps ด้านล่าง'
                           }
-                          className="w-full min-h-[44px] pl-10 pr-3 text-base sm:text-xs bg-[#F6F7FB] border border-[#E2E5F0] disabled:text-[#8B93AB] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                          className="w-full h-[38px] pl-9 pr-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] disabled:text-[#8B93AB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
                         />
                         {(isSearchingPlaces || isFetchingPlace) && (
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-[#737B94]">
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#737B94]">
                             {isFetchingPlace ? 'กำลังโหลด…' : 'กำลังค้นหา…'}
                           </span>
                         )}
                       </div>
 
                       {autocompleteError && (
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#8F243E] bg-[#FDECEF] border border-[#F4C4CF] rounded-xl px-3 py-2">
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#8F243E] bg-[#FDECEF] border border-[#F4C4CF] rounded-xl px-3 py-1.5">
                           <span>ค้นหาแผนที่ไม่ได้ในขณะนี้</span>
                           <button
                             type="button"
@@ -1455,7 +1455,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                       )}
 
                       {placeSuggestions.length > 0 && (
-                        <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-[#E6E8F2] rounded-2xl divide-y divide-[#F1F3FA] shadow-sm">
+                        <ul className="mt-1.5 max-h-44 overflow-y-auto bg-white border border-[#E2E5F0] rounded-xl divide-y divide-[#F1F3FA] shadow-xs">
                           {placeSuggestions.map((s, idx) => {
                             const pred = s.placePrediction;
                             if (!pred) return null;
@@ -1465,11 +1465,11 @@ export const StopModal: React.FC<StopModalProps> = ({
                                   type="button"
                                   disabled={isFetchingPlace}
                                   onClick={() => void handleSelectSuggestion(s)}
-                                  className="w-full text-left px-3.5 py-2.5 hover:bg-[#EEF1FF]/70 transition-colors flex items-start gap-2.5 cursor-pointer"
+                                  className="w-full text-left px-3 py-2 hover:bg-[#EEF1FF]/70 transition-colors flex items-start gap-2 cursor-pointer"
                                 >
-                                  <MapPin className="w-4 h-4 text-[#5B6FE0] shrink-0 mt-0.5" />
+                                  <MapPin className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0 mt-0.5" />
                                   <span className="min-w-0">
-                                    <span className="block text-xs sm:text-sm font-medium text-[#222638] truncate">
+                                    <span className="block text-xs font-medium text-[#222638] truncate">
                                       {pred.mainText?.text || pred.text.text}
                                     </span>
                                     {pred.secondaryText?.text && (
@@ -1487,19 +1487,19 @@ export const StopModal: React.FC<StopModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                      <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
                         หรือวางลิงก์ Google Maps
                       </label>
                       <div className="flex items-center gap-2">
                         <div className="relative flex-1 min-w-0">
-                          <Link2 className="w-4 h-4 text-[#8B93AB] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Link2 className="w-3.5 h-3.5 text-[#8B93AB] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="url"
                             value={mapsUrl}
                             onChange={(e) => handleMapsUrlChange(e.target.value)}
                             maxLength={1000}
                             placeholder="https://maps.app.goo.gl/..."
-                            className="w-full min-h-[44px] pl-9 pr-3 text-base sm:text-xs bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                            className="w-full h-[38px] pl-8 pr-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
                           />
                         </div>
                         {(() => {
@@ -1518,10 +1518,10 @@ export const StopModal: React.FC<StopModalProps> = ({
                               href={previewHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3.5 text-xs font-semibold text-[#2F3E8E] bg-[#EEF1FF] hover:bg-[#E0E5FF] rounded-2xl transition-colors shrink-0"
+                              className="inline-flex items-center justify-center gap-1 h-[38px] px-3 text-xs font-semibold text-[#2F3E8E] bg-[#EEF1FF] hover:bg-[#E0E5FF] rounded-xl transition-colors shrink-0"
                               title="เปิดใน Google Maps"
                             >
-                              <ExternalLink className="w-4 h-4" />
+                              <ExternalLink className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">เปิด</span>
                             </a>
                           );
@@ -1530,12 +1530,12 @@ export const StopModal: React.FC<StopModalProps> = ({
                     </div>
 
                     {mapsNotice && (
-                      <p className="text-[11px] text-[#17553B] bg-[#E5F6EE] rounded-xl px-3 py-2 font-medium">
+                      <p className="text-[11px] text-[#17553B] bg-[#E5F6EE] rounded-xl px-3 py-1.5 font-medium">
                         {mapsNotice}
                       </p>
                     )}
                     {mapsError && (
-                      <p className="text-[11px] text-[#8F243E] bg-[#FDECEF] rounded-xl px-3 py-2 font-medium">
+                      <p className="text-[11px] text-[#8F243E] bg-[#FDECEF] rounded-xl px-3 py-1.5 font-medium">
                         {mapsError}
                       </p>
                     )}
@@ -1600,7 +1600,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                           }
                         }
                       }}
-                      className="w-full min-w-0 min-h-[38px] px-3 text-xs sm:text-sm bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                      className="w-full min-w-0 h-[38px] px-3 text-xs font-medium bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl text-[#222638] focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                     >
                       {Object.entries(CATEGORY_META).map(([key, meta]) => (
                         <option key={key} value={key}>
@@ -1965,13 +1965,13 @@ export const StopModal: React.FC<StopModalProps> = ({
                         }}
                         maxLength={80}
                         placeholder="ชื่อย่อ เช่น บ้านฉัน, ที่ทำงาน"
-                        className="flex-1 min-w-0 min-h-[42px] px-3 text-base sm:text-xs bg-white border border-[#C6E7D7] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#6CC49B]/50"
+                        className="flex-1 min-w-0 h-[38px] px-3 text-xs bg-white border border-[#C6E7D7] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#6CC49B]/50"
                       />
                       <button
                         type="button"
                         disabled={isSavingLocation}
                         onClick={() => void handleSaveCurrentLocation()}
-                        className="inline-flex items-center gap-1 min-h-[42px] px-3.5 text-xs font-semibold text-white bg-[#2E7D5B] hover:bg-[#236549] rounded-xl transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-1 h-[38px] px-3 text-xs font-semibold text-white bg-[#2E7D5B] hover:bg-[#236549] rounded-xl transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
                       >
                         <Bookmark className="w-3.5 h-3.5" />
                         <span>{isSavingLocation ? 'กำลังบันทึก…' : 'บันทึก'}</span>
@@ -2008,7 +2008,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   onClick={() => setPictureMenuOpen((prev) => !prev)}
                   aria-expanded={pictureMenuOpen}
                   aria-haspopup="menu"
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-semibold text-[#2E344A] bg-[#F6F7FB] border border-[#E2E5F0] hover:bg-[#ECEFF7] rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 h-[38px] px-3 text-xs font-medium text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] hover:bg-[#ECEFF7] rounded-xl transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {previewPhotoSrc ? (
                     <img
@@ -2047,9 +2047,9 @@ export const StopModal: React.FC<StopModalProps> = ({
                         setPictureMenuOpen(false);
                         fileInputRef.current?.click();
                       }}
-                      className="w-full min-h-[44px] px-4 flex items-center gap-2.5 text-left text-sm font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
+                      className="w-full min-h-[38px] px-3.5 flex items-center gap-2 text-left text-xs font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
                     >
-                      <Upload className="w-4 h-4 text-[#5B6FE0] shrink-0" />
+                      <Upload className="w-3.5 h-3.5 text-[#5B6FE0] shrink-0" />
                       <span>{previewPhotoSrc ? 'เปลี่ยนรูปภาพ' : 'อัปโหลดรูปภาพ'}</span>
                     </button>
                     <button
@@ -2059,9 +2059,9 @@ export const StopModal: React.FC<StopModalProps> = ({
                         setPictureMenuOpen(false);
                         setShowPhotoUrlInput((prev) => !prev);
                       }}
-                      className="w-full min-h-[44px] px-4 flex items-center gap-2.5 text-left text-sm font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
+                      className="w-full min-h-[38px] px-3.5 flex items-center gap-2 text-left text-xs font-medium text-[#222638] hover:bg-[#F6F7FB] transition-colors cursor-pointer"
                     >
-                      <Link2 className="w-4 h-4 text-[#6B738C] shrink-0" />
+                      <Link2 className="w-3.5 h-3.5 text-[#6B738C] shrink-0" />
                       <span>{showPhotoUrlInput ? 'ซ่อนลิงก์รูปภาพ' : 'วางลิงก์รูปภาพ'}</span>
                     </button>
                     {previewPhotoSrc && (
@@ -2077,9 +2077,9 @@ export const StopModal: React.FC<StopModalProps> = ({
                             setRemoveUploadedPhoto(true);
                           }
                         }}
-                        className="w-full min-h-[44px] px-4 flex items-center gap-2.5 text-left text-sm font-medium text-[#8F243E] hover:bg-[#FDECEF] transition-colors cursor-pointer"
+                        className="w-full min-h-[38px] px-3.5 flex items-center gap-2 text-left text-xs font-medium text-[#8F243E] hover:bg-[#FDECEF] transition-colors cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4 shrink-0" />
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
                         <span>ลบรูปภาพ</span>
                       </button>
                     )}
@@ -2094,7 +2094,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                     onClose();
                     onAddBackupFromEdit(initialStop);
                   }}
-                  className="inline-flex items-center gap-1 min-h-[36px] px-3 text-xs font-semibold text-[#7B4B0D] bg-[#FFF3DC] hover:bg-[#FCE6BD] border border-[#F2D5A0] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 h-[38px] px-3 text-xs font-semibold text-[#7B4B0D] bg-[#FFF3DC] hover:bg-[#FCE6BD] border border-[#F2D5A0] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>+ สถานที่สำรอง</span>
                 </button>
@@ -2103,7 +2103,7 @@ export const StopModal: React.FC<StopModalProps> = ({
 
             {showPhotoUrlInput && (
               <div>
-                <label className="block text-[11px] font-semibold text-[#6B738C] mb-1">
+                <label className="block text-[11px] font-semibold text-[#5A627A] mb-1">
                   ลิงก์รูปภาพ
                 </label>
                 <input
@@ -2112,7 +2112,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                   onChange={(e) => setCustomPhotoUrl(e.target.value)}
                   maxLength={600}
                   placeholder="https://example.com/photo.jpg"
-                  className="w-full min-h-[44px] px-3.5 text-base sm:text-xs bg-[#F6F7FB] border border-[#E2E5F0] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                  className="w-full h-[38px] px-3 text-xs text-[#222638] bg-[#F6F7FB] border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0] focus:bg-white transition-colors"
                 />
               </div>
             )}
@@ -2175,13 +2175,13 @@ export const StopModal: React.FC<StopModalProps> = ({
                         onChange={(e) => setExpenseAmount(e.target.value)}
                         placeholder="0 (เว้นว่างได้)"
                         aria-label="จำนวนเงินค่าใช้จ่าย"
-                        className="w-full min-h-[38px] px-3 text-xs sm:text-sm font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-xl tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                        className="w-full h-[38px] px-3 text-xs sm:text-sm font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-xl tabular-nums focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                       />
                       <select
                         value={expenseCurrency}
                         onChange={(e) => setExpenseCurrency(e.target.value as BudgetCurrency)}
                         aria-label="สกุลเงิน"
-                        className="w-full min-h-[38px] px-2 text-xs font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
+                        className="w-full h-[38px] px-2 text-xs font-semibold text-[#222638] bg-white border border-[#E2E5F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5B6FE0]/40 focus:border-[#5B6FE0]"
                       >
                         {CURRENCY_ORDER.map((c) => (
                           <option key={c} value={c}>

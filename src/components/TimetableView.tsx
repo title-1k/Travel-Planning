@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
   Clock,
+  Copy,
   Edit3,
   Flag,
   GripVertical,
@@ -11,6 +12,7 @@ import {
   LogIn,
   LogOut,
   Map as MapIcon,
+  Navigation,
   Pencil,
   Plus,
   Trash2,
@@ -23,6 +25,8 @@ import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsUrl,
 } from '../lib/googleMaps';
+import { buildDaySummaryText, copyTextToClipboard } from '../lib/itinerarySummary';
+import { computeLiveStopStatuses, formatMinutesUntilLabel } from '../lib/liveStop';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   formatTravelDuration,
@@ -30,13 +34,17 @@ import {
   TRAVEL_MODE_ICONS,
   TRAVEL_MODE_LABELS,
 } from '../lib/travelMeta';
-import { DayMapView } from './DayMapView';
 import { AlternativeSheet } from './AlternativeSheet';
 import { TransitLineBadge, parseTransitLegDisplay } from './TransitLineBadge';
 import type { TravelPairSelection } from './TravelModal';
 
+const DayMapView = lazy(() =>
+  import('./DayMapView').then((m) => ({ default: m.DayMapView }))
+);
+
 interface TimetableViewProps {
   stops: MapStopItem[];
+  tripTitle?: string;
   dayCount: number;
   startDate?: string;
   selectedDay: number | 'all';
@@ -76,6 +84,7 @@ interface TimetableViewProps {
   expensesByStopId?: Record<string, TripExpense>;
   dayHeaders?: Record<number, string>;
   onSaveDayHeader?: (dayNumber: number, title: string) => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -131,6 +140,7 @@ function formatDayTabDate(startDate: string | undefined, dayNumber: number): str
 
 export const TimetableView: React.FC<TimetableViewProps> = ({
   stops,
+  tripTitle,
   dayCount,
   startDate,
   selectedDay,
@@ -156,6 +166,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   expensesByStopId = {},
   dayHeaders = {},
   onSaveDayHeader,
+  onNotify,
 }) => {
   const days = Array.from({ length: dayCount }, (_, i) => i + 1);
   const visibleStops =
@@ -170,6 +181,38 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   const [editingHeaderDay, setEditingHeaderDay] = useState<number | null>(null);
   const [headerDraft, setHeaderDraft] = useState('');
   const [savingHeaderDay, setSavingHeaderDay] = useState<number | null>(null);
+  const [copiedDay, setCopiedDay] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const liveStopMap = useMemo(
+    () => computeLiveStopStatuses(stops, startDate, dayCount, new Date(nowTick)),
+    [stops, startDate, dayCount, nowTick]
+  );
+
+  const handleCopyDaySummary = async (dayNumber: number) => {
+    const text = buildDaySummaryText({
+      tripTitle,
+      dayNumber,
+      startDate,
+      dayTitle: dayHeaders[dayNumber],
+      stops,
+    });
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedDay(dayNumber);
+      window.setTimeout(() => {
+        setCopiedDay((prev) => (prev === dayNumber ? null : prev));
+      }, 2000);
+      onNotify?.(`คัดลอกแผนวันที่ ${dayNumber} แล้ว วางใน LINE ได้เลย`);
+    } else {
+      onNotify?.('ไม่สามารถคัดลอกแผนได้');
+    }
+  };
 
   const editMode = controlledEditMode !== undefined ? controlledEditMode : internalEditMode;
   const setEditMode = (next: boolean) => {
@@ -242,6 +285,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const tableWrapperRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const emptyDayRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const floatingCloneRef = useRef<HTMLDivElement | null>(null);
+  const dragMoveRafRef = useRef<number | null>(null);
 
   interface RowSnapshot {
     id: string;
@@ -621,14 +666,77 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     }
   }, [viewMode, selectedDay, insertMode]);
 
+  const applyFloatingCloneTransform = (x: number, y: number) => {
+    const el = floatingCloneRef.current;
+    const layout = dragLayoutRef.current;
+    if (!el || !layout) return;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const clampedTop = Math.max(
+      8,
+      Math.min(vh - layout.draggedHeight - 8, y - layout.grabOffsetY)
+    );
+    const deltaX = Math.max(-14, Math.min(14, (x - layout.startX) * 0.16));
+    el.style.transform = `translate3d(${deltaX}px, ${clampedTop}px, 0)`;
+  };
+
+  const syncDragTargetFromPointer = (clientY: number) => {
+    const layout = dragLayoutRef.current;
+    if (!layout) return;
+    const {
+      targetId,
+      insertPosition,
+      emptyDay,
+      slotTop,
+      slotDay,
+      insertLineTop,
+      insertLineDay,
+    } = computeTargetForPointer(layout, clientY);
+    insertPositionRef.current = insertPosition;
+    if (targetId !== hoverTargetIdRef.current) {
+      hoverTargetIdRef.current = targetId;
+      setHoverTargetId(targetId);
+    }
+    if (emptyDay !== hoverEmptyDayRef.current) {
+      hoverEmptyDayRef.current = emptyDay;
+      setHoverEmptyDay(emptyDay);
+    }
+    setDragBox((prev) => {
+      if (!prev) return prev;
+      const sameSlotTop =
+        prev.targetSlotTop === slotTop ||
+        (prev.targetSlotTop !== null &&
+          slotTop !== null &&
+          Math.abs(prev.targetSlotTop - slotTop) < 0.5);
+      const sameInsertTop =
+        prev.insertLineTop === insertLineTop ||
+        (prev.insertLineTop !== null &&
+          insertLineTop !== null &&
+          Math.abs(prev.insertLineTop - insertLineTop) < 0.5);
+      if (
+        sameSlotTop &&
+        prev.targetSlotDay === slotDay &&
+        sameInsertTop &&
+        prev.insertLineDay === insertLineDay
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        targetSlotTop: slotTop,
+        targetSlotDay: slotDay,
+        insertLineTop,
+        insertLineDay,
+      };
+    });
+  };
+
   // Gentle edge auto-scroll while dragging near top or bottom of viewport
   useEffect(() => {
     if (!draggingStopId) return;
     let rafId = 0;
     const step = () => {
       const ptr = latestPointerRef.current;
-      const layout = dragLayoutRef.current;
-      if (ptr && layout) {
+      if (ptr && dragLayoutRef.current) {
         const edge = 84;
         const vh = window.innerHeight;
         let dy = 0;
@@ -641,35 +749,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           const prevY = window.scrollY;
           window.scrollBy(0, dy);
           if (window.scrollY !== prevY) {
-            const {
-              targetId,
-              insertPosition,
-              emptyDay,
-              slotTop,
-              slotDay,
-              insertLineTop,
-              insertLineDay,
-            } = computeTargetForPointer(layout, ptr.y);
-            insertPositionRef.current = insertPosition;
-            if (targetId !== hoverTargetIdRef.current) {
-              hoverTargetIdRef.current = targetId;
-              setHoverTargetId(targetId);
-            }
-            if (emptyDay !== hoverEmptyDayRef.current) {
-              hoverEmptyDayRef.current = emptyDay;
-              setHoverEmptyDay(emptyDay);
-            }
-            setDragBox((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    targetSlotTop: slotTop,
-                    targetSlotDay: slotDay,
-                    insertLineTop,
-                    insertLineDay,
-                  }
-                : prev
-            );
+            syncDragTargetFromPointer(ptr.y);
           }
         }
       }
@@ -721,35 +801,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       if (pending && e.pointerId !== pending.pointerId) return;
 
       latestPointerRef.current = { x: e.clientX, y: e.clientY };
-      setDragPointer({ x: e.clientX, y: e.clientY });
+      applyFloatingCloneTransform(e.clientX, e.clientY);
 
-      const layout = dragLayoutRef.current;
-      if (layout) {
-        const {
-          targetId,
-          insertPosition,
-          emptyDay,
-          slotTop,
-          slotDay,
-          insertLineTop,
-          insertLineDay,
-        } = computeTargetForPointer(layout, e.clientY);
-        hoverTargetIdRef.current = targetId;
-        insertPositionRef.current = insertPosition;
-        hoverEmptyDayRef.current = emptyDay;
-        setHoverTargetId(targetId);
-        setHoverEmptyDay(emptyDay);
-        setDragBox((prev) =>
-          prev
-            ? {
-                ...prev,
-                targetSlotTop: slotTop,
-                targetSlotDay: slotDay,
-                insertLineTop,
-                insertLineDay,
-              }
-            : prev
-        );
+      if (dragMoveRafRef.current === null) {
+        dragMoveRafRef.current = window.requestAnimationFrame(() => {
+          dragMoveRafRef.current = null;
+          const ptr = latestPointerRef.current;
+          if (!ptr || !draggingStopIdRef.current) return;
+          applyFloatingCloneTransform(ptr.x, ptr.y);
+          syncDragTargetFromPointer(ptr.y);
+        });
       }
     };
 
@@ -778,6 +839,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       const emptyDay = hoverEmptyDayRef.current;
 
       if (!activeId) return;
+
+      if (dragMoveRafRef.current !== null) {
+        window.cancelAnimationFrame(dragMoveRafRef.current);
+        dragMoveRafRef.current = null;
+      }
 
       setDraggingStopId(null);
       setHoverTargetId(null);
@@ -867,7 +933,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       isHandle,
     };
 
-    const delayMs = isHandle ? 110 : 260;
+    const delayMs = isHandle ? 65 : 220;
     holdTimerRef.current = window.setTimeout(() => {
       const pending = holdPendingRef.current;
       if (!pending || pending.stopId !== stopId) return;
@@ -1185,15 +1251,23 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       {/* Map View or Timetable Body */}
       {viewMode === 'map' ? (
         <div className="bg-white border border-[#E6E8F2] rounded-3xl overflow-hidden shadow-[0_4px_20px_rgba(40,48,88,0.04)]">
-          <DayMapView
-            stops={visibleStops}
-            selectedDay={selectedDay}
-            selectedStopId={selectedStopId}
-            onSelectStop={onSelectStop}
-            canEdit={canEdit}
-            onEditStop={onEditStop}
-            onSwitchBackupToMain={onSwitchBackupToMain}
-          />
+          <Suspense
+            fallback={
+              <div className="h-[360px] flex items-center justify-center text-xs font-medium text-[#7A829A]">
+                กำลังโหลดแผนที่...
+              </div>
+            }
+          >
+            <DayMapView
+              stops={visibleStops}
+              selectedDay={selectedDay}
+              selectedStopId={selectedStopId}
+              onSelectStop={onSelectStop}
+              canEdit={canEdit}
+              onEditStop={onEditStop}
+              onSwitchBackupToMain={onSwitchBackupToMain}
+            />
+          </Suspense>
         </div>
       ) : (() => {
         const renderDayTable = (dayStops: MapStopItem[], dayNumber: number) => {
@@ -1414,14 +1488,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     ...(draggingStopId
                       ? {
                           transform: `translate3d(0, ${shiftY}px, 0)`,
+                          willChange: 'transform',
                           transition:
-                            'transform 210ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 150ms ease',
+                            'transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease',
                         }
                       : isPressing
                         ? undefined
                         : {
                             transition:
-                              'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
+                              'transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease',
                           }),
                   };
 
@@ -1782,6 +1857,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
                   // Render main / milestone place as a clean rounded card block
                   const altList = !highlight ? getAlternativesForAnchor(stop) : [];
+                  const liveInfo = !highlight ? liveStopMap[stop.id] : undefined;
+                  const isLiveNow = liveInfo?.status === 'now';
+                  const isLiveNext = liveInfo?.status === 'next';
                   return (
                     <React.Fragment key={stop.id}>
                       {showInsertBeforeThis &&
@@ -1812,9 +1890,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               : `${isPressing ? 'animate-haptic-hold relative z-30' : 'relative z-10'} ${
                                   highlight
                                     ? `${highlight.rowClass} border-black/10${isSelected ? ' ring-2 ring-inset ring-black/15' : ''}`
-                                    : isSelected
-                                      ? 'bg-[#EEF1FF] border-[#C5CFF7]'
-                                      : 'bg-white hover:bg-[#FAFBFD] border-[#E6E8F2]'
+                                    : isLiveNow
+                                      ? 'bg-[#F0FBF6] border-[#73C4A0] ring-2 ring-[#73C4A0]/35'
+                                      : isLiveNext
+                                        ? 'bg-[#F6F8FF] border-[#B9C5F5] ring-1 ring-[#5B6FE0]/25'
+                                        : isSelected
+                                          ? 'bg-[#EEF1FF] border-[#C5CFF7]'
+                                          : 'bg-white hover:bg-[#FAFBFD] border-[#E6E8F2]'
                                 }`
                         }`}
                       >
@@ -1931,6 +2013,32 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                               <span className={`font-semibold ${catMeta.color}`}>
                                 {catMeta.label}
                               </span>
+                            )}
+                            {isLiveNow && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#176846] text-white text-[10px] font-bold leading-tight shrink-0">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#8CE8BE]" />
+                                ตอนนี้
+                              </span>
+                            )}
+                            {isLiveNext && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF1FF] border border-[#C5CFF7] text-[#2F3E8E] text-[10px] font-bold leading-tight shrink-0">
+                                ถัดไป
+                                {liveInfo?.minutesUntil
+                                  ? ` · ${formatMinutesUntilLabel(liveInfo.minutesUntil)}`
+                                  : ''}
+                              </span>
+                            )}
+                            {liveInfo && placeMapsHref && (
+                              <a
+                                href={placeMapsHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#DCE1F2] hover:bg-[#F5F7FF] text-[#2F3E8E] text-[10px] font-semibold leading-tight shrink-0"
+                              >
+                                <Navigation className="w-2.5 h-2.5" />
+                                นำทาง
+                              </a>
                             )}
                             {linkedExpense && linkedExpense.amount > 0 && (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#E5F6EE] text-[#17553B] font-semibold text-[10px] sm:text-[11px] tabular-nums">
@@ -2112,6 +2220,30 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   </div>
                 )}
               </div>
+              {!isEditingThis && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDaySummary(dayNumber)}
+                  className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-xl border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    copiedDay === dayNumber
+                      ? 'bg-[#E5F6EE] border-[#BFE6D3] text-[#17553B]'
+                      : 'bg-white border-[#E6E8F2] text-[#454D66] hover:bg-[#F3F5FC] hover:text-[#2F3E8E]'
+                  }`}
+                  aria-label={`คัดลอกแผนวันที่ ${dayNumber}`}
+                >
+                  {copiedDay === dayNumber ? (
+                    <>
+                      <Check className="w-3 h-3 shrink-0" />
+                      <span>คัดลอกแล้ว</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 shrink-0" />
+                      <span>คัดลอกแผน</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           );
         };
@@ -2327,12 +2459,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
       {/* Floating Lifted Row Clone */}
       {draggedStop && dragPointer && dragBox && (() => {
+        const currentPtr = latestPointerRef.current ?? dragPointer;
         const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
         const clampedTop = Math.max(
           8,
-          Math.min(vh - dragBox.height - 8, dragPointer.y - dragBox.grabOffsetY)
+          Math.min(vh - dragBox.height - 8, currentPtr.y - dragBox.grabOffsetY)
         );
-        const deltaX = Math.max(-14, Math.min(14, (dragPointer.x - dragBox.startX) * 0.16));
+        const deltaX = Math.max(-14, Math.min(14, (currentPtr.x - dragBox.startX) * 0.16));
         const draggedIsTransit = draggedStop.category === 'transit';
         const travelInfo = draggedIsTransit
           ? parseTravelStopTitle(draggedStop.placeName)
@@ -2362,11 +2495,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
         return (
           <div
+            ref={floatingCloneRef}
             style={{
               left: `${dragBox.left}px`,
-              top: `${clampedTop}px`,
+              top: 0,
               width: `${dragBox.width}px`,
-              transform: `translate3d(${deltaX}px, 0, 0)`,
+              transform: `translate3d(${deltaX}px, ${clampedTop}px, 0)`,
+              willChange: 'transform',
             }}
             className="fixed z-50 pointer-events-none"
           >

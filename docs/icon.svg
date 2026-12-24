@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="TripPlanner">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6A7FF0" />
+      <stop offset="100%" stop-color="#4A5CC8" />
+    </linearGradient>
+    <linearGradient id="pin" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EEF1FF" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="176" fill="#FFFFFF" fill-opacity="0.10" />
+  <path
+    d="M152 332C184 294 222 288 256 312C290 336 332 330 364 290"
+    fill="none"
+    stroke="#A6F0CE"
+    stroke-width="18"
+    stroke-linecap="round"
+    stroke-dasharray="22 22"
+  />
+  <path
+    d="M256 108C202.98 108 160 150.98 160 204C160 272 256 364 256 364C256 364 352 272 352 204C352 150.98 309.02 108 256 108Z"
+    fill="url(#pin)"
+  />
+  <circle cx="256" cy="202" r="38" fill="#5B6FE0" />
+  <circle cx="256" cy="202" r="14" fill="#FFFFFF" />
+</svg>
