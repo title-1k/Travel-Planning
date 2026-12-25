@@ -78,6 +78,7 @@ export interface StopSlotPreset {
 export interface StopExpenseDraft {
   existingExpenseId: string | null;
   expense: UpsertTripExpenseInput | null; // null = remove existing expense if any
+  newMembers?: string[];
 }
 
 interface StopModalProps {
@@ -1158,7 +1159,11 @@ export const StopModal: React.FC<StopModalProps> = ({
     setFormError(null);
 
     if (!placeName.trim()) {
-      setFormError('Give this stop a place name first.');
+      setFormError('กรุณากรอกชื่อสถานที่ก่อน');
+      return;
+    }
+    if (!isSpotTimeMilestone && toMinutes(endTime) < toMinutes(startTime)) {
+      setFormError('เวลาสิ้นสุดต้องไม่ก่อนเวลาเริ่มต้น');
       return;
     }
 
@@ -1195,6 +1200,24 @@ export const StopModal: React.FC<StopModalProps> = ({
         return;
       }
 
+      if (expenseSplitMethod === 'custom') {
+        const allowedSet = new Set(
+          availableMembers.map((m) => m.trim().toLowerCase()).filter(Boolean)
+        );
+        const customSum = expenseCustomSplits
+          .filter(
+            (c) =>
+              c.name.trim() &&
+              c.amount > 0 &&
+              (allowedSet.size === 0 || allowedSet.has(c.name.trim().toLowerCase()))
+          )
+          .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+        if (Math.abs(parsedExpenseAmount - customSum) >= 0.01) {
+          setFormError('ยอดรวมแบบกำหนดเองต้องเท่ากับจำนวนเงินทั้งหมด');
+          return;
+        }
+      }
+
       expenseDraft = {
         existingExpenseId: initialExpense?.id ?? null,
         expense: {
@@ -1213,6 +1236,7 @@ export const StopModal: React.FC<StopModalProps> = ({
               ? expenseCustomSplits.filter((c) => c.name.trim() && c.amount >= 0)
               : [],
         },
+        ...(extraMembers.length > 0 ? { newMembers: extraMembers } : {}),
       };
     } else if (initialExpense?.id) {
       expenseDraft = {

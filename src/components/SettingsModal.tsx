@@ -418,7 +418,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={handleOpenAddForm}
-                        className="h-[34px] px-3 shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold transition-colors cursor-pointer"
+                        className="h-[38px] px-3 shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold transition-colors cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>เพิ่มที่อยู่</span>

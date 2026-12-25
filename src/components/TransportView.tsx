@@ -19,6 +19,7 @@ import {
   addTripFlight,
   deleteTripExpense,
   deleteTripFlight,
+  updateTripExpense,
   updateTripFlight,
 } from '../services/tripService';
 import { formatMoneyShort } from '../lib/expenseSplit';
@@ -37,6 +38,7 @@ interface TransportViewProps {
   flights: TripFlight[];
   expenses: TripExpense[];
   budgetSettings: TripBudgetSettings | null;
+  tripMembers?: string[];
   currentUserUid: string;
   currentUserName: string;
   canEdit: boolean;
@@ -68,6 +70,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
   flights,
   expenses,
   budgetSettings,
+  tripMembers = [],
   currentUserUid,
   currentUserName,
   canEdit,
@@ -104,23 +107,37 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const [timePickerField, setTimePickerField] = useState<'depart' | 'arrive' | null>(null);
 
   // Manual fuel cost tracker state
+  const defaultFuelPayer = useMemo(() => {
+    if (tripMembers.length > 0) {
+      const matched = tripMembers.find(
+        (m) => m.trim().toLowerCase() === currentUserName.trim().toLowerCase()
+      );
+      return matched || tripMembers[0];
+    }
+    return currentUserName.trim();
+  }, [tripMembers, currentUserName]);
+
+  const [editingFuelId, setEditingFuelId] = useState<string | null>(null);
   const [fuelTitle, setFuelTitle] = useState('');
   const [fuelAmount, setFuelAmount] = useState('');
   const [fuelCurrency, setFuelCurrency] = useState<BudgetCurrency>(defaultCurrency);
   const [fuelDay, setFuelDay] = useState<number>(0);
+  const [fuelPaidBy, setFuelPaidBy] = useState<string>(defaultFuelPayer);
   const [fuelNotes, setFuelNotes] = useState('');
   const [fuelError, setFuelError] = useState('');
   const [fuelSaving, setFuelSaving] = useState(false);
   const [deletingFuelId, setDeletingFuelId] = useState<string | null>(null);
 
   useEffect(() => {
+    setEditingFuelId(null);
     setFuelTitle('');
     setFuelAmount('');
     setFuelCurrency(defaultCurrency);
     setFuelDay(0);
+    setFuelPaidBy(defaultFuelPayer);
     setFuelNotes('');
     setFuelError('');
-  }, [trip.id, defaultCurrency]);
+  }, [trip.id, defaultCurrency, defaultFuelPayer]);
 
   const savedFuelExpenses = useMemo(
     () =>
@@ -192,6 +209,10 @@ export const TransportView: React.FC<TransportViewProps> = ({
       setFormError('กรุณากรอกหมายเลขเที่ยวบิน');
       return;
     }
+    if (departDate.trim() && arriveDate.trim() && arriveDate.trim() < departDate.trim()) {
+      setFormError('วันที่ถึงต้องไม่ก่อนวันที่ขาออก');
+      return;
+    }
 
     setSaving(true);
     setFormError('');
@@ -240,7 +261,34 @@ export const TransportView: React.FC<TransportViewProps> = ({
     }
   };
 
-  const handleAddFuelExpense = async (e: React.FormEvent) => {
+  const resetFuelForm = () => {
+    setEditingFuelId(null);
+    setFuelTitle('');
+    setFuelAmount('');
+    setFuelCurrency(defaultCurrency);
+    setFuelDay(0);
+    setFuelPaidBy(defaultFuelPayer);
+    setFuelNotes('');
+    setFuelError('');
+  };
+
+  const handleEditFuelExpense = (exp: TripExpense) => {
+    const allowedSet = new Set(tripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean));
+    const safePayer =
+      exp.paidBy && (allowedSet.size === 0 || allowedSet.has(exp.paidBy.trim().toLowerCase()))
+        ? exp.paidBy
+        : defaultFuelPayer;
+    setEditingFuelId(exp.id);
+    setFuelTitle(exp.title);
+    setFuelAmount(String(exp.amount));
+    setFuelCurrency(exp.currency);
+    setFuelDay(exp.dayNumber || 0);
+    setFuelPaidBy(safePayer);
+    setFuelNotes(exp.notes || '');
+    setFuelError('');
+  };
+
+  const handleSaveFuelExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit || fuelSaving) return;
 
@@ -257,22 +305,41 @@ export const TransportView: React.FC<TransportViewProps> = ({
         ? rawTitle
         : `ค่าน้ำมัน · ${rawTitle}`;
 
+    const allowedSet = new Set(tripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean));
+    const resolvedPayer =
+      fuelPaidBy.trim() &&
+      (allowedSet.size === 0 || allowedSet.has(fuelPaidBy.trim().toLowerCase()))
+        ? fuelPaidBy.trim()
+        : '';
+
     setFuelSaving(true);
     setFuelError('');
     try {
-      await addTripExpense(trip.id, currentUserUid, {
+      const existing = editingFuelId
+        ? savedFuelExpenses.find((item) => item.id === editingFuelId) ?? null
+        : null;
+      const payload = {
         title: safeTitle,
         amount: Math.round(parsedAmount * 100) / 100,
         currency: fuelCurrency,
-        category: 'transit',
+        category: 'transit' as const,
         dayNumber: fuelDay,
-        paidBy: currentUserName || '',
+        paidBy: resolvedPayer,
         notes: fuelNotes.trim(),
-      });
-      setFuelTitle('');
-      setFuelAmount('');
-      setFuelNotes('');
-      onNotify('เพิ่มค่าน้ำมันแล้ว');
+        ...(existing?.stopId ? { stopId: existing.stopId } : {}),
+        ...(existing?.splitMethod ? { splitMethod: existing.splitMethod } : {}),
+        ...(Array.isArray(existing?.splitMembers) ? { splitMembers: existing.splitMembers } : {}),
+        ...(Array.isArray(existing?.customSplits) ? { customSplits: existing.customSplits } : {}),
+      };
+
+      if (editingFuelId) {
+        await updateTripExpense(trip.id, editingFuelId, payload);
+        onNotify('แก้ไขรายการค่าน้ำมันแล้ว');
+      } else {
+        await addTripExpense(trip.id, currentUserUid, payload);
+        onNotify('เพิ่มค่าน้ำมันแล้ว');
+      }
+      resetFuelForm();
     } catch (err) {
       setFuelError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกค่าน้ำมันได้');
     } finally {
@@ -285,6 +352,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
     setDeletingFuelId(expenseId);
     try {
       await deleteTripExpense(trip.id, expenseId);
+      if (editingFuelId === expenseId) {
+        resetFuelForm();
+      }
       onNotify('ลบรายการค่าน้ำมันแล้ว');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'ไม่สามารถลบรายการได้');
@@ -536,7 +606,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         </div>
 
         {canEdit && (
-          <form onSubmit={(e) => void handleAddFuelExpense(e)} className="space-y-2.5">
+          <form onSubmit={(e) => void handleSaveFuelExpense(e)} className="space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_132px_96px] gap-2">
               <div>
                 <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
@@ -590,7 +660,13 @@ export const TransportView: React.FC<TransportViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr_auto] gap-2 items-end">
+            <div
+              className={`grid grid-cols-1 gap-2 items-end ${
+                tripMembers.length > 0
+                  ? 'sm:grid-cols-[120px_140px_1fr]'
+                  : 'sm:grid-cols-[140px_1fr]'
+              }`}
+            >
               <div>
                 <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   วัน
@@ -609,6 +685,26 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 </select>
               </div>
 
+              {tripMembers.length > 0 && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                    คนจ่าย
+                  </label>
+                  <select
+                    value={fuelPaidBy}
+                    onChange={(e) => setFuelPaidBy(e.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">ไม่ระบุ</option>
+                    {tripMembers.map((member) => (
+                      <option key={member} value={member}>
+                        {member}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   โน้ต (ไม่บังคับ)
@@ -622,14 +718,35 @@ export const TransportView: React.FC<TransportViewProps> = ({
                   className={INPUT_CLASS}
                 />
               </div>
+            </div>
 
+            <div className="flex items-center justify-end gap-2">
+              {editingFuelId && (
+                <button
+                  type="button"
+                  onClick={resetFuelForm}
+                  className="h-[40px] px-4 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={fuelSaving}
                 className="h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-45 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>{fuelSaving ? 'กำลังบันทึก...' : 'เพิ่มค่าน้ำมัน'}</span>
+                {editingFuelId ? (
+                  <Check className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Plus className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {fuelSaving
+                    ? 'กำลังบันทึก...'
+                    : editingFuelId
+                      ? 'บันทึกการแก้ไข'
+                      : 'เพิ่มค่าน้ำมัน'}
+                </span>
               </button>
             </div>
 
@@ -646,42 +763,70 @@ export const TransportView: React.FC<TransportViewProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-[#E9E2DA] rounded-xl border border-[#E3DCD4] overflow-hidden bg-white">
-            {savedFuelExpenses.map((exp) => (
-              <div
-                key={exp.id}
-                className="px-3 py-2.5 flex items-center justify-between gap-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <p className="text-[13px] font-semibold text-[#1A1D46] truncate">
-                      {exp.title}
-                    </p>
-                    <span className="shrink-0 text-[10px] font-semibold text-[#3B3B5E] bg-[#F9F6F2] px-1.5 py-0.5 rounded-md">
-                      {exp.dayNumber > 0 ? `วันที่ ${exp.dayNumber}` : 'ทั้งทริป'}
-                    </span>
+            {savedFuelExpenses.map((exp) => {
+              const allowedSet =
+                tripMembers.length > 0
+                  ? new Set(tripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean))
+                  : null;
+              const displayPayer =
+                exp.paidBy && (!allowedSet || allowedSet.has(exp.paidBy.trim().toLowerCase()))
+                  ? exp.paidBy
+                  : '';
+              const isEditing = editingFuelId === exp.id;
+              return (
+                <div
+                  key={exp.id}
+                  className={`px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                    isEditing ? 'bg-[#F1E3E3]/55' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <p className="text-[13px] font-semibold text-[#1A1D46] truncate">
+                        {exp.title}
+                      </p>
+                      <span className="shrink-0 text-[10px] font-semibold text-[#3B3B5E] bg-[#F9F6F2] px-1.5 py-0.5 rounded-md">
+                        {exp.dayNumber > 0 ? `วันที่ ${exp.dayNumber}` : 'ทั้งทริป'}
+                      </span>
+                      {displayPayer && (
+                        <span className="shrink-0 text-[10px] font-semibold text-[#17553B] bg-[#E5F6EE] px-1.5 py-0.5 rounded-md truncate max-w-[110px]">
+                          จ่าย: {displayPayer}
+                        </span>
+                      )}
+                    </div>
+                    {exp.notes && (
+                      <p className="text-[11px] text-[#6E6C80] truncate">{exp.notes}</p>
+                    )}
                   </div>
-                  {exp.notes && (
-                    <p className="text-[11px] text-[#6E6C80] truncate">{exp.notes}</p>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[13px] font-bold text-[#1A1D46] tabular-nums">
+                      {formatMoneyShort(exp.amount, exp.currency)}
+                    </span>
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleEditFuelExpense(exp)}
+                          className="w-8 h-8 rounded-full bg-[#F9F6F2] hover:bg-[#EDE7DF] text-[#3B3B5E] flex items-center justify-center transition-colors cursor-pointer"
+                          aria-label={`แก้ไข ${exp.title}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingFuelId === exp.id}
+                          onClick={() => void handleDeleteFuelExpense(exp.id)}
+                          className="w-8 h-8 rounded-full bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer"
+                          aria-label={`ลบ ${exp.title}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[13px] font-bold text-[#1A1D46] tabular-nums">
-                    {formatMoneyShort(exp.amount, exp.currency)}
-                  </span>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      disabled={deletingFuelId === exp.id}
-                      onClick={() => void handleDeleteFuelExpense(exp.id)}
-                      className="w-8 h-8 rounded-full bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer"
-                      aria-label={`ลบ ${exp.title}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -963,9 +1108,15 @@ export const TransportView: React.FC<TransportViewProps> = ({
         onSelectDate={(isoDate, selectedMode) => {
           if (selectedMode === 'start') {
             setDepartDate(isoDate);
-            if (isoDate && !arriveDate) setArriveDate(isoDate);
+            if (isoDate && (!arriveDate || arriveDate < isoDate)) {
+              setArriveDate(isoDate);
+            }
           } else {
-            setArriveDate(isoDate);
+            if (isoDate && departDate && isoDate < departDate) {
+              setArriveDate(departDate);
+            } else {
+              setArriveDate(isoDate);
+            }
           }
         }}
         onClose={() => setDatePickerMode(null)}

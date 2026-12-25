@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Copy, Link2, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
 import { normalizeEmail } from '../lib/firebase';
 import type { Trip, TripStop } from '../types/trip';
@@ -139,14 +140,18 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
+      onClick={onClose}
     >
-      <div className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div
+        className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="pt-2 pb-0.5 flex justify-center sm:hidden" aria-hidden="true">
           <div className="w-9 h-1 rounded-full bg-[#D9D0C6]" />
         </div>
@@ -169,7 +174,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4">
           {/* Invite by Google Email */}
           <div>
             <h3 className="text-[11px] font-semibold text-[#3B3B5E] mb-2">
@@ -182,7 +187,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                 onChange={(e) => setEmailInput(e.target.value)}
                 placeholder="friend@gmail.com"
                 required
-                className="w-full sm:flex-1 min-w-0 shrink-0 h-[38px] min-h-[38px] box-border px-3 text-[13px] text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
+                className="w-full sm:flex-1 min-w-0 shrink-0 h-[38px] min-h-[38px] box-border px-3 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
               />
               <div className="flex items-center gap-2 shrink-0">
                 <select
@@ -206,10 +211,10 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
 
             {/* Collaborator List */}
             <div className="mt-3 divide-y divide-[#E6DFD7] border border-[#E3DCD4] rounded-xl overflow-hidden">
-              <div className="px-3 py-2.5 flex items-center justify-between text-xs bg-[#F8F5F1]">
-                <div className="min-w-0">
-                  <span className="font-semibold text-[#1A1D46]">{trip.ownerName}</span>
-                  <span className="text-[11px] text-[#6E6C80] ml-2">{trip.ownerEmail}</span>
+              <div className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs bg-[#F8F5F1]">
+                <div className="flex flex-col min-w-0">
+                  <span className="font-semibold text-[#1A1D46] truncate">{trip.ownerName}</span>
+                  <span className="text-[11px] text-[#6E6C80] truncate">{trip.ownerEmail}</span>
                 </div>
                 <span className="text-[11px] font-semibold text-[#1A1D46] shrink-0">เจ้าของ</span>
               </div>
@@ -246,7 +251,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
                           type="button"
                           disabled={isUpdating}
                           onClick={() => void handleRemoveCollaborator(email)}
-                          className="p-1.5 text-[#6E6C80] hover:text-[#9E2440] rounded-lg transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-lg bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
                           aria-label={`ลบ ${email}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -329,6 +334,7 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

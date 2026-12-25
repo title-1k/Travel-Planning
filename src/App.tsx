@@ -421,6 +421,13 @@ function WorkspaceApp() {
     [activeTrip, currentUserName, expenses, budgetSettings?.memberNames]
   );
 
+  useEffect(() => {
+    if (!activeTrip) return;
+    if (typeof selectedDay === 'number' && selectedDay > activeTrip.dayCount) {
+      setSelectedDay(activeTrip.dayCount);
+    }
+  }, [activeTrip, selectedDay]);
+
   const expensesByStopId = useMemo(() => {
     const map: Record<string, TripExpense> = {};
     for (const exp of expenses) {
@@ -604,9 +611,15 @@ function WorkspaceApp() {
   ) => {
     if (!user) return;
     if (editingTrip) {
-      await updateTripDetails(editingTrip.id, input, stops, user.uid);
+      const isCurrentTrip = activeTrip?.id === editingTrip.id;
+      const moveRes = await updateTripDetails(
+        editingTrip.id,
+        input,
+        isCurrentTrip ? stops : [],
+        user.uid,
+        isCurrentTrip ? expenses : []
+      );
       if (memberData && memberData.members.length > 0) {
-        const isCurrentTrip = activeTrip?.id === editingTrip.id;
         const updatedCount = await saveTripMembersAndRenameExpenses(
           editingTrip.id,
           isCurrentTrip ? budgetSettings?.targetAmount || 0 : 0,
@@ -618,7 +631,11 @@ function WorkspaceApp() {
         );
         if (updatedCount > 0) {
           showToast(`อัปเดตสมาชิกใน ${updatedCount} รายการค่าใช้จ่ายแล้ว`);
+        } else if (moveRes.movedStopCount > 0 || moveRes.movedExpenseCount > 0) {
+          showToast(`ย้ายรายการที่เกินวันไปยังวันที่ ${input.dayCount} แล้ว`);
         }
+      } else if (moveRes.movedStopCount > 0 || moveRes.movedExpenseCount > 0) {
+        showToast(`ย้ายรายการที่เกินวันไปยังวันที่ ${input.dayCount} แล้ว`);
       }
     } else {
       const newId = await createTrip(user, input);
@@ -681,6 +698,38 @@ function WorkspaceApp() {
 
     const draft = options?.expenseDraft;
     if (draft && savedStopId) {
+      if (draft.expense !== null && draft.newMembers && draft.newMembers.length > 0) {
+        const persistedBase =
+          budgetSettings?.memberNames && budgetSettings.memberNames.length > 0
+            ? budgetSettings.memberNames
+            : tripMembers;
+        const existingSavedLower = new Set(
+          (budgetSettings?.memberNames || []).map((m) => m.trim().toLowerCase()).filter(Boolean)
+        );
+        const mergedSeen = new Set<string>();
+        const mergedMembers: string[] = [];
+        for (const raw of [...persistedBase, ...draft.newMembers]) {
+          const clean = raw.trim().slice(0, 80);
+          if (!clean) continue;
+          const key = clean.toLowerCase();
+          if (mergedSeen.has(key)) continue;
+          mergedSeen.add(key);
+          mergedMembers.push(clean);
+          if (mergedMembers.length >= 12) break;
+        }
+        const shouldPersistMembers =
+          existingSavedLower.size === 0 ||
+          mergedMembers.some((m) => !existingSavedLower.has(m.toLowerCase()));
+        if (shouldPersistMembers && mergedMembers.length > 0) {
+          await saveTripBudgetSettings(
+            activeTrip.id,
+            budgetSettings?.targetAmount || 0,
+            budgetSettings?.currency || 'THB',
+            mergedMembers
+          );
+        }
+      }
+
       if (draft.expense === null && draft.existingExpenseId) {
         await deleteTripExpense(activeTrip.id, draft.existingExpenseId);
       } else if (draft.expense !== null && draft.existingExpenseId) {
@@ -1809,6 +1858,7 @@ function WorkspaceApp() {
                     flights={flights}
                     expenses={expenses}
                     budgetSettings={budgetSettings}
+                    tripMembers={tripMembers}
                     currentUserUid={user?.uid || ''}
                     currentUserName={currentUserName}
                     canEdit={isEditor}

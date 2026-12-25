@@ -23,6 +23,7 @@ import {
 import { buildGoogleMapsUrl } from '../lib/googleMaps';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import { formatTravelDuration } from '../lib/travelMeta';
+import { compareTripStopsChronologically } from '../services/tripService';
 import {
   BUDGET_CURRENCY_META,
   CATEGORY_META,
@@ -182,27 +183,63 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
 
     const rows: PdfHotelRow[] = [];
     for (const [key, list] of grouped.entries()) {
-      let checkInStop: TripStop | null = null;
-      let checkOutStop: TripStop | null = null;
+      const stays: Array<{
+        checkInStop: TripStop | null;
+        checkOutStop: TripStop | null;
+        allStops: TripStop[];
+      }> = [];
+
+      const startNewStay = () => {
+        const stay = {
+          checkInStop: null as TripStop | null,
+          checkOutStop: null as TripStop | null,
+          allStops: [] as TripStop[],
+        };
+        stays.push(stay);
+        return stay;
+      };
+
       for (const s of list) {
         const hl = detectStopHighlight(s.placeName, s.notes);
-        if (hl?.type === 'checkin' && !checkInStop) checkInStop = s;
-        else if (hl?.type === 'checkout' && !checkOutStop) checkOutStop = s;
+        let current = stays[stays.length - 1];
+        if (hl?.type === 'checkin') {
+          if (!current || current.checkInStop || current.checkOutStop) {
+            current = startNewStay();
+          }
+          current.checkInStop = s;
+          current.allStops.push(s);
+        } else if (hl?.type === 'checkout') {
+          if (
+            !current ||
+            current.checkOutStop ||
+            (current.checkInStop && current.checkInStop.dayNumber > s.dayNumber)
+          ) {
+            current = startNewStay();
+          }
+          current.checkOutStop = s;
+          current.allStops.push(s);
+        } else {
+          if (!current) current = startNewStay();
+          current.allStops.push(s);
+        }
       }
-      const nights =
-        checkInStop && checkOutStop && checkOutStop.dayNumber > checkInStop.dayNumber
-          ? checkOutStop.dayNumber - checkInStop.dayNumber
-          : null;
-      const notes = Array.from(
-        new Set(list.map((s) => (s.notes || '').trim()).filter(Boolean))
-      );
-      rows.push({
-        key,
-        name: stripStayPrefix((checkInStop || checkOutStop || list[0]).placeName),
-        checkInStop,
-        checkOutStop,
-        nights,
-        notes,
+
+      stays.forEach((stay, stayIdx) => {
+        const nights =
+          stay.checkInStop && stay.checkOutStop && stay.checkOutStop.dayNumber > stay.checkInStop.dayNumber
+            ? stay.checkOutStop.dayNumber - stay.checkInStop.dayNumber
+            : null;
+        const notes = Array.from(
+          new Set(stay.allStops.map((s) => (s.notes || '').trim()).filter(Boolean))
+        );
+        rows.push({
+          key: stays.length > 1 ? `${key}-${stayIdx}` : key,
+          name: stripStayPrefix((stay.checkInStop || stay.checkOutStop || stay.allStops[0]).placeName),
+          checkInStop: stay.checkInStop,
+          checkOutStop: stay.checkOutStop,
+          nights,
+          notes,
+        });
       });
     }
     return rows.sort((a, b) => {
@@ -428,7 +465,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
           {days.map((dayNumber) => {
             const dayStops = stops
               .filter((s) => s.dayNumber === dayNumber)
-              .sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
+              .sort(compareTripStopsChronologically);
             const mainStops = dayStops.filter((s) => !s.isBackup);
             const dateLabel = formatThaiDayHeading(trip.startDate, dayNumber);
             const headerTitle = (dayHeaders[dayNumber] || '').trim();

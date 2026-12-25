@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   BedDouble,
@@ -156,15 +157,20 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     setLocalSettledKeys(budgetSettings?.settledKeys || []);
   }, [budgetSettings?.settledKeys]);
 
+  const baseTripMembers = useMemo(
+    () =>
+      collectTripMemberNames(
+        trip,
+        currentUserName,
+        expenses,
+        budgetSettings?.memberNames
+      ),
+    [trip, currentUserName, expenses, budgetSettings?.memberNames]
+  );
+
   const tripMembers = useMemo(() => {
-    const base = collectTripMemberNames(
-      trip,
-      currentUserName,
-      expenses,
-      budgetSettings?.memberNames
-    );
-    const seen = new Set(base.map((m) => m.toLowerCase()));
-    const merged = [...base];
+    const seen = new Set(baseTripMembers.map((m) => m.toLowerCase()));
+    const merged = [...baseTripMembers];
     for (const extra of extraMembers) {
       const clean = extra.trim();
       if (!clean) continue;
@@ -174,7 +180,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       }
     }
     return merged.slice(0, 12);
-  }, [trip, currentUserName, expenses, budgetSettings?.memberNames, extraMembers]);
+  }, [baseTripMembers, extraMembers]);
 
   const savedMemberList = useMemo(() => {
     if (budgetSettings?.memberNames && budgetSettings.memberNames.length > 0) {
@@ -192,15 +198,22 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   };
 
   const openNewExpense = () => {
+    const normalizedUser = currentUserName.trim().toLowerCase();
+    const matchedCurrentUser = normalizedUser
+      ? baseTripMembers.find((m) => m.trim().toLowerCase() === normalizedUser)
+      : undefined;
+    setExtraMembers([]);
     setEditingExpense(null);
     setTitle('');
     setAmountInput('');
     setCategory('food');
     setCurrency(activeCurrency);
     setDayNumber(0);
-    setPaidBy(currentUserName || tripMembers[0] || '');
+    setPaidBy(
+      matchedCurrentUser || baseTripMembers[0] || (baseTripMembers.length === 0 ? currentUserName : '')
+    );
     setSplitMethod('equal');
-    setSplitMembers(tripMembers);
+    setSplitMembers(baseTripMembers);
     setCustomSplits([]);
     setNotes('');
     setFormError('');
@@ -208,7 +221,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   };
 
   const openEditExpense = (expense: TripExpense) => {
-    const allowedSet = new Set(tripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean));
+    const allowedSet = new Set(baseTripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean));
     const hasRoster = allowedSet.size > 0;
     const safePaidBy =
       expense.paidBy && (!hasRoster || allowedSet.has(expense.paidBy.trim().toLowerCase()))
@@ -223,11 +236,12 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
         ? filteredSplit
         : safeMethod === 'selected' && Array.isArray(expense.splitMembers) && expense.splitMembers.length > 0
           ? []
-          : tripMembers;
+          : baseTripMembers;
     const safeCustomSplits = (expense.customSplits || []).filter(
       (entry) => entry.name.trim() && (!hasRoster || allowedSet.has(entry.name.trim().toLowerCase()))
     );
 
+    setExtraMembers([]);
     setEditingExpense(expense);
     setTitle(expense.title);
     setAmountInput(String(expense.amount));
@@ -494,6 +508,10 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       setFormError('กรุณากรอกจำนวนเงินให้ถูกต้อง');
       return;
     }
+    if (parsedAmount > 0 && splitMethod === 'selected' && splitMembers.length === 0) {
+      setFormError('กรุณาเลือกผู้ร่วมหารอย่างน้อย 1 คน');
+      return;
+    }
 
     const effectiveSplitMembers =
       splitMethod === 'equal'
@@ -509,9 +527,49 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
         ? customSplits.filter((entry) => entry.name.trim() && entry.amount > 0)
         : [];
 
+    if (parsedAmount > 0 && splitMethod === 'custom') {
+      const allowedSet = new Set(
+        tripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean)
+      );
+      const customSum = effectiveCustomSplits
+        .filter((entry) => allowedSet.size === 0 || allowedSet.has(entry.name.trim().toLowerCase()))
+        .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
+      if (Math.abs(parsedAmount - customSum) >= 0.01) {
+        setFormError('ยอดรวมแบบกำหนดเองต้องเท่ากับจำนวนเงินทั้งหมด');
+        return;
+      }
+    }
+
     setSaving(true);
     setFormError('');
     try {
+      if (parsedAmount > 0 && extraMembers.length > 0) {
+        const persistedBase =
+          budgetSettings?.memberNames && budgetSettings.memberNames.length > 0
+            ? budgetSettings.memberNames
+            : baseTripMembers;
+        const existingSavedLower = new Set(
+          (budgetSettings?.memberNames || []).map((m) => m.trim().toLowerCase()).filter(Boolean)
+        );
+        const mergedSeen = new Set<string>();
+        const mergedMembers: string[] = [];
+        for (const raw of [...persistedBase, ...extraMembers]) {
+          const clean = raw.trim().slice(0, 80);
+          if (!clean) continue;
+          const key = clean.toLowerCase();
+          if (mergedSeen.has(key)) continue;
+          mergedSeen.add(key);
+          mergedMembers.push(clean);
+          if (mergedMembers.length >= 12) break;
+        }
+        const shouldPersistMembers =
+          existingSavedLower.size === 0 ||
+          mergedMembers.some((m) => !existingSavedLower.has(m.toLowerCase()));
+        if (shouldPersistMembers && mergedMembers.length > 0) {
+          await saveTripBudgetSettings(trip.id, targetAmount, activeCurrency, mergedMembers);
+        }
+      }
+
       const payload = {
         title: cleanTitle,
         amount: parsedAmount,
@@ -536,6 +594,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
         await addTripExpense(trip.id, currentUserUid, payload);
         onNotify('เพิ่มค่าใช้จ่ายแล้ว');
       }
+      setExtraMembers([]);
       setExpenseModalOpen(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกค่าใช้จ่ายได้');
@@ -615,7 +674,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             <button
               type="button"
               onClick={openTargetModal}
-              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 h-[38px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" />
               {targetAmount > 0 ? 'ตั้งเป้า' : 'ตั้งงบ'}
@@ -701,7 +760,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             <button
               type="button"
               onClick={openMembersModal}
-              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 h-[38px] px-3 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Pencil className="w-3 h-3" />
               จัดการ
@@ -1106,15 +1165,16 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
         </div>
       )}
 
-      {expenseModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
-          onClick={() => setExpenseModalOpen(false)}
-        >
+      {expenseModalOpen &&
+        createPortal(
           <div
-            className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4"
+            onClick={() => setExpenseModalOpen(false)}
           >
+            <div
+              className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
               <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">
                 {editingExpense ? 'แก้ไขค่าใช้จ่าย' : 'เพิ่มค่าใช้จ่าย'}
@@ -1255,7 +1315,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
 
               {formError && <p className="text-xs font-medium text-[#A12645]">{formError}</p>}
 
-              <div className="flex items-center gap-2 pt-1 pb-safe">
+              <div className="flex items-center gap-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
                 {editingExpense && (
                   <button
                     type="button"
@@ -1278,18 +1338,20 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
-      {targetModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
-          onClick={() => setTargetModalOpen(false)}
-        >
+      {targetModalOpen &&
+        createPortal(
           <div
-            className="animate-sheet-up w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4"
+            onClick={() => setTargetModalOpen(false)}
           >
+            <div
+              className="animate-sheet-up w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
               <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">งบทริป</h3>
               <button
@@ -1336,39 +1398,46 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingTarget}
-                className="w-full h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                <Check className="w-4 h-4" />
-                {savingTarget ? 'กำลังบันทึก...' : 'บันทึกงบ'}
-              </button>
+              <div className="pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+                <button
+                  type="submit"
+                  disabled={savingTarget}
+                  className="w-full h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Check className="w-4 h-4" />
+                  {savingTarget ? 'กำลังบันทึก...' : 'บันทึกงบ'}
+                </button>
+              </div>
             </form>
           </div>
-        </div>
-      )}
-      {membersModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
-          onClick={() => setMembersModalOpen(false)}
-        >
+        </div>,
+          document.body
+        )}
+      {membersModalOpen &&
+        createPortal(
           <div
-            className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4"
+            onClick={() => setMembersModalOpen(false)}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
-              <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">สมาชิกในทริป</h3>
-              <button
-                type="button"
-                onClick={() => setMembersModalOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
-                aria-label="ปิด"
+            <div
+              className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[88dvh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
+                <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">สมาชิกในทริป</h3>
+                <button
+                  type="button"
+                  onClick={() => setMembersModalOpen(false)}
+                  className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
+                  aria-label="ปิด"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form
+                onSubmit={handleSaveMembers}
+                className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 overflow-y-auto"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveMembers} className="p-4 space-y-3 overflow-y-auto">
               <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] px-3.5 py-2.5">
                 <span className="text-xs font-semibold text-[#1A1D46]">จำนวนคน</span>
                 <div className="flex items-center gap-2">
@@ -1441,8 +1510,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </button>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };

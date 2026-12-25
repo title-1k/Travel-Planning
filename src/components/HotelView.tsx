@@ -104,45 +104,77 @@ export const HotelView: React.FC<HotelViewProps> = ({
 
     const groups: HotelStayGroup[] = [];
     for (const [key, list] of grouped.entries()) {
-      let checkInStop: TripStop | null = null;
-      let checkOutStop: TripStop | null = null;
-      const otherStops: TripStop[] = [];
+      const stays: Array<{
+        checkInStop: TripStop | null;
+        checkOutStop: TripStop | null;
+        otherStops: TripStop[];
+        allStops: TripStop[];
+      }> = [];
+
+      const startNewStay = () => {
+        const stay = {
+          checkInStop: null as TripStop | null,
+          checkOutStop: null as TripStop | null,
+          otherStops: [] as TripStop[],
+          allStops: [] as TripStop[],
+        };
+        stays.push(stay);
+        return stay;
+      };
 
       for (const s of list) {
         const hl = detectStopHighlight(s.placeName, s.notes);
-        if (hl?.type === 'checkin' && !checkInStop) {
-          checkInStop = s;
-        } else if (hl?.type === 'checkout' && !checkOutStop) {
-          checkOutStop = s;
+        let current = stays[stays.length - 1];
+
+        if (hl?.type === 'checkin') {
+          if (!current || current.checkInStop || current.checkOutStop) {
+            current = startNewStay();
+          }
+          current.checkInStop = s;
+          current.allStops.push(s);
+        } else if (hl?.type === 'checkout') {
+          if (
+            !current ||
+            current.checkOutStop ||
+            (current.checkInStop && current.checkInStop.dayNumber > s.dayNumber)
+          ) {
+            current = startNewStay();
+          }
+          current.checkOutStop = s;
+          current.allStops.push(s);
         } else {
-          otherStops.push(s);
+          if (!current) current = startNewStay();
+          current.otherStops.push(s);
+          current.allStops.push(s);
         }
       }
 
-      const primaryStop = checkInStop || checkOutStop || list[0];
-      const name = stripStayPrefix(primaryStop.placeName);
-      const nights =
-        checkInStop && checkOutStop
-          ? Math.max(0, checkOutStop.dayNumber - checkInStop.dayNumber)
-          : null;
+      stays.forEach((stay, stayIdx) => {
+        const primaryStop = stay.checkInStop || stay.checkOutStop || stay.allStops[0];
+        const name = stripStayPrefix(primaryStop.placeName);
+        const nights =
+          stay.checkInStop && stay.checkOutStop
+            ? Math.max(0, stay.checkOutStop.dayNumber - stay.checkInStop.dayNumber)
+            : null;
 
-      const noteSet = new Set<string>();
-      for (const s of list) {
-        const n = s.notes.trim();
-        if (n) noteSet.add(n);
-      }
+        const noteSet = new Set<string>();
+        for (const s of stay.allStops) {
+          const n = s.notes.trim();
+          if (n) noteSet.add(n);
+        }
 
-      groups.push({
-        key,
-        name,
-        primaryStop,
-        checkInStop,
-        checkOutStop,
-        otherStops,
-        nights,
-        missingCheckIn: !checkInStop,
-        missingCheckOut: !checkOutStop,
-        notes: Array.from(noteSet),
+        groups.push({
+          key: stays.length > 1 ? `${key}-${stayIdx}` : key,
+          name,
+          primaryStop,
+          checkInStop: stay.checkInStop,
+          checkOutStop: stay.checkOutStop,
+          otherStops: stay.otherStops,
+          nights,
+          missingCheckIn: !stay.checkInStop,
+          missingCheckOut: !stay.checkOutStop,
+          notes: Array.from(noteSet),
+        });
       });
     }
 
@@ -207,7 +239,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
             <button
               type="button"
               onClick={() => onAddStay('checkin')}
-              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-[#FFF3DC] hover:bg-[#FDE8C1] text-[#7B4B0D] text-xs font-semibold border border-[#F2D6A0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 h-[38px] px-3 rounded-xl bg-[#FFF3DC] hover:bg-[#FDE8C1] text-[#7B4B0D] text-xs font-semibold border border-[#F2D6A0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5 shrink-0" />
               เช็คอิน
@@ -215,7 +247,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
             <button
               type="button"
               onClick={() => onAddStay('checkout')}
-              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-white hover:bg-[#FAF8FF] text-[#4C328E] text-xs font-semibold border border-[#D7CBF7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 h-[38px] px-3 rounded-xl bg-white hover:bg-[#FAF8FF] text-[#4C328E] text-xs font-semibold border border-[#D7CBF7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               เช็คเอาท์
@@ -432,7 +464,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                       href={mapsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       แผนที่
@@ -442,7 +474,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditStop(group.checkInStop || group.primaryStop)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5 shrink-0" />
                       แก้ไข

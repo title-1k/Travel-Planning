@@ -284,12 +284,16 @@ export async function updateTripDetails(
   tripId: string,
   input: CreateTripInput,
   existingStops: TripStop[] = [],
-  userUid = ''
-): Promise<void> {
+  userUid = '',
+  existingExpenses: TripExpense[] = []
+): Promise<{ movedStopCount: number; movedExpenseCount: number }> {
   const path = `trips/${tripId}`;
   const safeStartDate = DATE_PATTERN.test(input.startDate) ? input.startDate : '2026-12-10';
   const safeEndDate = DATE_PATTERN.test(input.endDate) ? input.endDate : safeStartDate;
   const safeDayCount = Math.min(30, Math.max(1, Math.round(input.dayCount)));
+
+  let movedStopCount = 0;
+  let movedExpenseCount = 0;
 
   try {
     await updateDoc(doc(db, 'trips', tripId), {
@@ -303,56 +307,107 @@ export async function updateTripDetails(
       updatedAt: serverTimestamp(),
     });
 
-    if (existingStops.length > 0 && userUid) {
+    if (userUid && (existingStops.length > 0 || existingExpenses.length > 0)) {
       const endTripStop = existingStops.find(
         (s) =>
           s.category !== 'transit' &&
           detectStopHighlight(s.placeName, s.notes)?.type === 'arrive_home'
       );
-      if (endTripStop && endTripStop.dayNumber !== safeDayCount) {
-        const oldDay = endTripStop.dayNumber;
-        const oldDayRemaining = existingStops.filter(
-          (s) => s.dayNumber === oldDay && s.id !== endTripStop.id && !s.isBackup
-        );
-        const targetDayExisting = existingStops.filter(
-          (s) => s.dayNumber === safeDayCount && s.id !== endTripStop.id && !s.isBackup
-        );
-        const targetLast = targetDayExisting[targetDayExisting.length - 1] ?? null;
-        const newStartMins = targetLast
-          ? Math.min(23 * 60 + 59, parseTimeMinutes(targetLast.endTime) + 30)
-          : 17 * 60;
-        const spotTimeStr = formatTimeMinutes(newStartMins);
-        const movedEndTrip: TripStop = {
-          ...endTripStop,
-          dayNumber: safeDayCount,
-          startTime: spotTimeStr,
-          endTime: spotTimeStr,
-        };
+      const overflowStops = existingStops.filter(
+        (s) => s.dayNumber > safeDayCount && s.id !== endTripStop?.id
+      );
+      const overflowBackups = overflowStops.filter((s) => s.isBackup);
+      const overflowRegular = overflowStops.filter((s) => !s.isBackup);
+      const overflowExpenses = existingExpenses.filter(
+        (e) => e.dayNumber > safeDayCount && ID_PATTERN.test(e.id)
+      );
 
-        const oldPlan = buildReconciledDayPlan(oldDayRemaining, {
-          tripId,
-          dayNumber: oldDay,
-          userUid,
-          flowMode: 'full',
-          anchorStartMins:
-            oldDayRemaining.length > 0
-              ? parseTimeMinutes(oldDayRemaining[0].startTime)
-              : undefined,
-          existingIds: new Set(oldDayRemaining.map((s) => s.id)),
-        });
+      const needMoveEndTrip = Boolean(endTripStop && endTripStop.dayNumber !== safeDayCount);
+      const hasOverflow = overflowStops.length > 0 || overflowExpenses.length > 0;
 
-        const newDayItems = sortDayStopsChronologically([...targetDayExisting, movedEndTrip]);
-        const newPlan = buildReconciledDayPlan(newDayItems, {
-          tripId,
-          dayNumber: safeDayCount,
-          userUid,
-          flowMode: 'preserve-edits',
-          existingIds: new Set(newDayItems.map((s) => s.id)),
-        });
-
+      if (needMoveEndTrip || hasOverflow) {
         const batch = writeBatch(db);
-        const handledUpdates = new Set<string>();
-        for (const plan of [oldPlan, newPlan]) {
+        const handledStopUpdates = new Set<string>();
+        const plans = [];
+
+        if (needMoveEndTrip && endTripStop) {
+          const oldDay = endTripStop.dayNumber;
+          const oldDayRemaining = existingStops.filter(
+            (s) =>
+              s.dayNumber === oldDay &&
+              s.id !== endTripStop.id &&
+              !s.isBackup &&
+              s.dayNumber <= safeDayCount
+          );
+          if (oldDay <= safeDayCount) {
+            plans.push(
+              buildReconciledDayPlan(oldDayRemaining, {
+                tripId,
+                dayNumber: oldDay,
+                userUid,
+                flowMode: 'full',
+                anchorStartMins:
+                  oldDayRemaining.length > 0
+                    ? parseTimeMinutes(oldDayRemaining[0].startTime)
+                    : undefined,
+                existingIds: new Set(oldDayRemaining.map((s) => s.id)),
+              })
+            );
+          }
+        }
+
+        const clampedRegular: TripStop[] = overflowRegular.map((s) => ({
+          ...s,
+          dayNumber: safeDayCount,
+        }));
+        const targetDayBase = existingStops.filter(
+          (s) =>
+            s.dayNumber === safeDayCount &&
+            s.id !== endTripStop?.id &&
+            !s.isBackup
+        );
+        const combinedTargetRegular = [...targetDayBase, ...clampedRegular];
+
+        if (needMoveEndTrip && endTripStop) {
+          const sortedTarget = sortDayStopsChronologically(combinedTargetRegular);
+          const targetLast = sortedTarget[sortedTarget.length - 1] ?? null;
+          const newStartMins = targetLast
+            ? Math.min(23 * 60 + 59, parseTimeMinutes(targetLast.endTime) + 30)
+            : 17 * 60;
+          const spotTimeStr = formatTimeMinutes(newStartMins);
+          const movedEndTrip: TripStop = {
+            ...endTripStop,
+            dayNumber: safeDayCount,
+            startTime: spotTimeStr,
+            endTime: spotTimeStr,
+          };
+          const newDayItems = sortDayStopsChronologically([
+            ...combinedTargetRegular,
+            movedEndTrip,
+          ]);
+          plans.push(
+            buildReconciledDayPlan(newDayItems, {
+              tripId,
+              dayNumber: safeDayCount,
+              userUid,
+              flowMode: 'preserve-edits',
+              existingIds: new Set(newDayItems.map((s) => s.id)),
+            })
+          );
+        } else if (clampedRegular.length > 0) {
+          const newDayItems = sortDayStopsChronologically(combinedTargetRegular);
+          plans.push(
+            buildReconciledDayPlan(newDayItems, {
+              tripId,
+              dayNumber: safeDayCount,
+              userUid,
+              flowMode: 'preserve-edits',
+              existingIds: new Set(newDayItems.map((s) => s.id)),
+            })
+          );
+        }
+
+        for (const plan of plans) {
           for (const c of plan.creates) {
             batch.set(doc(db, 'trips', tripId, 'stops', c.id), {
               tripId,
@@ -377,7 +432,7 @@ export async function updateTripDetails(
             });
           }
           for (const u of plan.updates) {
-            handledUpdates.add(u.id);
+            handledStopUpdates.add(u.id);
             batch.update(doc(db, 'trips', tripId, 'stops', u.id), {
               dayNumber: u.dayNumber,
               startTime: u.startTime,
@@ -392,17 +447,51 @@ export async function updateTripDetails(
             batch.delete(doc(db, 'trips', tripId, 'stops', delId));
           }
         }
-        if (!handledUpdates.has(endTripStop.id)) {
+
+        if (needMoveEndTrip && endTripStop && !handledStopUpdates.has(endTripStop.id)) {
+          const targetLast = sortDayStopsChronologically(combinedTargetRegular).at(-1) ?? null;
+          const fallbackMins = targetLast
+            ? Math.min(23 * 60 + 59, parseTimeMinutes(targetLast.endTime) + 30)
+            : 17 * 60;
+          const spotTimeStr = formatTimeMinutes(fallbackMins);
           batch.update(doc(db, 'trips', tripId, 'stops', endTripStop.id), {
-            dayNumber: movedEndTrip.dayNumber,
-            startTime: movedEndTrip.startTime,
-            endTime: movedEndTrip.endTime,
+            dayNumber: safeDayCount,
+            startTime: spotTimeStr,
+            endTime: spotTimeStr,
             updatedAt: serverTimestamp(),
           });
         }
+
+        for (const s of overflowRegular) {
+          if (!handledStopUpdates.has(s.id)) {
+            batch.update(doc(db, 'trips', tripId, 'stops', s.id), {
+              dayNumber: safeDayCount,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        for (const b of overflowBackups) {
+          batch.update(doc(db, 'trips', tripId, 'stops', b.id), {
+            dayNumber: safeDayCount,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        for (const exp of overflowExpenses) {
+          batch.update(doc(db, 'trips', tripId, 'expenses', exp.id), {
+            dayNumber: safeDayCount,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        movedStopCount = overflowStops.length;
+        movedExpenseCount = overflowExpenses.length;
         await batch.commit();
       }
     }
+
+    return { movedStopCount, movedExpenseCount };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -907,7 +996,7 @@ type SortableStop = Pick<
   'id' | 'dayNumber' | 'startTime' | 'endTime' | 'placeName' | 'notes' | 'category' | 'isBackup'
 >;
 
-function compareTripStopsChronologically(a: SortableStop, b: SortableStop): number {
+export function compareTripStopsChronologically(a: SortableStop, b: SortableStop): number {
   if (a.dayNumber !== b.dayNumber) return a.dayNumber - b.dayNumber;
   const aHl =
     a.category !== 'transit' && !a.isBackup
@@ -2273,10 +2362,18 @@ function applyDayPlansOptimistically(
     if (stop.isBackup && stop.category !== 'transit') {
       const shifted = backupShiftByKey.get(`${stop.dayNumber}|${stop.startTime}`);
       if (shifted) {
+        const dur = Math.max(
+          0,
+          parseTimeMinutes(stop.endTime) - parseTimeMinutes(stop.startTime)
+        );
+        const nextEnd = formatTimeMinutes(
+          Math.min(23 * 60 + 59, parseTimeMinutes(shifted.startTime) + dur)
+        );
         next.push({
           ...stop,
           dayNumber: shifted.dayNumber,
           startTime: shifted.startTime,
+          endTime: nextEnd,
         });
         continue;
       }

@@ -26,6 +26,16 @@ function calcDayDiff(start: string, end: string): number {
   return Math.min(30, Math.max(1, diff));
 }
 
+function addDaysIso(start: string, deltaDays: number): string {
+  const s = new Date(`${start}T00:00:00`);
+  if (Number.isNaN(s.getTime())) return start;
+  s.setDate(s.getDate() + deltaDays);
+  const y = s.getFullYear();
+  const m = String(s.getMonth() + 1).padStart(2, '0');
+  const d = String(s.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const TripModal: React.FC<TripModalProps> = ({
   isOpen,
   initialTrip,
@@ -261,9 +271,11 @@ export const TripModal: React.FC<TripModalProps> = ({
                   min={1}
                   max={30}
                   value={dayCount}
-                  onChange={(e) =>
-                    setDayCount(Math.min(30, Math.max(1, Number(e.target.value) || 1)))
-                  }
+                  onChange={(e) => {
+                    const nextDays = Math.min(30, Math.max(1, Number(e.target.value) || 1));
+                    setDayCount(nextDays);
+                    setEndDate(addDaysIso(startDate, nextDays - 1));
+                  }}
                   required
                   className="block w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans text-center tabular-nums bg-[#F9F6F2] border border-[#DDD5CC] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                 />
@@ -330,7 +342,7 @@ export const TripModal: React.FC<TripModalProps> = ({
                         onClick={() =>
                           setDraftMembers((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="w-8 h-8 rounded-lg bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] flex items-center justify-center shrink-0 cursor-pointer"
+                        className="w-9 h-9 rounded-lg bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] flex items-center justify-center shrink-0 cursor-pointer"
                         aria-label={`ลบคนที่ ${idx + 1}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
