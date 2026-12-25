@@ -49,11 +49,11 @@ export const PWAInstallButton: React.FC = () => {
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA] shrink-0">
-                  <h3 className="text-sm font-bold text-[#1A1D46]">ติดตั้งลงหน้าจอโฮม (iOS)</h3>
+                  <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">ติดตั้งลงหน้าจอโฮม (iOS)</h3>
                   <button
                     type="button"
                     onClick={() => setShowIOSGuide(false)}
-                    className="w-8 h-8 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
+                    className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
                     aria-label="ปิด"
                   >
                     <X className="w-4 h-4" />
@@ -76,13 +76,13 @@ export const PWAInstallButton: React.FC = () => {
                       เลื่อนลงแล้วเลือก <strong className="text-[#1A1D46]">เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong>
                     </span>
                   </p>
-                  <p className="text-[11px] text-[#6E6C80] rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] px-3 py-2">
+                  <p className="text-[11px] text-[#6E6C80] rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] px-3 py-2">
                     เมื่อติดตั้งแล้วจะสามารถเปิดดูแผนทริป โรงแรม และไฟล์ทได้แม้ไม่มีอินเทอร์เน็ต
                   </p>
                   <button
                     type="button"
                     onClick={() => setShowIOSGuide(false)}
-                    className="w-full h-[38px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold cursor-pointer"
+                    className="w-full h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold cursor-pointer"
                   >
                     เข้าใจแล้ว
                   </button>

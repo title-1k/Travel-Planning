@@ -11,7 +11,7 @@ import {
   getDocFromServer,
   initializeFirestore,
   persistentLocalCache,
-  persistentMultipleTabManager,
+  persistentSingleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -20,7 +20,7 @@ export const db = initializeFirestore(
   app,
   {
     localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
+      tabManager: persistentSingleTabManager({ forceOwnership: true }),
     }),
   },
   firebaseConfig.firestoreDatabaseId

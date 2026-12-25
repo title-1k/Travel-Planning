@@ -59,10 +59,10 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
 
         <div className="px-5 py-3.5 border-b border-[#E6DFD7] flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <h2 id="alt-sheet-title" className="text-base sm:text-lg font-bold text-[#1A1D46] truncate">
+            <h2 id="alt-sheet-title" className="text-sm sm:text-base font-bold text-[#1A1D46] truncate">
               ตัวเลือกสถานที่สำรอง
             </h2>
-            <p className="text-xs text-[#6E6C80] font-mono tabular-nums">
+            <p className="text-xs text-[#6E6C80] tabular-nums">
               {anchorStop.startTime}–{anchorStop.endTime}
             </p>
           </div>
@@ -70,7 +70,7 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่าง"
-            className="w-10 h-10 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -82,10 +82,10 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
             <p className="text-xs font-semibold text-[#3B3B5E] mb-2">แผนหลักตอนนี้</p>
             <div className="rounded-2xl bg-[#F1E3E3] border border-[#D5B0B0] p-3.5 flex items-center gap-3">
               <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-bold text-[#222B5C] truncate">
+                <p className="text-[15px] font-bold text-[#1A1D46] truncate">
                   {anchorStop.placeName}
                 </p>
-                <p className="text-xs text-[#4F5D9E] truncate">
+                <p className="text-xs text-[#3B3B5E] truncate">
                   {mainCat.label}
                   {anchorStop.notes ? ` · ${anchorStop.notes}` : ''}
                 </p>
@@ -128,7 +128,7 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
             </div>
 
             {alternatives.length === 0 ? (
-              <div className="rounded-2xl bg-[#F8F5F1] border border-dashed border-[#D8DCEB] py-7 px-4 text-center">
+              <div className="rounded-2xl bg-[#F9F6F2] border border-dashed border-[#DDD5CC] py-7 px-4 text-center">
                 <p className="text-sm font-medium text-[#6E6C80]">
                   ยังไม่มีสถานที่สำรองในช่วงเวลานี้
                 </p>
@@ -220,7 +220,7 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
                 onClose();
                 onAddAlternative(anchorStop);
               }}
-              className="w-full min-h-[48px] rounded-2xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full h-[40px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>เพิ่มสถานที่สำรอง</span>

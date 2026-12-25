@@ -146,7 +146,7 @@ function createInfoWindowNode(
   topRow.style.color = '#64748b';
 
   const timeSpan = document.createElement('span');
-  timeSpan.style.fontFamily = '"JetBrains Mono", monospace';
+  timeSpan.style.fontFamily = '"Noto Sans Thai", "DM Sans", system-ui, sans-serif';
   timeSpan.textContent =
     stop.startTime === stop.endTime
       ? `Day ${stop.dayNumber} · ${stop.startTime}`
@@ -688,10 +688,10 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
   if (placeStops.length === 0) {
     return (
       <div className="p-6 sm:p-10 text-center bg-white">
-        <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-2.5">
+        <div className="w-10 h-10 rounded-xl bg-[#EDE7DF] text-[#6E6C80] flex items-center justify-center mx-auto mb-2.5">
           <MapPin className="w-5 h-5" />
         </div>
-        <h3 className="text-sm font-semibold text-slate-900">
+        <h3 className="text-sm font-semibold text-[#1A1D46]">
           {selectedDay === 'all'
             ? 'No places on the map yet'
             : `No places planned for Day ${selectedDay}`}
@@ -708,13 +708,13 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
   return (
     <div className="p-2.5 sm:p-4 space-y-3 bg-white">
       {/* Header Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E6C80]">
         <div className="flex items-center gap-2">
-          <Navigation className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-          <span className="font-semibold text-slate-900">
+          <Navigation className="w-3.5 h-3.5 text-[#1A1D46] shrink-0" />
+          <span className="font-semibold text-[#1A1D46]">
             {selectedDay === 'all' ? 'Full Trip Map' : `Day ${selectedDay} Map`}
           </span>
-          <span className="text-slate-400">·</span>
+          <span className="text-[#9A94A3]">·</span>
           <span>
             {plottedStops.length} {plottedStops.length === 1 ? 'pin' : 'pins'}
             {unmappedStops.length > 0 ? ` (${unmappedStops.length} จุดไม่มีพิกัด)` : ''}
@@ -724,16 +724,16 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
 
       {/* Interactive Map Canvas */}
       {!GOOGLE_MAPS_API_KEY ? (
-        <div className="h-[260px] rounded-xl border border-slate-200 bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
-          <MapPin className="w-6 h-6 text-slate-400 mb-2" />
-          <p className="text-xs font-medium text-slate-700">
+        <div className="h-[260px] rounded-xl border border-[#E3DCD4] bg-[#F9F6F2] flex flex-col items-center justify-center p-6 text-center">
+          <MapPin className="w-6 h-6 text-[#9A94A3] mb-2" />
+          <p className="text-xs font-medium text-[#3B3B5E]">
             ยังไม่ได้ตั้งค่า Google Maps API Key สำหรับแผนที่
           </p>
         </div>
       ) : plottedStops.length === 0 ? (
-        <div className="h-[240px] rounded-xl border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
-          <MapPin className="w-6 h-6 text-slate-400 mb-2" />
-          <p className="text-xs font-semibold text-slate-800">
+        <div className="h-[240px] rounded-xl border border-dashed border-[#DDD5CC] bg-[#F9F6F2] flex flex-col items-center justify-center p-6 text-center">
+          <MapPin className="w-6 h-6 text-[#9A94A3] mb-2" />
+          <p className="text-xs font-semibold text-[#1A1D46]">
             สถานที่ใน{selectedDay === 'all' ? 'ทริปนี้' : `วันที่ ${selectedDay}`} ยังไม่มีพิกัดบนแผนที่
           </p>
         </div>
@@ -745,12 +745,12 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
           </p>
         </div>
       ) : !mapReady ? (
-        <div className="w-full h-[360px] sm:h-[460px] rounded-xl border border-slate-200 bg-slate-100 flex items-center justify-center text-xs text-slate-500">
+        <div className="w-full h-[360px] sm:h-[460px] rounded-xl border border-[#E3DCD4] bg-[#EDE7DF] flex items-center justify-center text-xs text-[#6E6C80]">
           กำลังโหลดแผนที่…
         </div>
       ) : (
         <MapCanvasBoundary>
-          <div className="w-full h-[360px] sm:h-[460px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100 relative">
+          <div className="w-full h-[360px] sm:h-[460px] rounded-xl overflow-hidden border border-[#E3DCD4] bg-[#EDE7DF] relative">
             <GoogleMap
               mapId="DEMO_MAP_ID"
               defaultCenter={defaultCenter}
@@ -780,7 +780,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
 
       {/* Chronological Stop Strip for Quick Pin Selection & Missing Coords */}
       <div className="space-y-1.5">
-        <div className="text-[11px] font-medium text-slate-500">
+        <div className="text-[11px] font-medium text-[#6E6C80]">
           จุดแวะพัก
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -800,10 +800,10 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                 key={stop.id}
                 className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border transition-colors ${
                   isSelected
-                    ? 'border-blue-500 bg-blue-50/70'
+                    ? 'border-[#D5B0B0] bg-[#F1E3E3]/55'
                     : isBackup
                       ? 'border-amber-200/80 bg-amber-50/40 hover:bg-amber-50/70'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                      : 'border-[#E3DCD4] bg-white hover:bg-[#F9F6F2]'
                 }`}
               >
                 <button
@@ -820,7 +820,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                     style={hasPin && !isBackup ? { backgroundColor: badgeBg } : undefined}
                     className={`w-6 h-6 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 ${
                       !hasPin
-                        ? 'bg-slate-100 text-slate-400 border border-slate-200'
+                        ? 'bg-[#EDE7DF] text-[#9A94A3] border border-[#E3DCD4]'
                         : isBackup
                           ? 'bg-amber-50 text-amber-800 border border-dashed border-amber-400 text-[10px]'
                           : 'text-white'
@@ -829,11 +829,11 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                     {!hasPin ? '—' : isBackup ? 'Alt' : mainNum ?? plottedIdx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-slate-900 truncate">
+                    <div className="text-xs font-semibold text-[#1A1D46] truncate">
                       {stop.placeName}
                     </div>
-                    <div className="text-[11px] text-slate-500 flex items-center gap-1.5 truncate font-mono">
-                      <Clock className="w-3 h-3 shrink-0 text-slate-400" />
+                    <div className="text-[11px] text-[#6E6C80] flex items-center gap-1.5 truncate font-mono">
+                      <Clock className="w-3 h-3 shrink-0 text-[#9A94A3]" />
                       <span>
                         {selectedDay === 'all' ? `D${stop.dayNumber} · ` : ''}
                         {stop.startTime}
@@ -878,7 +878,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                       rel="noopener noreferrer"
                       title="เปิดใน Google Maps"
                       aria-label={`เปิด ${stop.placeName} ใน Google Maps`}
-                      className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
+                      className="p-1.5 text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F1E3E3] rounded-md transition-colors"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
@@ -889,7 +889,7 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                       onClick={() => onEditStop(stop)}
                       title="แก้ไขสถานที่"
                       aria-label={`แก้ไข ${stop.placeName}`}
-                      className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                      className="p-1.5 text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#EDE7DF] rounded-md transition-colors"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>

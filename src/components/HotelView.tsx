@@ -421,7 +421,7 @@ export const HotelView: React.FC<HotelViewProps> = ({
                 </div>
 
                 {group.notes.length > 0 && (
-                  <p className="text-xs text-[#3B3B5E] bg-[#F4F0EB] rounded-xl px-3 py-2 line-clamp-2">
+                  <p className="text-xs text-[#3B3B5E] bg-[#F9F6F2] rounded-xl px-3 py-2 line-clamp-2">
                     {group.notes.join(' · ')}
                   </p>
                 )}

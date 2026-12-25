@@ -208,20 +208,36 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   };
 
   const openEditExpense = (expense: TripExpense) => {
+    const allowedSet = new Set(tripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean));
+    const hasRoster = allowedSet.size > 0;
+    const safePaidBy =
+      expense.paidBy && (!hasRoster || allowedSet.has(expense.paidBy.trim().toLowerCase()))
+        ? expense.paidBy
+        : '';
+    const filteredSplit = Array.isArray(expense.splitMembers)
+      ? expense.splitMembers.filter((m) => m.trim() && (!hasRoster || allowedSet.has(m.trim().toLowerCase())))
+      : [];
+    const safeMethod = expense.splitMethod || 'equal';
+    const nextSplitMembers =
+      filteredSplit.length > 0
+        ? filteredSplit
+        : safeMethod === 'selected' && Array.isArray(expense.splitMembers) && expense.splitMembers.length > 0
+          ? []
+          : tripMembers;
+    const safeCustomSplits = (expense.customSplits || []).filter(
+      (entry) => entry.name.trim() && (!hasRoster || allowedSet.has(entry.name.trim().toLowerCase()))
+    );
+
     setEditingExpense(expense);
     setTitle(expense.title);
     setAmountInput(String(expense.amount));
     setCategory(expense.category);
     setCurrency(expense.currency);
     setDayNumber(expense.dayNumber || 0);
-    setPaidBy(expense.paidBy || '');
-    setSplitMethod(expense.splitMethod || 'equal');
-    setSplitMembers(
-      expense.splitMembers && expense.splitMembers.length > 0
-        ? expense.splitMembers
-        : tripMembers
-    );
-    setCustomSplits(expense.customSplits || []);
+    setPaidBy(safePaidBy);
+    setSplitMethod(safeMethod);
+    setSplitMembers(nextSplitMembers);
+    setCustomSplits(safeCustomSplits);
     setNotes(expense.notes || '');
     setFormError('');
     setExpenseModalOpen(true);
@@ -296,13 +312,14 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
         activeCurrency,
         cleaned,
         renameMap,
-        expenses
+        expenses,
+        localSettledKeys
       );
       setExtraMembers([]);
       setMembersModalOpen(false);
       onNotify(
         updatedCount > 0
-          ? `บันทึกและอัปเดตชื่อใน ${updatedCount} รายการแล้ว`
+          ? `บันทึกและอัปเดตสมาชิกใน ${updatedCount} รายการแล้ว`
           : `บันทึกสมาชิก ${cleaned.length} คนแล้ว`
       );
     } catch {
@@ -695,7 +712,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
           {savedMemberList.map((memberName, idx) => (
             <span
               key={`${memberName}-${idx}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] text-xs font-medium text-[#1A1D46]"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] text-xs font-medium text-[#1A1D46]"
             >
               <span className="w-4 h-4 rounded-full bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                 {idx + 1}
@@ -831,7 +848,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 return (
                   <div
                     key={member.name}
-                    className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F4F0EB] px-3 py-2"
+                    className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F9F6F2] px-3 py-2"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-[#1A1D46] truncate">{member.name}</p>
@@ -971,7 +988,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
           className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             filterCategory === 'all'
               ? 'bg-[#1A1D46] text-white shadow-xs'
-              : 'bg-white border border-[#E3DCD4] text-[#3B3B5E] hover:bg-[#F4F0EB]'
+              : 'bg-white border border-[#E3DCD4] text-[#3B3B5E] hover:bg-[#F9F6F2]'
           }`}
         >
           ทั้งหมด
@@ -988,7 +1005,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
                 active
                   ? `${meta.chipBg} ${meta.chipText} ring-2 ring-inset ring-current/25`
-                  : 'bg-white border border-[#E3DCD4] text-[#3B3B5E] hover:bg-[#F4F0EB]'
+                  : 'bg-white border border-[#E3DCD4] text-[#3B3B5E] hover:bg-[#F9F6F2]'
               }`}
             >
               <span>{meta.label}</span>
@@ -1024,11 +1041,19 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
           {filteredExpenses.map((expense) => {
             const meta = EXPENSE_CATEGORY_META[expense.category] || EXPENSE_CATEGORY_META.other;
             const Icon = CATEGORY_ICON_MAP[expense.category] || Sparkles;
-            const splitBadge = getExpenseSplitBadgeText(expense);
+            const allowedSet =
+              savedMemberList.length > 0
+                ? new Set(savedMemberList.map((m) => m.trim().toLowerCase()).filter(Boolean))
+                : null;
+            const splitBadge = getExpenseSplitBadgeText(expense, savedMemberList);
+            const displayPaidBy =
+              expense.paidBy && (!allowedSet || allowedSet.has(expense.paidBy.trim().toLowerCase()))
+                ? expense.paidBy
+                : '';
             const metaParts = [
               expense.dayNumber > 0 ? `วันที่ ${expense.dayNumber}` : 'ทั้งทริป',
               meta.label,
-              expense.paidBy || '',
+              displayPaidBy,
             ].filter(Boolean);
 
             return (
@@ -1114,7 +1139,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   placeholder="ราเมง, ตั๋วรถไฟ, ที่พัก..."
                   maxLength={120}
                   required
-                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                 />
               </div>
 
@@ -1132,7 +1157,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                     onChange={(e) => setAmountInput(e.target.value)}
                     placeholder="0"
                     required
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                   />
                 </div>
                 <div>
@@ -1142,7 +1167,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value as BudgetCurrency)}
-                    className="w-full h-[38px] box-border px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                   >
                     {CURRENCY_ORDER.map((c) => (
                       <option key={c} value={c}>
@@ -1170,7 +1195,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                         className={`min-h-[36px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                           active
                             ? `${meta.chipBg} ${meta.chipText} ring-2 ring-inset ring-current/30`
-                            : 'bg-[#F4F0EB] text-[#3B3B5E] hover:bg-[#ECEFF7]'
+                            : 'bg-[#F9F6F2] text-[#3B3B5E] hover:bg-[#EDE7DF]'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -1186,7 +1211,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 <select
                   value={dayNumber}
                   onChange={(e) => setDayNumber(Number(e.target.value))}
-                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                 >
                   <option value={0}>ทั้งทริป</option>
                   {Array.from({ length: trip.dayCount }, (_, i) => i + 1).map((d) => (
@@ -1198,7 +1223,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </div>
 
               {parsedAmountPreview > 0 && (
-                <div className="rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] p-3">
+                <div className="rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] p-3">
                   <ExpenseSplitEditor
                     amount={parsedAmountPreview}
                     currency={currency}
@@ -1224,7 +1249,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   onChange={(e) => setNotes(e.target.value)}
                   maxLength={300}
                   placeholder="ไม่บังคับ"
-                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                 />
               </div>
 
@@ -1236,7 +1261,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                     type="button"
                     disabled={deleting}
                     onClick={handleDeleteExpense}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                    className="h-[40px] px-3.5 rounded-xl bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                     aria-label="ลบค่าใช้จ่าย"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -1245,7 +1270,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="flex-1 h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
                   {saving ? 'กำลังบันทึก...' : 'บันทึก'}
@@ -1290,7 +1315,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                     value={draftTarget}
                     onChange={(e) => setDraftTarget(e.target.value)}
                     placeholder="30000"
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                   />
                 </div>
                 <div>
@@ -1300,7 +1325,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                   <select
                     value={draftCurrency}
                     onChange={(e) => setDraftCurrency(e.target.value as BudgetCurrency)}
-                    className="w-full h-[38px] box-border px-2.5 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-semibold text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                   >
                     {CURRENCY_ORDER.map((c) => (
                       <option key={c} value={c}>
@@ -1314,7 +1339,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <button
                 type="submit"
                 disabled={savingTarget}
-                className="w-full min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="w-full h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Check className="w-4 h-4" />
                 {savingTarget ? 'กำลังบันทึก...' : 'บันทึกงบ'}
@@ -1344,7 +1369,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               </button>
             </div>
             <form onSubmit={handleSaveMembers} className="p-4 space-y-3 overflow-y-auto">
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F4F0EB] border border-[#E3DCD4] px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] px-3.5 py-2.5">
                 <span className="text-xs font-semibold text-[#1A1D46]">จำนวนคน</span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1388,7 +1413,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
                       }}
                       placeholder={`คนที่ ${idx + 1}`}
                       maxLength={80}
-                      className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-sm text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                      className="flex-1 h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                     />
                     {draftMembers.length > 1 && (
                       <button
@@ -1409,7 +1434,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               <button
                 type="submit"
                 disabled={savingMembers}
-                className="w-full min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="w-full h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Check className="w-4 h-4" />
                 {savingMembers ? 'กำลังบันทึก...' : 'บันทึกสมาชิก'}

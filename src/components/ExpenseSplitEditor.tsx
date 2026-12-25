@@ -143,7 +143,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
             <button
               type="button"
               onClick={() => setShowAddInput(true)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A1D46] hover:text-[#3E51C2] cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A1D46] hover:text-[#3B3B5E] cursor-pointer"
             >
               <UserPlus className="w-3 h-3" />
               <span>เพิ่มคน</span>
@@ -173,7 +173,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
             <button
               type="button"
               onClick={() => setShowAddInput(true)}
-              className="min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold bg-white border border-dashed border-[#B7C0E8] text-[#1A1D46] inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold bg-white border border-dashed border-[#D5B0B0] text-[#1A1D46] inline-flex items-center gap-1 cursor-pointer"
             >
               <Plus className="w-3 h-3" />
               <span>เพิ่มชื่อคนในทริป</span>
@@ -196,12 +196,12 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
               maxLength={80}
               autoFocus
               placeholder="เช่น แฟน, บอส, มิน"
-              className="flex-1 min-w-0 h-[38px] box-border px-2.5 text-[13px] bg-white border border-[#D4DAF2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+              className="flex-1 min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
             />
             <button
               type="button"
               onClick={handleAddPerson}
-              className="h-[38px] px-3 rounded-lg bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shrink-0 cursor-pointer"
+              className="h-[38px] px-3 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shrink-0 cursor-pointer"
             >
               เพิ่ม
             </button>
@@ -211,7 +211,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                 setNewMemberName('');
                 setShowAddInput(false);
               }}
-              className="w-[38px] h-[38px] rounded-lg bg-white border border-[#DDD5CC] text-[#6E6C80] flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-[38px] h-[38px] rounded-xl bg-white border border-[#DDD5CC] text-[#6E6C80] flex items-center justify-center shrink-0 cursor-pointer"
               aria-label="ยกเลิก"
             >
               <X className="w-3.5 h-3.5" />
@@ -279,7 +279,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                   className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                     checked
                       ? 'bg-[#E5F6EE] text-[#17553B] border border-[#A5DDC2]'
-                      : 'bg-white text-[#6E6C80] border border-[#DDD5CC] hover:bg-[#F4F0EB]'
+                      : 'bg-white text-[#6E6C80] border border-[#DDD5CC] hover:bg-[#F9F6F2]'
                   }`}
                 >
                   {checked && <Check className="w-3 h-3 shrink-0" />}
@@ -323,7 +323,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                     onChange={(e) => setCustomAmountFor(name, e.target.value)}
                     placeholder="0"
                     aria-label={`จำนวนเงินของ ${name}`}
-                    className="w-24 h-[38px] box-border px-2.5 text-right text-[13px] font-semibold text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                    className="w-24 h-[38px] box-border px-3 text-right text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                   />
                 </div>
               );
@@ -333,7 +333,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
             <button
               type="button"
               onClick={fillEqualIntoCustom}
-              className="font-semibold text-[#1A1D46] hover:text-[#3E51C2] cursor-pointer"
+              className="font-semibold text-[#1A1D46] hover:text-[#3B3B5E] cursor-pointer"
             >
               แบ่งเท่าอัตโนมัติ
             </button>

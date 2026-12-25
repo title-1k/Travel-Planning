@@ -93,23 +93,38 @@ export function collectTripMemberNames(
 
 export function getExpenseShares(
   expense: Pick<TripExpense, 'amount' | 'splitMethod' | 'splitMembers' | 'customSplits'>,
-  fallbackMembers: string[]
+  fallbackMembers: string[],
+  allowedMembers?: string[]
 ): ExpenseSplitEntry[] {
   const total = Number(expense.amount) || 0;
   if (total <= 0) return [];
+
+  const allowedSet =
+    Array.isArray(allowedMembers) && allowedMembers.length > 0
+      ? new Set(allowedMembers.map((m) => m.trim().toLowerCase()).filter(Boolean))
+      : null;
+
+  const isAllowed = (raw: string) =>
+    !allowedSet || allowedSet.has(raw.trim().toLowerCase());
 
   const method: ExpenseSplitMethod = expense.splitMethod || 'equal';
 
   if (method === 'custom' && Array.isArray(expense.customSplits) && expense.customSplits.length > 0) {
     return expense.customSplits
-      .filter((e) => e.name.trim() && e.amount > 0)
+      .filter((e) => e.name.trim() && e.amount > 0 && isAllowed(e.name))
       .map((e) => ({ name: e.name.trim(), amount: Math.round(e.amount * 100) / 100 }));
   }
 
+  const rawSplitMembers = Array.isArray(expense.splitMembers)
+    ? expense.splitMembers.map((m) => m.trim()).filter((m) => m && isAllowed(m))
+    : [];
+
   const members =
-    Array.isArray(expense.splitMembers) && expense.splitMembers.length > 0
-      ? expense.splitMembers.map((m) => m.trim()).filter(Boolean)
-      : fallbackMembers.map((m) => m.trim()).filter(Boolean);
+    rawSplitMembers.length > 0
+      ? rawSplitMembers
+      : method === 'selected' && Array.isArray(expense.splitMembers) && expense.splitMembers.length > 0
+        ? []
+        : fallbackMembers.map((m) => m.trim()).filter((m) => m && isAllowed(m));
 
   if (members.length === 0) return [];
   const perPerson = Math.round((total / members.length) * 100) / 100;
@@ -117,15 +132,27 @@ export function getExpenseShares(
 }
 
 export function getExpenseSplitBadgeText(
-  expense: Pick<TripExpense, 'amount' | 'splitMethod' | 'splitMembers' | 'customSplits'>
+  expense: Pick<TripExpense, 'amount' | 'splitMethod' | 'splitMembers' | 'customSplits'>,
+  allowedMembers?: string[]
 ): string {
   const method = expense.splitMethod;
   if (!method) return '';
+  const allowedSet =
+    Array.isArray(allowedMembers) && allowedMembers.length > 0
+      ? new Set(allowedMembers.map((m) => m.trim().toLowerCase()).filter(Boolean))
+      : null;
+  const isAllowed = (raw: string) =>
+    !allowedSet || allowedSet.has(raw.trim().toLowerCase());
+
   if (method === 'custom') {
-    const count = (expense.customSplits || []).filter((e) => e.amount > 0).length;
+    const count = (expense.customSplits || []).filter(
+      (e) => e.amount > 0 && e.name.trim() && isAllowed(e.name)
+    ).length;
     return count > 0 ? `กำหนดเอง ${count} คน` : 'กำหนดเอง';
   }
-  const count = (expense.splitMembers || []).length;
+  const count = (expense.splitMembers || []).filter(
+    (m) => m.trim() && isAllowed(m)
+  ).length;
   if (method === 'selected') {
     return count > 0 ? `เฉพาะ ${count} คน` : 'หารเฉพาะบางคน';
   }
@@ -144,11 +171,16 @@ export function computeMemberSettlements(
   tripMembers: string[]
 ): MemberSettlementSummary[] {
   const map = new Map<string, { name: string; paid: number; share: number }>();
+  const allowedSet =
+    tripMembers.length > 0
+      ? new Set(tripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean))
+      : null;
 
   const ensure = (rawName: string) => {
     const clean = rawName.trim();
     if (!clean) return null;
     const key = clean.toLowerCase();
+    if (allowedSet && !allowedSet.has(key)) return null;
     let entry = map.get(key);
     if (!entry) {
       entry = { name: clean, paid: 0, share: 0 };
@@ -166,7 +198,13 @@ export function computeMemberSettlements(
       if (payer) payer.paid += amount;
     }
 
-    const shares = getExpenseShares(exp, tripMembers.length > 0 ? tripMembers : exp.paidBy ? [exp.paidBy] : []);
+    const fallback =
+      tripMembers.length > 0
+        ? tripMembers
+        : exp.paidBy
+          ? [exp.paidBy]
+          : [];
+    const shares = getExpenseShares(exp, fallback, tripMembers.length > 0 ? tripMembers : undefined);
     for (const s of shares) {
       const member = ensure(s.name);
       if (member) member.share += s.amount;

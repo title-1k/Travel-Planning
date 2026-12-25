@@ -3588,7 +3588,8 @@ export async function saveTripMembersAndRenameExpenses(
   currency: BudgetCurrency,
   memberNames: string[],
   renameMap: Record<string, string>,
-  expenses: TripExpense[]
+  expenses: TripExpense[],
+  currentSettledKeys?: string[]
 ): Promise<number> {
   const path = `trips/${tripId}/budgetSettings/default`;
   const safeTarget = Number.isFinite(targetAmount)
@@ -3598,64 +3599,100 @@ export async function saveTripMembersAndRenameExpenses(
     ? currency
     : 'THB';
   const safeMembers = sanitizeSplitMembers(memberNames);
+  const safeMemberKeySet = new Set(safeMembers.map((m) => m.toLowerCase()));
 
   const normalizedRenameMap: Record<string, string> = {};
   for (const [oldKey, newName] of Object.entries(renameMap)) {
     const cleanOld = oldKey.trim().toLowerCase();
     const cleanNew = clampString((newName || '').trim(), 80);
-    if (cleanOld && cleanNew && cleanOld !== cleanNew.toLowerCase()) {
-      normalizedRenameMap[cleanOld] = cleanNew;
-    } else if (cleanOld && cleanNew && cleanOld === cleanNew.toLowerCase()) {
-      // Allow casing-only rename (e.g. "title" -> "Title")
+    if (cleanOld && cleanNew) {
       normalizedRenameMap[cleanOld] = cleanNew;
     }
   }
 
-  const hasRenames = Object.keys(normalizedRenameMap).length > 0;
-  const batch = writeBatch(db);
-  batch.set(
-    doc(db, 'trips', tripId, 'budgetSettings', 'default'),
-    {
-      tripId,
-      targetAmount: safeTarget,
-      currency: safeCurrency,
-      memberNames: safeMembers,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
+  const mapName = (raw: string): { value: string; changed: boolean } => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return { value: '', changed: false };
+    const mapped = normalizedRenameMap[trimmed.toLowerCase()];
+    if (mapped && mapped !== trimmed) {
+      return { value: mapped, changed: true };
+    }
+    return { value: trimmed, changed: false };
+  };
 
-  let updatedExpenseCount = 0;
+  const budgetPayload: Record<string, unknown> = {
+    tripId,
+    targetAmount: safeTarget,
+    currency: safeCurrency,
+    memberNames: safeMembers,
+    updatedAt: serverTimestamp(),
+  };
 
-  if (hasRenames && expenses.length > 0) {
-    const mapName = (raw: string): { value: string; changed: boolean } => {
-      const trimmed = (raw || '').trim();
-      if (!trimmed) return { value: trimmed, changed: false };
-      const mapped = normalizedRenameMap[trimmed.toLowerCase()];
-      if (mapped && mapped !== trimmed) {
-        return { value: mapped, changed: true };
-      }
-      return { value: trimmed, changed: false };
-    };
+  // Prune any settled transfer keys referencing deleted or renamed members
+  if (Array.isArray(currentSettledKeys)) {
+    const renamedOldKeys = new Set(
+      Object.entries(normalizedRenameMap)
+        .filter(([oldKey, newName]) => oldKey !== newName.toLowerCase())
+        .map(([oldKey]) => oldKey)
+    );
+    const nextSettledKeys = currentSettledKeys
+      .map((k) => clampString((k || '').trim(), 160))
+      .filter((k) => {
+        if (!k) return false;
+        const parts = k.split('|');
+        if (parts.length < 2) return false;
+        const fromKey = parts[0].trim().toLowerCase();
+        const toKey = parts[1].trim().toLowerCase();
+        if (renamedOldKeys.has(fromKey) || renamedOldKeys.has(toKey)) return false;
+        if (safeMemberKeySet.size > 0) {
+          return safeMemberKeySet.has(fromKey) && safeMemberKeySet.has(toKey);
+        }
+        return true;
+      })
+      .slice(0, 12);
+    budgetPayload.settledKeys = nextSettledKeys;
+  }
 
+  const expenseUpdates: Array<{ id: string; data: Record<string, unknown> }> = [];
+
+  if (expenses.length > 0) {
     for (const exp of expenses) {
       if (!ID_PATTERN.test(exp.id)) continue;
       let changed = false;
 
       const paidRes = mapName(exp.paidBy || '');
+      let nextPaidBy = paidRes.value;
       if (paidRes.changed) changed = true;
+      if (
+        nextPaidBy &&
+        safeMemberKeySet.size > 0 &&
+        !safeMemberKeySet.has(nextPaidBy.toLowerCase())
+      ) {
+        nextPaidBy = '';
+        changed = true;
+      }
 
       let nextSplitMembers: string[] | undefined;
       if (Array.isArray(exp.splitMembers) && exp.splitMembers.length > 0) {
         let listChanged = false;
-        const mappedList = exp.splitMembers.map((m) => {
+        const kept: string[] = [];
+        for (const m of exp.splitMembers) {
           const r = mapName(m);
           if (r.changed) listChanged = true;
-          return r.value;
-        });
+          const clean = r.value.trim();
+          if (!clean) {
+            listChanged = true;
+            continue;
+          }
+          if (safeMemberKeySet.size > 0 && !safeMemberKeySet.has(clean.toLowerCase())) {
+            listChanged = true;
+            continue;
+          }
+          kept.push(clean);
+        }
         if (listChanged) {
           changed = true;
-          nextSplitMembers = sanitizeSplitMembers(mappedList);
+          nextSplitMembers = sanitizeSplitMembers(kept);
         }
       }
 
@@ -3666,13 +3703,19 @@ export async function saveTripMembersAndRenameExpenses(
         for (const entry of exp.customSplits) {
           const r = mapName(entry.name);
           if (r.changed) customChanged = true;
-          const key = r.value.toLowerCase();
+          const clean = r.value.trim();
+          const key = clean.toLowerCase();
+          if (!clean || (safeMemberKeySet.size > 0 && !safeMemberKeySet.has(key))) {
+            customChanged = true;
+            continue;
+          }
           const amt = Number(entry.amount) || 0;
           const existing = mergedAmounts.get(key);
           if (existing) {
+            customChanged = true;
             existing.amount = Math.round((existing.amount + amt) * 100) / 100;
           } else {
-            mergedAmounts.set(key, { name: r.value, amount: amt });
+            mergedAmounts.set(key, { name: clean, amount: amt });
           }
         }
         if (customChanged) {
@@ -3682,10 +3725,9 @@ export async function saveTripMembersAndRenameExpenses(
       }
 
       if (!changed) continue;
-      updatedExpenseCount += 1;
 
       const expenseUpdate: Record<string, unknown> = {
-        paidBy: clampString(paidRes.value, 80),
+        paidBy: clampString(nextPaidBy, 80),
         updatedAt: serverTimestamp(),
       };
       if (nextSplitMembers !== undefined) {
@@ -3694,13 +3736,35 @@ export async function saveTripMembersAndRenameExpenses(
       if (nextCustomSplits !== undefined) {
         expenseUpdate.customSplits = nextCustomSplits;
       }
-      batch.update(doc(db, 'trips', tripId, 'expenses', exp.id), expenseUpdate);
+      expenseUpdates.push({ id: exp.id, data: expenseUpdate });
     }
   }
 
+  // Commit budgetSettings + all affected expense updates atomically in one batch
+  // (splitting cleanly only if a trip ever exceeds Firestore's 500-op batch limit).
+  const MAX_BATCH_OPS = 450;
   try {
-    await batch.commit();
-    return updatedExpenseCount;
+    let batch = writeBatch(db);
+    let ops = 0;
+    batch.set(doc(db, 'trips', tripId, 'budgetSettings', 'default'), budgetPayload, {
+      merge: true,
+    });
+    ops += 1;
+
+    for (const upd of expenseUpdates) {
+      if (ops >= MAX_BATCH_OPS) {
+        await batch.commit();
+        batch = writeBatch(db);
+        ops = 0;
+      }
+      batch.update(doc(db, 'trips', tripId, 'expenses', upd.id), upd.data);
+      ops += 1;
+    }
+
+    if (ops > 0) {
+      await batch.commit();
+    }
+    return expenseUpdates.length;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

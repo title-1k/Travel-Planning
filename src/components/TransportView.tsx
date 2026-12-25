@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Calendar,
   Check,
   Clock,
+  Fuel,
   Luggage,
   Pencil,
   Plane,
@@ -13,20 +15,42 @@ import {
   X,
 } from 'lucide-react';
 import {
+  addTripExpense,
   addTripFlight,
+  deleteTripExpense,
   deleteTripFlight,
   updateTripFlight,
 } from '../services/tripService';
-import type { Trip, TripFlight } from '../types/trip';
+import { formatMoneyShort } from '../lib/expenseSplit';
+import { CalendarDateModal, formatThaiShortDate } from './CalendarDatePicker';
+import { TimeWheelModal } from './IosWheelPicker';
+import type {
+  BudgetCurrency,
+  Trip,
+  TripBudgetSettings,
+  TripExpense,
+  TripFlight,
+} from '../types/trip';
 
 interface TransportViewProps {
   trip: Trip;
   flights: TripFlight[];
+  expenses: TripExpense[];
+  budgetSettings: TripBudgetSettings | null;
   currentUserUid: string;
+  currentUserName: string;
   canEdit: boolean;
   addFlightSignal: number;
   onNotify: (msg: string) => void;
 }
+
+const FUEL_CURRENCIES: BudgetCurrency[] = ['THB', 'JPY', 'USD', 'EUR', 'GBP', 'KRW', 'SGD'];
+
+const INPUT_CLASS =
+  'w-full h-[38px] box-border px-3 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white';
+
+const PICKER_BTN_CLASS =
+  'w-full min-w-0 h-[38px] box-border px-2.5 inline-flex items-center justify-center gap-1.5 text-[13px] font-normal font-sans bg-white border border-[#DDD5CC] rounded-xl hover:border-[#D5B0B0] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] transition-colors cursor-pointer';
 
 function formatFlightDateShort(dateStr: string): string {
   if (!dateStr) return '';
@@ -42,11 +66,19 @@ function formatFlightDateShort(dateStr: string): string {
 export const TransportView: React.FC<TransportViewProps> = ({
   trip,
   flights,
+  expenses,
+  budgetSettings,
   currentUserUid,
+  currentUserName,
   canEdit,
   addFlightSignal,
   onNotify,
 }) => {
+  const defaultCurrency: BudgetCurrency =
+    budgetSettings?.currency && FUEL_CURRENCIES.includes(budgetSettings.currency)
+      ? budgetSettings.currency
+      : 'THB';
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingFlight, setEditingFlight] = useState<TripFlight | null>(null);
 
@@ -66,6 +98,45 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formError, setFormError] = useState('');
+
+  // Custom in-app date/time picker modals
+  const [datePickerMode, setDatePickerMode] = useState<'start' | 'end' | null>(null);
+  const [timePickerField, setTimePickerField] = useState<'depart' | 'arrive' | null>(null);
+
+  // Manual fuel cost tracker state
+  const [fuelTitle, setFuelTitle] = useState('');
+  const [fuelAmount, setFuelAmount] = useState('');
+  const [fuelCurrency, setFuelCurrency] = useState<BudgetCurrency>(defaultCurrency);
+  const [fuelDay, setFuelDay] = useState<number>(0);
+  const [fuelNotes, setFuelNotes] = useState('');
+  const [fuelError, setFuelError] = useState('');
+  const [fuelSaving, setFuelSaving] = useState(false);
+  const [deletingFuelId, setDeletingFuelId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFuelTitle('');
+    setFuelAmount('');
+    setFuelCurrency(defaultCurrency);
+    setFuelDay(0);
+    setFuelNotes('');
+    setFuelError('');
+  }, [trip.id, defaultCurrency]);
+
+  const savedFuelExpenses = useMemo(
+    () =>
+      expenses.filter(
+        (exp) => exp.category === 'transit' && /น้ำมัน|fuel/i.test(exp.title || '')
+      ),
+    [expenses]
+  );
+
+  const fuelTotalsByCurrency = useMemo(() => {
+    const map = new Map<BudgetCurrency, number>();
+    for (const exp of savedFuelExpenses) {
+      map.set(exp.currency, (map.get(exp.currency) || 0) + (exp.amount || 0));
+    }
+    return Array.from(map.entries());
+  }, [savedFuelExpenses]);
 
   const openNewFlight = () => {
     setEditingFlight(null);
@@ -169,16 +240,72 @@ export const TransportView: React.FC<TransportViewProps> = ({
     }
   };
 
+  const handleAddFuelExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit || fuelSaving) return;
+
+    const parsedAmount = Number(fuelAmount.replace(/,/g, '').trim());
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setFuelError('กรุณากรอกจำนวนเงินค่าน้ำมันที่มากกว่า 0');
+      return;
+    }
+
+    const rawTitle = fuelTitle.trim();
+    const safeTitle = !rawTitle
+      ? 'ค่าน้ำมันทริป'
+      : /น้ำมัน|fuel/i.test(rawTitle)
+        ? rawTitle
+        : `ค่าน้ำมัน · ${rawTitle}`;
+
+    setFuelSaving(true);
+    setFuelError('');
+    try {
+      await addTripExpense(trip.id, currentUserUid, {
+        title: safeTitle,
+        amount: Math.round(parsedAmount * 100) / 100,
+        currency: fuelCurrency,
+        category: 'transit',
+        dayNumber: fuelDay,
+        paidBy: currentUserName || '',
+        notes: fuelNotes.trim(),
+      });
+      setFuelTitle('');
+      setFuelAmount('');
+      setFuelNotes('');
+      onNotify('เพิ่มค่าน้ำมันแล้ว');
+    } catch (err) {
+      setFuelError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกค่าน้ำมันได้');
+    } finally {
+      setFuelSaving(false);
+    }
+  };
+
+  const handleDeleteFuelExpense = async (expenseId: string) => {
+    if (!canEdit || deletingFuelId) return;
+    setDeletingFuelId(expenseId);
+    try {
+      await deleteTripExpense(trip.id, expenseId);
+      onNotify('ลบรายการค่าน้ำมันแล้ว');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'ไม่สามารถลบรายการได้');
+    } finally {
+      setDeletingFuelId(null);
+    }
+  };
+
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl bg-[#E7F6F9]/85 border border-[#C5E8EF] px-3.5 py-3 sm:px-4 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
+      {/* Flights Header */}
+      <div className="rounded-2xl bg-[#F1E3E3]/70 border border-[#E3CECE] px-3.5 py-3 sm:px-4 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-white text-[#186073] flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-9 h-9 rounded-xl bg-white text-[#1A1D46] flex items-center justify-center shrink-0 shadow-xs border border-[#E3DCD4]">
             <Plane className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-[#114554] leading-tight">การเดินทาง & เที่ยวบิน</h2>
-            <p className="text-xs text-[#2A6F82] tabular-nums">
+            <h2 className="text-sm sm:text-base font-bold text-[#1A1D46] leading-tight">
+              การเดินทาง & เที่ยวบิน
+            </h2>
+            <p className="text-xs text-[#3B3B5E] tabular-nums">
               {flights.length} เที่ยวบิน
             </p>
           </div>
@@ -188,17 +315,18 @@ export const TransportView: React.FC<TransportViewProps> = ({
           <button
             type="button"
             onClick={openNewFlight}
-            className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-xl bg-[#186073] hover:bg-[#134E5E] text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 h-[38px] px-3.5 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>เพิ่มเที่ยวบิน</span>
           </button>
         )}
       </div>
 
+      {/* Flights List / Empty */}
       {flights.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-[#E3DCD4] px-5 py-10 text-center">
-          <div className="w-11 h-11 mx-auto rounded-xl bg-[#E7F6F9] text-[#186073] flex items-center justify-center mb-2.5">
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] px-5 py-9 text-center">
+          <div className="w-11 h-11 mx-auto rounded-xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center mb-2.5">
             <Plane className="w-5 h-5" />
           </div>
           <p className="text-sm font-semibold text-[#1A1D46]">ยังไม่มีข้อมูลเที่ยวบิน</p>
@@ -206,9 +334,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
             <button
               type="button"
               onClick={openNewFlight}
-              className="mt-3 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              className="mt-3 inline-flex items-center gap-1.5 h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
               เพิ่มเที่ยวบิน
             </button>
           )}
@@ -226,22 +354,22 @@ export const TransportView: React.FC<TransportViewProps> = ({
               <article
                 key={flight.id}
                 onClick={() => canEdit && openEditFlight(flight)}
-                className={`rounded-2xl bg-white border border-[#E0EAF0] p-3.5 shadow-[0_2px_10px_rgba(24,96,115,0.05)] flex flex-col gap-2.5 ${
-                  canEdit ? 'cursor-pointer hover:border-[#9AD3DF] transition-colors' : ''
+                className={`rounded-2xl bg-white border border-[#E3DCD4] p-3.5 shadow-[0_2px_10px_rgba(26,29,70,0.05)] flex flex-col gap-2.5 ${
+                  canEdit ? 'cursor-pointer hover:border-[#D5B0B0] transition-colors' : ''
                 }`}
               >
                 {/* Header */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-[#E7F6F9] text-[#186073] flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center shrink-0">
                       <Plane className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#114554] font-mono tracking-wide truncate">
+                      <p className="text-sm font-bold text-[#1A1D46] tracking-wide truncate tabular-nums">
                         {flight.flightNumber}
                       </p>
                       {flight.airline && (
-                        <p className="text-[11px] font-medium text-[#5A7580] truncate">
+                        <p className="text-[11px] font-medium text-[#6E6C80] truncate">
                           {flight.airline}
                         </p>
                       )}
@@ -254,7 +382,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                         e.stopPropagation();
                         openEditFlight(flight);
                       }}
-                      className="w-8 h-8 rounded-lg bg-[#F2F6F8] hover:bg-[#E2EFF3] text-[#45636E] flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-[#F9F6F2] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0 cursor-pointer"
                       aria-label={`แก้ไข ${flight.flightNumber}`}
                     >
                       <Pencil className="w-3.5 h-3.5" />
@@ -263,72 +391,72 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 </div>
 
                 {/* Boarding Pass Route */}
-                <div className="rounded-xl bg-[#F4FAFC] border border-[#DCECF1] p-2.5 space-y-1">
-                  <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-1.5 text-[10px] font-semibold text-[#60828E]">
+                <div className="rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] p-2.5 space-y-1">
+                  <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-1.5 text-[10px] font-semibold text-[#6E6C80]">
                     <span>ออกจาก</span>
                     <span aria-hidden="true" />
                     <span className="text-right">ถึง</span>
                   </div>
 
                   <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-1.5">
-                    <p className="text-xs sm:text-sm font-bold text-[#173A46] leading-snug truncate">
+                    <p className="text-xs sm:text-sm font-bold text-[#1A1D46] leading-snug truncate">
                       {flight.fromAirport || '—'}
                     </p>
-                    <div className="flex items-center justify-center text-[#5BA8BA]">
+                    <div className="flex items-center justify-center text-[#D5B0B0]">
                       <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </div>
-                    <p className="text-xs sm:text-sm font-bold text-[#173A46] leading-snug text-right truncate">
+                    <p className="text-xs sm:text-sm font-bold text-[#1A1D46] leading-snug text-right truncate">
                       {flight.toAirport || '—'}
                     </p>
                   </div>
 
                   {(flight.departTime || flight.arriveTime) && (
-                    <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-1.5 text-[11px] text-[#114554] tabular-nums pt-0.5">
-                      <p className="font-mono font-bold flex items-center gap-1 min-w-0 truncate">
+                    <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-1.5 text-[11px] text-[#1A1D46] tabular-nums pt-0.5">
+                      <p className="font-semibold flex items-center gap-1 min-w-0 truncate">
                         {flight.departTime ? (
                           <>
-                            <Clock className="w-3 h-3 shrink-0 text-[#4F8D9E]" />
+                            <Clock className="w-3 h-3 shrink-0 text-[#3B3B5E]" />
                             <span>{flight.departTime}</span>
                           </>
                         ) : (
-                          <span className="text-[#9AB5BE]">—</span>
+                          <span className="text-[#9A94A3]">—</span>
                         )}
                       </p>
                       <span aria-hidden="true" />
-                      <p className="font-mono font-bold flex items-center justify-end gap-1 min-w-0 truncate">
+                      <p className="font-semibold flex items-center justify-end gap-1 min-w-0 truncate">
                         {flight.arriveTime ? (
                           <>
-                            <Clock className="w-3 h-3 shrink-0 text-[#4F8D9E]" />
+                            <Clock className="w-3 h-3 shrink-0 text-[#3B3B5E]" />
                             <span>{flight.arriveTime}</span>
                           </>
                         ) : (
-                          <span className="text-[#9AB5BE]">—</span>
+                          <span className="text-[#9A94A3]">—</span>
                         )}
                       </p>
                     </div>
                   )}
 
                   {(departDateStr || arriveDateStr) && (
-                    <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-1.5 text-[10px] text-[#476B77] tabular-nums">
+                    <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-1.5 text-[10px] text-[#3B3B5E] tabular-nums">
                       <p className="flex items-center gap-1 min-w-0 truncate">
                         {departDateStr ? (
                           <>
-                            <Calendar className="w-3 h-3 shrink-0 text-[#6998A6]" />
+                            <Calendar className="w-3 h-3 shrink-0 text-[#6E6C80]" />
                             <span className="truncate">{departDateStr}</span>
                           </>
                         ) : (
-                          <span className="text-[#9AB5BE]">—</span>
+                          <span className="text-[#9A94A3]">—</span>
                         )}
                       </p>
                       <span aria-hidden="true" />
                       <p className="flex items-center justify-end gap-1 min-w-0 truncate">
                         {arriveDateStr ? (
                           <>
-                            <Calendar className="w-3 h-3 shrink-0 text-[#6998A6]" />
+                            <Calendar className="w-3 h-3 shrink-0 text-[#6E6C80]" />
                             <span className="truncate">{arriveDateStr}</span>
                           </>
                         ) : (
-                          <span className="text-[#9AB5BE]">—</span>
+                          <span className="text-[#9A94A3]">—</span>
                         )}
                       </p>
                     </div>
@@ -339,13 +467,13 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 {hasDetails && (
                   <div className="flex flex-wrap gap-1">
                     {flight.bookingRef && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-semibold font-mono">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F1E3E3] text-[#3B3B5E] text-[10px] font-semibold tabular-nums">
                         <Ticket className="w-3 h-3 shrink-0" />
                         {flight.bookingRef}
                       </span>
                     )}
                     {flight.terminal && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#F1ECFF] text-[#4C328E] text-[10px] font-semibold">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#ECEAF2] text-[#3B3B5E] text-[10px] font-semibold">
                         Terminal {flight.terminal}
                       </span>
                     )}
@@ -364,7 +492,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 )}
 
                 {flight.notes && (
-                  <p className="text-xs text-[#3B3B5E] bg-[#F4F0EB] rounded-xl px-3 py-2 line-clamp-2">
+                  <p className="text-xs text-[#3B3B5E] bg-[#F9F6F2] rounded-xl px-3 py-2 line-clamp-2">
                     {flight.notes}
                   </p>
                 )}
@@ -374,227 +502,489 @@ export const TransportView: React.FC<TransportViewProps> = ({
         </div>
       )}
 
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
-          onClick={() => setModalOpen(false)}
-        >
-          <div
-            className="animate-sheet-up w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA]">
-              <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">
-                {editingFlight ? 'แก้ไขเที่ยวบิน' : 'เพิ่มเที่ยวบิน'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
-                aria-label="ปิด"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Manual Fuel Cost Tracker */}
+      <section className="rounded-2xl bg-white border border-[#E3DCD4] p-4 shadow-[0_2px_10px_rgba(26,29,70,0.04)] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center shrink-0">
+              <Fuel className="w-4 h-4" />
             </div>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[#1A1D46] leading-tight">
+                ค่าน้ำมันทริป
+              </h3>
+              <p className="text-[11px] text-[#6E6C80] tabular-nums">
+                {savedFuelExpenses.length > 0
+                  ? `${savedFuelExpenses.length} รายการ · ซิงค์กับงบทริป`
+                  : 'บันทึกรายการค่าน้ำมันของทริป'}
+              </p>
+            </div>
+          </div>
 
-            <form onSubmit={handleSave} className="p-4 space-y-3 overflow-y-auto">
-              <div className="grid grid-cols-[1fr_126px] gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    สายการบิน
-                  </label>
-                  <input
-                    type="text"
-                    value={airline}
-                    onChange={(e) => setAirline(e.target.value)}
-                    placeholder="Thai Airways, JAL..."
-                    maxLength={80}
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    เลขเที่ยวบิน *
-                  </label>
-                  <input
-                    type="text"
-                    value={flightNumber}
-                    onChange={(e) => setFlightNumber(e.target.value.toUpperCase())}
-                    placeholder="TG622"
-                    maxLength={24}
-                    required
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-mono font-bold text-[#1A1D46] uppercase focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
-                  />
-                </div>
-              </div>
+          {fuelTotalsByCurrency.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {fuelTotalsByCurrency.map(([cur, total]) => (
+                <span
+                  key={cur}
+                  className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] text-[12px] font-bold text-[#1A1D46] tabular-nums"
+                >
+                  รวม {formatMoneyShort(total, cur)}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    สนามบินต้นทาง
-                  </label>
-                  <input
-                    type="text"
-                    value={fromAirport}
-                    onChange={(e) => setFromAirport(e.target.value)}
-                    placeholder="BKK สุวรรณภูมิ"
-                    maxLength={60}
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    สนามบินปลายทาง
-                  </label>
-                  <input
-                    type="text"
-                    value={toAirport}
-                    onChange={(e) => setToAirport(e.target.value)}
-                    placeholder="KIX คันไซ"
-                    maxLength={60}
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-xl bg-[#F4FAFC] border border-[#DCECF1] p-3 space-y-2">
-                <p className="text-[11px] font-semibold text-[#186073]">ขาออก</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="date"
-                    value={departDate}
-                    onChange={(e) => {
-                      setDepartDate(e.target.value);
-                      if (!arriveDate) setArriveDate(e.target.value);
-                    }}
-                    aria-label="วันที่ขาออก"
-                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                  <input
-                    type="time"
-                    value={departTime}
-                    onChange={(e) => setDepartTime(e.target.value)}
-                    aria-label="เวลาขาออก"
-                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                </div>
-
-                <p className="text-[11px] font-semibold text-[#186073] pt-0.5">ขาเข้า / ถึงปลายทาง</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="date"
-                    value={arriveDate}
-                    onChange={(e) => setArriveDate(e.target.value)}
-                    aria-label="วันที่ถึง"
-                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                  <input
-                    type="time"
-                    value={arriveTime}
-                    onChange={(e) => setArriveTime(e.target.value)}
-                    aria-label="เวลาถึง"
-                    className="w-full min-w-0 max-w-full h-[38px] appearance-none box-border overflow-hidden px-2.5 rounded-lg bg-white border border-[#CEE4EA] text-[13px] font-mono text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    รหัสจอง (PNR)
-                  </label>
-                  <input
-                    type="text"
-                    value={bookingRef}
-                    onChange={(e) => setBookingRef(e.target.value.toUpperCase())}
-                    placeholder="ABC123"
-                    maxLength={40}
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] font-mono uppercase text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    Terminal
-                  </label>
-                  <input
-                    type="text"
-                    value={terminal}
-                    onChange={(e) => setTerminal(e.target.value)}
-                    placeholder="T1"
-                    maxLength={40}
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    ที่นั่ง
-                  </label>
-                  <input
-                    type="text"
-                    value={seat}
-                    onChange={(e) => setSeat(e.target.value)}
-                    placeholder="12A, 12B"
-                    maxLength={40}
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
-                    น้ำหนักกระเป๋า
-                  </label>
-                  <input
-                    type="text"
-                    value={baggage}
-                    onChange={(e) => setBaggage(e.target.value)}
-                    placeholder="20 กก."
-                    maxLength={80}
-                    className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                  />
-                </div>
-              </div>
-
+        {canEdit && (
+          <form onSubmit={(e) => void handleAddFuelExpense(e)} className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_132px_96px] gap-2">
               <div>
-                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">โน้ต</label>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                  รายการ
+                </label>
                 <input
                   type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  maxLength={400}
-                  placeholder="เกท, เคาน์เตอร์เช็คอิน, อาหารบนเครื่อง..."
-                  className="w-full h-[38px] box-border px-3 rounded-xl bg-[#F4F0EB] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                  value={fuelTitle}
+                  onChange={(e) => setFuelTitle(e.target.value)}
+                  maxLength={100}
+                  placeholder="เช่น ค่าน้ำมันขาไป, ปั๊ม ปตท."
+                  className={INPUT_CLASS}
                 />
               </div>
 
-              {formError && <p className="text-xs font-medium text-[#A12645]">{formError}</p>}
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                  จำนวนเงิน *
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={fuelAmount}
+                  onChange={(e) => {
+                    setFuelAmount(e.target.value);
+                    if (fuelError) setFuelError('');
+                  }}
+                  placeholder="0"
+                  required
+                  className={`${INPUT_CLASS} tabular-nums`}
+                />
+              </div>
 
-              <div className="flex items-center gap-2 pt-1 pb-safe">
-                {editingFlight && (
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={handleDelete}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] font-semibold inline-flex items-center justify-center shrink-0 cursor-pointer"
-                    aria-label="ลบเที่ยวบิน"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex-1 min-h-[42px] rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                  สกุลเงิน
+                </label>
+                <select
+                  value={fuelCurrency}
+                  onChange={(e) => setFuelCurrency(e.target.value as BudgetCurrency)}
+                  className={INPUT_CLASS}
                 >
-                  <Check className="w-4 h-4" />
-                  {saving ? 'กำลังบันทึก...' : 'บันทึก'}
+                  {FUEL_CURRENCIES.map((cur) => (
+                    <option key={cur} value={cur}>
+                      {cur}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr_auto] gap-2 items-end">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                  วัน
+                </label>
+                <select
+                  value={fuelDay}
+                  onChange={(e) => setFuelDay(Number(e.target.value))}
+                  className={INPUT_CLASS}
+                >
+                  <option value={0}>ทั้งทริป</option>
+                  {Array.from({ length: trip.dayCount }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={d}>
+                      วันที่ {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                  โน้ต (ไม่บังคับ)
+                </label>
+                <input
+                  type="text"
+                  value={fuelNotes}
+                  onChange={(e) => setFuelNotes(e.target.value)}
+                  maxLength={250}
+                  placeholder="เช่น เต็มถัง, แก๊สโซฮอล์ 95"
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={fuelSaving}
+                className="h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-45 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>{fuelSaving ? 'กำลังบันทึก...' : 'เพิ่มค่าน้ำมัน'}</span>
+              </button>
+            </div>
+
+            {fuelError && (
+              <p className="text-xs font-medium text-[#A12645]">{fuelError}</p>
+            )}
+          </form>
+        )}
+
+        {/* Saved Fuel Expenses */}
+        {savedFuelExpenses.length === 0 ? (
+          <div className="rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] px-3.5 py-4 text-center text-xs text-[#6E6C80]">
+            ยังไม่มีรายการค่าน้ำมันในทริปนี้
+          </div>
+        ) : (
+          <div className="divide-y divide-[#E9E2DA] rounded-xl border border-[#E3DCD4] overflow-hidden bg-white">
+            {savedFuelExpenses.map((exp) => (
+              <div
+                key={exp.id}
+                className="px-3 py-2.5 flex items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <p className="text-[13px] font-semibold text-[#1A1D46] truncate">
+                      {exp.title}
+                    </p>
+                    <span className="shrink-0 text-[10px] font-semibold text-[#3B3B5E] bg-[#F9F6F2] px-1.5 py-0.5 rounded-md">
+                      {exp.dayNumber > 0 ? `วันที่ ${exp.dayNumber}` : 'ทั้งทริป'}
+                    </span>
+                  </div>
+                  {exp.notes && (
+                    <p className="text-[11px] text-[#6E6C80] truncate">{exp.notes}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[13px] font-bold text-[#1A1D46] tabular-nums">
+                    {formatMoneyShort(exp.amount, exp.currency)}
+                  </span>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      disabled={deletingFuelId === exp.id}
+                      onClick={() => void handleDeleteFuelExpense(exp.id)}
+                      className="w-8 h-8 rounded-full bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer"
+                      aria-label={`ลบ ${exp.title}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Flight Create / Edit Modal */}
+      {modalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4"
+            onClick={() => setModalOpen(false)}
+          >
+            <div
+              className="animate-sheet-up w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-4 py-3 border-b border-[#E9E2DA] shrink-0">
+                <h3 className="text-sm sm:text-base font-bold text-[#1A1D46]">
+                  {editingFlight ? 'แก้ไขเที่ยวบิน' : 'เพิ่มเที่ยวบิน'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer"
+                  aria-label="ปิด"
+                >
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              <form
+                onSubmit={handleSave}
+                className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 overflow-y-auto overscroll-contain"
+              >
+                <div className="grid grid-cols-[1fr_126px] gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      สายการบิน
+                    </label>
+                    <input
+                      type="text"
+                      value={airline}
+                      onChange={(e) => setAirline(e.target.value)}
+                      placeholder="Thai Airways, JAL..."
+                      maxLength={80}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      เลขเที่ยวบิน *
+                    </label>
+                    <input
+                      type="text"
+                      value={flightNumber}
+                      onChange={(e) => setFlightNumber(e.target.value.toUpperCase())}
+                      placeholder="TG622"
+                      maxLength={24}
+                      required
+                      className={`${INPUT_CLASS} uppercase tabular-nums`}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      สนามบินต้นทาง
+                    </label>
+                    <input
+                      type="text"
+                      value={fromAirport}
+                      onChange={(e) => setFromAirport(e.target.value)}
+                      placeholder="BKK สุวรรณภูมิ"
+                      maxLength={60}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      สนามบินปลายทาง
+                    </label>
+                    <input
+                      type="text"
+                      value={toAirport}
+                      onChange={(e) => setToAirport(e.target.value)}
+                      placeholder="KIX คันไซ"
+                      maxLength={60}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                {/* Custom In-App Date & Time Pickers */}
+                <div className="rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-[#3B3B5E]">ขาออก</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDatePickerMode('start')}
+                      aria-label="เลือกวันที่ขาออก"
+                      className={PICKER_BTN_CLASS}
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-[#3B3B5E] shrink-0" />
+                      <span
+                        className={`truncate tabular-nums ${
+                          departDate ? 'text-[#1A1D46]' : 'text-[#9A94A3]'
+                        }`}
+                      >
+                        {departDate ? formatThaiShortDate(departDate) : 'เลือกวันที่'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimePickerField('depart')}
+                      aria-label="เลือกเวลาขาออก"
+                      className={PICKER_BTN_CLASS}
+                    >
+                      <Clock className="w-3.5 h-3.5 text-[#3B3B5E] shrink-0" />
+                      <span
+                        className={`truncate tabular-nums ${
+                          departTime ? 'text-[#1A1D46]' : 'text-[#9A94A3]'
+                        }`}
+                      >
+                        {departTime || 'เลือกเวลา'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] font-semibold text-[#3B3B5E] pt-0.5">
+                    ขาเข้า / ถึงปลายทาง
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDatePickerMode('end')}
+                      aria-label="เลือกวันที่ถึง"
+                      className={PICKER_BTN_CLASS}
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-[#3B3B5E] shrink-0" />
+                      <span
+                        className={`truncate tabular-nums ${
+                          arriveDate ? 'text-[#1A1D46]' : 'text-[#9A94A3]'
+                        }`}
+                      >
+                        {arriveDate ? formatThaiShortDate(arriveDate) : 'เลือกวันที่'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimePickerField('arrive')}
+                      aria-label="เลือกเวลาถึง"
+                      className={PICKER_BTN_CLASS}
+                    >
+                      <Clock className="w-3.5 h-3.5 text-[#3B3B5E] shrink-0" />
+                      <span
+                        className={`truncate tabular-nums ${
+                          arriveTime ? 'text-[#1A1D46]' : 'text-[#9A94A3]'
+                        }`}
+                      >
+                        {arriveTime || 'เลือกเวลา'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      รหัสจอง (PNR)
+                    </label>
+                    <input
+                      type="text"
+                      value={bookingRef}
+                      onChange={(e) => setBookingRef(e.target.value.toUpperCase())}
+                      placeholder="ABC123"
+                      maxLength={40}
+                      className={`${INPUT_CLASS} uppercase tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      Terminal
+                    </label>
+                    <input
+                      type="text"
+                      value={terminal}
+                      onChange={(e) => setTerminal(e.target.value)}
+                      placeholder="T1"
+                      maxLength={40}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      ที่นั่ง
+                    </label>
+                    <input
+                      type="text"
+                      value={seat}
+                      onChange={(e) => setSeat(e.target.value)}
+                      placeholder="12A, 12B"
+                      maxLength={40}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                      น้ำหนักกระเป๋า
+                    </label>
+                    <input
+                      type="text"
+                      value={baggage}
+                      onChange={(e) => setBaggage(e.target.value)}
+                      placeholder="20 กก."
+                      maxLength={80}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
+                    โน้ต
+                  </label>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    maxLength={400}
+                    placeholder="เกท, เคาน์เตอร์เช็คอิน, อาหารบนเครื่อง..."
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                {formError && (
+                  <p className="text-xs font-medium text-[#A12645]">{formError}</p>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  {editingFlight && (
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={handleDelete}
+                      className="h-[40px] px-3.5 rounded-xl bg-[#FDECEF] hover:bg-[#FBDCE3] text-[#8F243E] text-[13px] font-semibold inline-flex items-center justify-center shrink-0 cursor-pointer"
+                      aria-label="ลบเที่ยวบิน"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex-1 h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Check className="w-4 h-4" />
+                    {saving ? 'กำลังบันทึก...' : 'บันทึก'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      <CalendarDateModal
+        isOpen={datePickerMode !== null}
+        mode={datePickerMode || 'start'}
+        startDate={departDate}
+        endDate={arriveDate}
+        customTitle={datePickerMode === 'end' ? 'เลือกวันที่ถึง' : 'เลือกวันที่ขาออก'}
+        startLabel="ขาออก"
+        endLabel="ขาเข้า"
+        allowClear
+        onModeChange={(nextMode) => setDatePickerMode(nextMode)}
+        onSelectDate={(isoDate, selectedMode) => {
+          if (selectedMode === 'start') {
+            setDepartDate(isoDate);
+            if (isoDate && !arriveDate) setArriveDate(isoDate);
+          } else {
+            setArriveDate(isoDate);
+          }
+        }}
+        onClose={() => setDatePickerMode(null)}
+      />
+
+      <TimeWheelModal
+        isOpen={timePickerField !== null}
+        title={timePickerField === 'arrive' ? 'เลือกเวลาถึง' : 'เลือกเวลาขาออก'}
+        value={timePickerField === 'arrive' ? arriveTime : departTime}
+        allowClear
+        onConfirm={(nextTime) => {
+          if (timePickerField === 'arrive') {
+            setArriveTime(nextTime);
+          } else {
+            setDepartTime(nextTime);
+          }
+        }}
+        onClose={() => setTimePickerField(null)}
+      />
     </div>
   );
 };

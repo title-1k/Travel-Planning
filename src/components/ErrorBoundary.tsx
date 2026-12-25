@@ -28,23 +28,23 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-white border border-slate-200 rounded-xl p-8 shadow-sm">
-            <h1 className="text-lg font-semibold text-slate-900">
-              Something went wrong
+        <div className="min-h-screen bg-[#F9F6F2] flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-[#E3DCD4] rounded-3xl p-8 shadow-sm">
+            <h1 className="text-lg font-bold text-[#1A1D46]">
+              เกิดข้อผิดพลาด
             </h1>
-            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              The workspace encountered an error while syncing your trip data.
+            <p className="mt-2 text-[13px] text-[#3B3B5E] leading-relaxed">
+              ระบบพบข้อผิดพลาดขณะซิงก์ข้อมูลทริปของคุณ
             </p>
-            <div className="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-lg font-mono text-xs text-slate-700 break-words max-h-40 overflow-auto">
+            <div className="mt-4 p-3 bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl font-mono text-xs text-[#3B3B5E] break-words max-h-40 overflow-auto">
               {this.state.message}
             </div>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-6 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+              className="mt-6 h-[40px] px-5 text-[13px] font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] rounded-xl transition-colors cursor-pointer"
             >
-              Reload Workspace
+              โหลดหน้าใหม่
             </button>
           </div>
         </div>

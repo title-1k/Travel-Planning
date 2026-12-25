@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Minus, Plus, Trash2, Users, X } from 'lucide-react';
 import { COVER_IMAGES, type CoverPreset, type Trip } from '../types/trip';
 import type { CreateTripInput } from '../services/tripService';
+import { CalendarDateModal, formatThaiShortDate } from './CalendarDatePicker';
 
 export interface TripMemberUpdatePayload {
   members: string[];
@@ -45,10 +46,12 @@ export const TripModal: React.FC<TripModalProps> = ({
   >([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [calendarMode, setCalendarMode] = useState<'start' | 'end' | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setCalendarMode(null);
     if (initialTrip) {
       setTitle(initialTrip.title);
       setDestination(initialTrip.destination);
@@ -92,9 +95,19 @@ export const TripModal: React.FC<TripModalProps> = ({
   };
 
   const handleDateChange = (nextStart: string, nextEnd: string) => {
+    const safeEnd = nextEnd < nextStart ? nextStart : nextEnd;
     setStartDate(nextStart);
-    setEndDate(nextEnd);
-    setDayCount(calcDayDiff(nextStart, nextEnd));
+    setEndDate(safeEnd);
+    setDayCount(calcDayDiff(nextStart, safeEnd));
+  };
+
+  const handleCalendarSelect = (isoDate: string, mode: 'start' | 'end') => {
+    if (mode === 'start') {
+      handleDateChange(isoDate, endDate < isoDate ? isoDate : endDate);
+      setCalendarMode('end');
+    } else {
+      handleDateChange(startDate, isoDate < startDate ? startDate : isoDate);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -187,7 +200,7 @@ export const TripModal: React.FC<TripModalProps> = ({
                   maxLength={120}
                   required
                   placeholder="เช่น ทริปจันทบุรี หรือ เที่ยวเกียวโต"
-                  className="block w-full min-w-0 h-[38px] px-3 text-[13px] bg-[#F4F0EB] border border-[#E3DCD4] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D5B0B0]/70 focus:border-[#3B3B5E] focus:bg-white"
+                  className="block w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans bg-[#F9F6F2] border border-[#DDD5CC] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                 />
               </div>
               <div className="min-w-0">
@@ -201,36 +214,43 @@ export const TripModal: React.FC<TripModalProps> = ({
                   maxLength={120}
                   required
                   placeholder="เช่น จันทบุรี หรือ เกียวโต & โอซาก้า"
-                  className="block w-full min-w-0 h-[38px] px-3 text-[13px] bg-[#F4F0EB] border border-[#E3DCD4] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D5B0B0]/70 focus:border-[#3B3B5E] focus:bg-white"
+                  className="block w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans bg-[#F9F6F2] border border-[#DDD5CC] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div className="min-w-0 overflow-hidden">
+              <div className="min-w-0">
                 <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   วันเริ่มเดินทาง
                 </label>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => handleDateChange(e.target.value, endDate)}
-                  required
-                  className="block w-full min-w-0 max-w-full h-[38px] px-2.5 text-[13px] leading-none box-border appearance-none tabular-nums bg-[#F4F0EB] border border-[#E3DCD4] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D5B0B0]/70 focus:border-[#3B3B5E] focus:bg-white"
-                />
+                <button
+                  type="button"
+                  onClick={() => setCalendarMode('start')}
+                  className={`w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans tabular-nums bg-[#F9F6F2] hover:bg-[#EDE7DF] border rounded-xl flex items-center justify-center text-center transition-colors cursor-pointer whitespace-nowrap ${
+                    calendarMode === 'start'
+                      ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/40 bg-white text-[#1A1D46]'
+                      : 'border-[#DDD5CC] text-[#1A1D46]'
+                  }`}
+                >
+                  {formatThaiShortDate(startDate)}
+                </button>
               </div>
-              <div className="min-w-0 overflow-hidden">
+              <div className="min-w-0">
                 <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                   วันกลับ
                 </label>
-                <input
-                  type="date"
-                  value={endDate}
-                  min={startDate}
-                  onChange={(e) => handleDateChange(startDate, e.target.value)}
-                  required
-                  className="block w-full min-w-0 max-w-full h-[38px] px-2.5 text-[13px] leading-none box-border appearance-none tabular-nums bg-[#F4F0EB] border border-[#E3DCD4] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D5B0B0]/70 focus:border-[#3B3B5E] focus:bg-white"
-                />
+                <button
+                  type="button"
+                  onClick={() => setCalendarMode('end')}
+                  className={`w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans tabular-nums bg-[#F9F6F2] hover:bg-[#EDE7DF] border rounded-xl flex items-center justify-center text-center transition-colors cursor-pointer whitespace-nowrap ${
+                    calendarMode === 'end'
+                      ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/40 bg-white text-[#1A1D46]'
+                      : 'border-[#DDD5CC] text-[#1A1D46]'
+                  }`}
+                >
+                  {formatThaiShortDate(endDate)}
+                </button>
               </div>
               <div className="col-span-2 sm:col-span-1 min-w-0">
                 <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
@@ -245,13 +265,13 @@ export const TripModal: React.FC<TripModalProps> = ({
                     setDayCount(Math.min(30, Math.max(1, Number(e.target.value) || 1)))
                   }
                   required
-                  className="block w-full min-w-0 h-[38px] px-3 text-[13px] tabular-nums bg-[#F4F0EB] border border-[#E3DCD4] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D5B0B0]/70 focus:border-[#3B3B5E] focus:bg-white"
+                  className="block w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans text-center tabular-nums bg-[#F9F6F2] border border-[#DDD5CC] text-[#1A1D46] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                 />
               </div>
             </div>
 
             {/* Trip Members Section */}
-            <div className="rounded-2xl bg-[#F4F0EB] border border-[#E3DCD4] p-3 space-y-2.5">
+            <div className="rounded-2xl bg-[#F9F6F2] border border-[#E3DCD4] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1A1D46]">
                   <Users className="w-3.5 h-3.5 shrink-0" />
@@ -302,7 +322,7 @@ export const TripModal: React.FC<TripModalProps> = ({
                       }}
                       placeholder={`คนที่ ${idx + 1}`}
                       maxLength={80}
-                      className="flex-1 min-w-0 h-[38px] px-2.5 rounded-xl bg-white border border-[#E3DCD4] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#D5B0B0]/70 focus:border-[#3B3B5E]"
+                      className="flex-1 min-w-0 h-[38px] box-border px-3 rounded-xl bg-white border border-[#DDD5CC] text-[13px] font-normal font-sans text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
                     />
                     {draftMembers.length > 1 && (
                       <button
@@ -340,7 +360,7 @@ export const TripModal: React.FC<TripModalProps> = ({
                           : 'border-[#E3DCD4] hover:border-[#D5B0B0]'
                       }`}
                     >
-                      <div className="aspect-16/9 overflow-hidden bg-slate-100">
+                      <div className="aspect-16/9 overflow-hidden bg-[#EDE7DF]">
                         <img
                           src={img.src}
                           alt={img.alt}
@@ -366,7 +386,7 @@ export const TripModal: React.FC<TripModalProps> = ({
                 maxLength={1000}
                 rows={2}
                 placeholder="เที่ยวบิน โรงแรม หรือสิ่งที่ต้องเตรียม..."
-                className="w-full px-3 py-2 text-sm bg-[#F4F0EB] border border-[#E3DCD4] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:bg-white resize-none"
+                className="w-full px-3 py-2 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white resize-none"
               />
             </div>
 
@@ -381,20 +401,30 @@ export const TripModal: React.FC<TripModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="h-[38px] px-4 text-xs sm:text-[13px] font-semibold text-[#3B3B5E] bg-[#F4F0EB] hover:bg-[#EAE3DA] rounded-xl transition-colors cursor-pointer"
+              className="h-[40px] px-4 text-[13px] font-semibold text-[#3B3B5E] bg-[#EDE7DF] hover:bg-[#E3DCD4] rounded-xl transition-colors cursor-pointer"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="h-[38px] px-5 text-xs sm:text-[13px] font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-60 rounded-xl shadow-sm transition-colors cursor-pointer"
+              className="h-[40px] px-5 text-[13px] font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-60 rounded-xl shadow-sm transition-colors cursor-pointer"
             >
               {isSubmitting ? 'กำลังบันทึก…' : initialTrip ? 'บันทึกทริป' : 'สร้างทริป'}
             </button>
           </div>
         </form>
       </div>
+
+      <CalendarDateModal
+        isOpen={calendarMode !== null}
+        mode={calendarMode ?? 'start'}
+        startDate={startDate}
+        endDate={endDate}
+        onModeChange={setCalendarMode}
+        onSelectDate={handleCalendarSelect}
+        onClose={() => setCalendarMode(null)}
+      />
     </div>
   );
 };

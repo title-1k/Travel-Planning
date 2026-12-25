@@ -22,7 +22,7 @@ import {
 } from '../lib/expenseSplit';
 import { buildGoogleMapsUrl } from '../lib/googleMaps';
 import { detectStopHighlight } from '../lib/stopHighlight';
-import { formatTravelDuration, parseTravelStopTitle } from '../lib/travelMeta';
+import { formatTravelDuration } from '../lib/travelMeta';
 import {
   BUDGET_CURRENCY_META,
   CATEGORY_META,
@@ -453,18 +453,14 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                   <div className="border border-[#E3DCD4] rounded-xl overflow-hidden divide-y divide-[#E9E2DA]">
                     {mainStops.map((stop) => {
                       if (stop.category === 'transit') {
-                        const info = parseTravelStopTitle(stop.placeName);
                         const dur = formatTravelDuration(stop.startTime, stop.endTime);
                         return (
                           <div
                             key={stop.id}
-                            className="px-3 py-1 bg-[#F4FAFC] text-[10px] text-[#186073] flex items-center gap-2 break-inside-avoid"
+                            className="px-3 py-1 bg-[#F9F6F2] text-[10px] text-[#3B3B5E] flex items-center break-inside-avoid"
                           >
-                            <span className="font-mono tabular-nums w-[72px] shrink-0 text-[#3F7E8F]">
-                              {stop.startTime}–{stop.endTime}
-                            </span>
                             <span className="truncate">
-                              ↳ เดินทาง {dur || ''} · {info?.route || stop.placeName}
+                              ↳ เดินทาง{dur ? ` ${dur}` : ''}
                             </span>
                           </div>
                         );
@@ -618,7 +614,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                   <FileDown className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-[#1A1D46] truncate">บันทึกเป็น PDF</h3>
+                  <h3 className="text-sm sm:text-base font-bold text-[#1A1D46] truncate">บันทึกเป็น PDF</h3>
                   <p className="text-[10px] text-[#6E6C80] truncate">
                     ในหน้าต่างพิมพ์ เลือก &ldquo;Save as PDF&rdquo; / &ldquo;บันทึกเป็น PDF&rdquo;
                   </p>
@@ -627,7 +623,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-full bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center cursor-pointer shrink-0"
                 aria-label="ปิด"
               >
                 <X className="w-4 h-4" />
@@ -670,14 +666,14 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-[38px] px-4 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold cursor-pointer"
+                className="h-[40px] px-4 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-[13px] font-semibold cursor-pointer"
               >
                 ปิด
               </button>
               <button
                 type="button"
                 onClick={handlePrintPdf}
-                className="flex-1 h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 บันทึกเป็น PDF / พิมพ์

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -612,10 +613,11 @@ function WorkspaceApp() {
           isCurrentTrip ? budgetSettings?.currency || 'THB' : 'THB',
           memberData.members,
           memberData.renameMap,
-          isCurrentTrip ? expenses : []
+          isCurrentTrip ? expenses : [],
+          isCurrentTrip ? budgetSettings?.settledKeys : undefined
         );
         if (updatedCount > 0) {
-          showToast(`อัปเดตชื่อสมาชิกใน ${updatedCount} รายการแล้ว`);
+          showToast(`อัปเดตสมาชิกใน ${updatedCount} รายการค่าใช้จ่ายแล้ว`);
         }
       }
     } else {
@@ -885,7 +887,7 @@ function WorkspaceApp() {
   }, [incomingShareId, sharedSnapshot, photosByStopId]);
 
   return (
-    <div className="min-h-screen bg-[#F4F0EB] text-[#1A1D46] flex flex-col">
+    <div className="min-h-screen bg-[#F9F6F2] text-[#1A1D46] flex flex-col">
       {/* Top Bar */}
       <header className="bg-white/85 backdrop-blur-md border-b border-[#E3DCD4] sticky top-0 z-40">
         <div className="max-w-[1440px] mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-6 h-13 sm:h-15 flex items-center justify-between gap-3 sm:gap-8">
@@ -945,31 +947,31 @@ function WorkspaceApp() {
         >
           <div
             onClick={() => setMobileSidebarOpen(false)}
-            className={`fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-250 ${
+            className={`fixed inset-0 bg-[#1A1D46]/35 backdrop-blur-xs transition-opacity duration-250 ${
               mobileSidebarOpen ? 'opacity-100' : 'opacity-0'
             }`}
           />
           <aside
-            className={`relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-slate-200 shadow-xl flex flex-col transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            className={`relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-[#E3DCD4] shadow-xl flex flex-col transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
             }`}
           >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <span className="text-sm font-bold tracking-tight text-slate-900 truncate">
+            <div className="px-4 py-3 border-b border-[#E3DCD4] flex items-center justify-between gap-2 shrink-0">
+              <span className="text-sm font-bold tracking-tight text-[#1A1D46] truncate">
                 TripPlanner by Title.1k
               </span>
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(false)}
                 aria-label="Close navigation menu"
-                className="p-2 -mr-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                className="p-2 -mr-1 text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#EDE7DF] rounded-lg transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-4 flex-1 flex flex-col justify-end space-y-2.5">
-              <div className="text-xs font-semibold text-slate-900">
+              <div className="text-xs font-semibold text-[#1A1D46]">
                 บัญชีผู้ใช้
               </div>
               {authError && (
@@ -990,7 +992,7 @@ function WorkspaceApp() {
       {/* Main Content */}
       {!authReady ? (
         <main className="flex-1 flex items-center justify-center p-8">
-          <div className="text-sm text-slate-500">กำลังเปิดแผนทริปของคุณ…</div>
+          <div className="text-sm text-[#6E6C80]">กำลังเปิดแผนทริปของคุณ…</div>
         </main>
       ) : !user ? (
         /* Signed-Out Landing Page */
@@ -998,12 +1000,12 @@ function WorkspaceApp() {
           <section className="max-w-[1440px] w-full mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-6 py-10 lg:py-14">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-center">
-                <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-[1.12] text-balance">
+                <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#1A1D46] leading-[1.12] text-balance">
                   TripPlanner by Title.1k
                 </h1>
 
                 {incomingShareId && (
-                  <div className="mt-5 p-4 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
+                  <div className="mt-5 p-4 bg-[#F1E3E3] border border-[#E3CECE] rounded-xl text-xs text-[#1A1D46]">
                     เข้าสู่ระบบด้วย Google ด้านล่างเพื่อเปิดทริปที่แชร์มา
                   </div>
                 )}
@@ -1024,7 +1026,7 @@ function WorkspaceApp() {
               </div>
 
               <div id="presets-gallery" className="lg:col-span-6">
-                <div className="h-full min-h-[320px] rounded-xl overflow-hidden border border-slate-200 bg-white grid grid-cols-2 gap-1 p-1">
+                <div className="h-full min-h-[320px] rounded-xl overflow-hidden border border-[#E3DCD4] bg-white grid grid-cols-2 gap-1 p-1">
                   <div className="relative overflow-hidden rounded-lg">
                     <img
                       src={COVER_IMAGES.kyoto.src}
@@ -1097,7 +1099,7 @@ function WorkspaceApp() {
                   className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs sm:text-sm rounded-2xl transition-colors whitespace-nowrap cursor-pointer ${
                     !incomingShareId && !selectedTripId
                       ? 'bg-[#E5F6EE] text-[#17553B] font-semibold'
-                      : 'text-[#3B3B5E] hover:bg-[#F4F0EB] font-medium'
+                      : 'text-[#3B3B5E] hover:bg-[#F9F6F2] font-medium'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -1118,7 +1120,7 @@ function WorkspaceApp() {
                   className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs sm:text-sm rounded-2xl transition-colors whitespace-nowrap cursor-pointer ${
                     !incomingShareId && activeCollectionTab === 'mine'
                       ? 'bg-[#F1E3E3] text-[#3B3B5E] font-semibold'
-                      : 'text-[#3B3B5E] hover:bg-[#F4F0EB] font-medium'
+                      : 'text-[#3B3B5E] hover:bg-[#F9F6F2] font-medium'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -1139,7 +1141,7 @@ function WorkspaceApp() {
                   className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs sm:text-sm rounded-2xl transition-colors whitespace-nowrap cursor-pointer ${
                     !incomingShareId && activeCollectionTab === 'shared'
                       ? 'bg-[#F1ECFF] text-[#4C328E] font-semibold'
-                      : 'text-[#3B3B5E] hover:bg-[#F4F0EB] font-medium'
+                      : 'text-[#3B3B5E] hover:bg-[#F9F6F2] font-medium'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -1170,37 +1172,37 @@ function WorkspaceApp() {
                     setSettingsModalOpen(true);
                     if (isDrawer) setMobileSidebarOpen(false);
                   }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 font-medium rounded-lg transition-colors whitespace-nowrap"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-[#3B3B5E] hover:bg-[#F9F6F2] font-medium rounded-lg transition-colors whitespace-nowrap"
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Settings className="w-4 h-4 shrink-0" />
                     <span>ตั้งค่า</span>
                   </span>
-                  <span className="font-mono text-[10px] text-slate-500">
+                  <span className="font-mono text-[10px] text-[#6E6C80]">
                     {autoMapsTravel ? 'อัตโนมัติ' : 'กำหนดเอง'}
                   </span>
                 </button>
               </nav>
 
               {/* Trips List */}
-              <div className="border-t border-slate-200 flex-1 min-h-0 flex flex-col">
-                <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
-                  <h2 className="text-xs font-semibold text-slate-700">
+              <div className="border-t border-[#E3DCD4] flex-1 min-h-0 flex flex-col">
+                <div className="px-4 py-2.5 border-b border-[#EDE7DF] flex items-center justify-between shrink-0">
+                  <h2 className="text-xs font-semibold text-[#3B3B5E]">
                     {activeCollectionTab === 'mine' ? 'ทริปของคุณ' : 'ทริปที่แชร์มา'}
                   </h2>
-                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                  <span className="font-mono text-[11px] text-[#6E6C80] tabular-nums">
                     {allUserTrips.length}
                   </span>
                 </div>
 
                 {!tripsLoaded ? (
                   <div className="p-4 space-y-2.5">
-                    <div className="h-12 rounded-lg bg-slate-100 animate-pulse" />
-                    <div className="h-12 rounded-lg bg-slate-100 animate-pulse" />
+                    <div className="h-12 rounded-lg bg-[#EDE7DF] animate-pulse" />
+                    <div className="h-12 rounded-lg bg-[#EDE7DF] animate-pulse" />
                   </div>
                 ) : allUserTrips.length === 0 ? (
                   <div className="p-5 text-center">
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[#6E6C80]">
                       {activeCollectionTab === 'mine' ? 'ยังไม่มีทริป' : 'ยังไม่มีทริปที่แชร์มา'}
                     </p>
                     {activeCollectionTab === 'mine' && (
@@ -1211,7 +1213,7 @@ function WorkspaceApp() {
                           setTripModalOpen(true);
                           if (isDrawer) setMobileSidebarOpen(false);
                         }}
-                        className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+                        className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1A1D46] bg-[#F1E3E3] hover:bg-[#E4CACA] rounded-lg transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>ทริปใหม่</span>
@@ -1220,7 +1222,7 @@ function WorkspaceApp() {
                   </div>
                 ) : (
                   <div
-                    className={`divide-y divide-slate-100 overflow-y-auto ${
+                    className={`divide-y divide-[#EDE7DF] overflow-y-auto ${
                       isDrawer ? 'flex-1' : 'max-h-[460px]'
                     }`}
                   >
@@ -1242,7 +1244,7 @@ function WorkspaceApp() {
                             if (isDrawer) setMobileSidebarOpen(false);
                           }}
                           className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer ${
-                            isSelected ? 'bg-[#F1E3E3]/85' : 'hover:bg-[#F4F0EB]'
+                            isSelected ? 'bg-[#F1E3E3]/85' : 'hover:bg-[#F9F6F2]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -1254,10 +1256,10 @@ function WorkspaceApp() {
                               {trip.title}
                             </span>
                           </div>
-                          <div className="mt-0.5 text-xs text-slate-500 leading-[1.6] py-0.5 truncate">
+                          <div className="mt-0.5 text-xs text-[#6E6C80] leading-[1.6] py-0.5 truncate">
                             {trip.destination}
                           </div>
-                          <div className="mt-1 text-[11px] text-slate-400 font-mono tabular-nums flex items-center gap-1.5">
+                          <div className="mt-1 text-[11px] text-[#9A94A3] font-mono tabular-nums flex items-center gap-1.5">
                             <span>{trip.dayCount} วัน</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-sans">{roleText}</span>
@@ -1293,10 +1295,10 @@ function WorkspaceApp() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-slate-900 truncate">
+                    <div className="text-xs font-semibold text-[#1A1D46] truncate">
                       {user.displayName || 'ผู้ใช้ Google'}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate">
+                    <div className="text-[11px] text-[#6E6C80] truncate">
                       {user.email}
                     </div>
                   </div>
@@ -1317,7 +1319,7 @@ function WorkspaceApp() {
                         if (isDrawer) setMobileSidebarOpen(false);
                       });
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 bg-white hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-[#1A1D46] bg-white hover:bg-[#F1E3E3] border border-[#E3DCD4] rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
                   >
                     <RefreshCw className="w-3 h-3 shrink-0" />
                     <span>สลับบัญชี</span>
@@ -1329,7 +1331,7 @@ function WorkspaceApp() {
                       if (isDrawer) setMobileSidebarOpen(false);
                       void handleSignOut();
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-red-50 hover:text-red-700 border border-slate-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-[#3B3B5E] bg-white hover:bg-red-50 hover:text-red-700 border border-[#E3DCD4] rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
                   >
                     <LogOut className="w-3 h-3 shrink-0" />
                     <span>ออกจากระบบ</span>
@@ -1355,12 +1357,12 @@ function WorkspaceApp() {
               >
                 <div
                   onClick={() => setMobileSidebarOpen(false)}
-                  className={`fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-250 ${
+                  className={`fixed inset-0 bg-[#1A1D46]/35 backdrop-blur-xs transition-opacity duration-250 ${
                     mobileSidebarOpen ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
                 <aside
-                  className={`relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-slate-200 shadow-xl transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  className={`relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-[#E3DCD4] shadow-xl transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
                   }`}
                 >
@@ -1385,41 +1387,41 @@ function WorkspaceApp() {
             {incomingShareId ? (
               /* Shared Link Viewer */
               shareLoadError ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-                  <h2 className="text-base font-semibold text-slate-900">
+                <div className="bg-white border border-[#E3DCD4] rounded-xl p-8 text-center">
+                  <h2 className="text-base font-semibold text-[#1A1D46]">
                     ไม่พบทริปที่แชร์มา
                   </h2>
-                  <p className="mt-1.5 text-sm text-slate-600">{shareLoadError}</p>
+                  <p className="mt-1.5 text-sm text-[#6E6C80]">{shareLoadError}</p>
                   <button
                     type="button"
                     onClick={exitSharedLinkView}
-                    className="mt-4 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
+                    className="mt-4 px-4 py-2 text-xs font-medium text-white bg-[#1A1D46] hover:bg-[#2B2E59] rounded-lg"
                   >
                     กลับไปหน้าทริปของฉัน
                   </button>
                 </div>
               ) : !sharedSnapshot ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
+                <div className="bg-white border border-[#E3DCD4] rounded-xl p-10 text-center text-sm text-[#6E6C80]">
                   กำลังโหลดทริปที่แชร์มา…
                 </div>
               ) : (
                 <>
                   {/* Shared Trip Header */}
-                  <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-900 text-white">
+                  <div className="relative rounded-xl overflow-hidden border border-[#E3DCD4] bg-[#1A1D46] text-white">
                     <img
                       src={COVER_IMAGES[sharedSnapshot.trip.coverPreset]?.src || COVER_IMAGES.kyoto.src}
                       alt={sharedSnapshot.trip.destination}
                       className="w-full h-28 sm:h-48 object-cover opacity-65"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-3 sm:p-6 flex flex-col justify-end">
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#1A1D46]/90 via-[#1A1D46]/45 to-transparent p-3 sm:p-6 flex flex-col justify-end">
                       <div className="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
                         <div className="min-w-0">
-                          <div className="text-[11px] sm:text-xs text-slate-200 flex items-center gap-1.5 leading-[1.5] truncate">
+                          <div className="text-[11px] sm:text-xs text-[#F9F6F2] flex items-center gap-1.5 leading-[1.5] truncate">
                             <span>แชร์โดย {sharedSnapshot.trip.ownerDisplayName}</span>
                             <span aria-hidden="true">·</span>
                             <span>{sharedSnapshot.trip.destination}</span>
                           </div>
-                          <div className="text-[10px] sm:text-xs text-slate-200/90 font-mono tabular-nums flex items-center gap-1 mt-0.5">
+                          <div className="text-[10px] sm:text-xs text-[#F9F6F2]/90 font-mono tabular-nums flex items-center gap-1 mt-0.5">
                             <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                             <span>
                               {formatDateRange(
@@ -1446,7 +1448,7 @@ function WorkspaceApp() {
                             type="button"
                             disabled={isCloningShare}
                             onClick={() => void handleCloneSharedTrip()}
-                            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-[#1A1D46] hover:bg-[#1A1D46] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
                           >
                             <CopyPlus className="w-3.5 h-3.5" />
                             <span>
@@ -1584,11 +1586,11 @@ function WorkspaceApp() {
                             </div>
 
                             <div className="min-w-0">
-                              <div className="text-xs text-slate-200 flex items-center gap-1.5 truncate">
+                              <div className="text-xs text-[#F9F6F2] flex items-center gap-1.5 truncate">
                                 <MapPin className="w-3.5 h-3.5 shrink-0" />
                                 <span className="truncate">{trip.destination}</span>
                               </div>
-                              <div className="mt-0.5 text-[11px] text-[#F4F0EB]/90 flex items-center gap-1.5 leading-none">
+                              <div className="mt-0.5 text-[11px] text-[#F9F6F2]/90 flex items-center gap-1.5 leading-none">
                                 <Calendar className="w-3 h-3 shrink-0 block" />
                                 <span className="tabular-nums leading-tight truncate">
                                   {formatDateRange(trip.startDate, trip.endDate)}
@@ -1701,51 +1703,18 @@ function WorkspaceApp() {
                             <Edit3 className="w-3.5 h-3.5 shrink-0" />
                             <span>แก้ไข</span>
                           </button>
-                          {!confirmDeleteTrip ? (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteTrip(true)}
-                              className={
-                                mobileBar
-                                  ? 'h-[38px] w-[38px] shrink-0 inline-flex items-center justify-center text-[#8F243E] bg-[#FDECEF] hover:bg-[#FBDCE3] border border-[#F5CBD4] rounded-2xl transition-colors cursor-pointer'
-                                  : 'min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-white/85 hover:text-white bg-white/18 hover:bg-[#C94B69]/90 backdrop-blur-xs rounded-2xl transition-colors cursor-pointer'
-                              }
-                              aria-label="ลบทริป"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <div
-                              className={
-                                mobileBar
-                                  ? 'flex items-center gap-1.5 bg-[#FDECEF] px-2.5 h-[38px] rounded-2xl border border-[#F5CBD4] shrink-0'
-                                  : 'flex items-center gap-1.5 bg-red-950/90 px-2 py-1 rounded-lg border border-red-500/40'
-                              }
-                            >
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteTrip()}
-                                className={
-                                  mobileBar
-                                    ? 'text-xs font-semibold text-[#8F243E] whitespace-nowrap cursor-pointer'
-                                    : 'text-xs font-semibold text-red-200 hover:text-white whitespace-nowrap'
-                                }
-                              >
-                                ลบ
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteTrip(false)}
-                                className={
-                                  mobileBar
-                                    ? 'text-xs text-[#6E6C80] hover:text-[#1A1D46] cursor-pointer'
-                                    : 'text-xs text-slate-300 hover:text-white'
-                                }
-                              >
-                                ยกเลิก
-                              </button>
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteTrip(true)}
+                            className={
+                              mobileBar
+                                ? 'h-[38px] w-[38px] shrink-0 inline-flex items-center justify-center text-[#8F243E] bg-[#FDECEF] hover:bg-[#FBDCE3] border border-[#F5CBD4] rounded-2xl transition-colors cursor-pointer'
+                                : 'min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-white/85 hover:text-white bg-white/18 hover:bg-[#C94B69]/90 backdrop-blur-xs rounded-2xl transition-colors cursor-pointer'
+                            }
+                            aria-label="ลบทริป"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </>
                       )}
                       {!isOwner && (
@@ -1784,7 +1753,7 @@ function WorkspaceApp() {
                           </div>
                           <div className="flex items-end justify-between gap-3 sm:gap-4">
                             <div className="min-w-0 flex-1">
-                              <div className="text-[11px] sm:text-xs text-slate-200 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-[1.45]">
+                              <div className="text-[11px] sm:text-xs text-[#F9F6F2] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-[1.45]">
                                 <span className="inline-flex items-center gap-1 min-w-0">
                                   <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                                   <span className="break-words">{activeTrip.destination}</span>
@@ -1798,7 +1767,7 @@ function WorkspaceApp() {
                                   </>
                                 )}
                               </div>
-                              <div className="mt-1 text-[11px] sm:text-xs text-[#F4F0EB]/92 flex items-start sm:items-center gap-1.5 leading-snug">
+                              <div className="mt-1 text-[11px] sm:text-xs text-[#F9F6F2]/92 flex items-start sm:items-center gap-1.5 leading-snug">
                                 <Calendar className="w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0 block" />
                                 <span className="tabular-nums leading-snug">
                                   {formatDateRange(activeTrip.startDate, activeTrip.endDate)} ·{' '}
@@ -1809,7 +1778,7 @@ function WorkspaceApp() {
                                 {activeTrip.title}
                               </h1>
                               {activeTrip.notes && (
-                                <p className="mt-1 text-xs text-slate-200/90 line-clamp-1 max-w-2xl hidden sm:block">
+                                <p className="mt-1 text-xs text-[#F9F6F2]/90 line-clamp-1 max-w-2xl hidden sm:block">
                                   {activeTrip.notes}
                                 </p>
                               )}
@@ -1838,7 +1807,10 @@ function WorkspaceApp() {
                   <TransportView
                     trip={activeTrip}
                     flights={flights}
+                    expenses={expenses}
+                    budgetSettings={budgetSettings}
                     currentUserUid={user?.uid || ''}
+                    currentUserName={currentUserName}
                     canEdit={isEditor}
                     addFlightSignal={transportAddSignal}
                     onNotify={showToast}
@@ -2035,7 +2007,7 @@ function WorkspaceApp() {
                 <div className="fixed bottom-[max(0.9rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] max-w-[440px] sm:max-w-[560px]">
                   <nav
                     aria-label="หมวดหมู่ทริป"
-                    className="relative flex items-center justify-between gap-1 sm:gap-1.5 px-2 py-2 sm:px-2.5 sm:py-2 rounded-full bg-white/92 backdrop-blur-xl border border-[#DCE0F0] shadow-[0_14px_40px_rgba(38,46,84,0.16)]"
+                    className="relative flex items-center justify-between gap-1 sm:gap-1.5 px-2 py-2 sm:px-2.5 sm:py-2 rounded-full bg-white/92 backdrop-blur-xl border border-[#E3DCD4] shadow-[0_14px_40px_rgba(38,46,84,0.16)]"
                   >
                     {(
                       [
@@ -2057,7 +2029,7 @@ function WorkspaceApp() {
                           className={`flex-1 min-w-0 min-h-[54px] sm:min-h-[56px] px-1.5 sm:px-3.5 rounded-full flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                             active
                               ? activeBg
-                              : 'text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F4F0EB]'
+                              : 'text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F9F6F2]'
                           }`}
                         >
                           <Icon className="w-[19px] h-[19px] shrink-0" />
@@ -2144,11 +2116,6 @@ function WorkspaceApp() {
                               <X className="w-[22px] h-[22px] shrink-0" />
                               <span>ยกเลิก</span>
                             </>
-                          ) : workspaceTab === 'timetable' ? (
-                            <>
-                              <Plus className="w-[22px] h-[22px] shrink-0" />
-                              <span>เพิ่มสถานที่</span>
-                            </>
                           ) : (
                             <>
                               <Plus className="w-[22px] h-[22px] shrink-0" />
@@ -2179,7 +2146,7 @@ function WorkspaceApp() {
                           className={`flex-1 min-w-0 min-h-[54px] sm:min-h-[56px] px-1.5 sm:px-3.5 rounded-full flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                             active
                               ? activeBg
-                              : 'text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F4F0EB]'
+                              : 'text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F9F6F2]'
                           }`}
                         >
                           <Icon className="w-[19px] h-[19px] shrink-0" />
@@ -2191,7 +2158,7 @@ function WorkspaceApp() {
                 </div>
 
                 {toastMsg && (
-                  <div className="fixed bottom-[max(6.2rem,calc(env(safe-area-inset-bottom)+5.5rem))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#2B324E]/92 backdrop-blur-md text-white text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap animate-dock-menu pointer-events-none">
+                  <div className="fixed bottom-[max(6.2rem,calc(env(safe-area-inset-bottom)+5.5rem))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#1A1D46]/92 backdrop-blur-md text-white text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap animate-dock-menu pointer-events-none">
                     {toastMsg}
                   </div>
                 )}
@@ -2341,10 +2308,80 @@ function WorkspaceApp() {
             isOpen={settingsModalOpen}
             autoMapsTravel={autoMapsTravel}
             onChangeAutoMapsTravel={setAutoMapsTravel}
+            savedLocations={savedLocations}
+            onSaveLocation={
+              user
+                ? async (input, existingId) => {
+                    await saveUserLocation(user.uid, input, existingId);
+                  }
+                : undefined
+            }
+            onDeleteSavedLocation={
+              user
+                ? async (locationId) => {
+                    await deleteUserSavedLocation(user.uid, locationId);
+                  }
+                : undefined
+            }
             onClose={() => setSettingsModalOpen(false)}
           />
         )}
       </Suspense>
+
+      {confirmDeleteTrip &&
+        activeTrip &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] bg-[#1A1D46]/40 backdrop-blur-[3px] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-trip-modal-title"
+            onClick={() => setConfirmDeleteTrip(false)}
+          >
+            <div
+              className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-[#FDECEF] text-[#8F243E] mx-auto flex items-center justify-center">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2
+                    id="delete-trip-modal-title"
+                    className="text-base font-bold text-[#1A1D46]"
+                  >
+                    ยืนยันการลบทริป
+                  </h2>
+                  <p className="text-[13px] text-[#6E6C80] leading-relaxed">
+                    คุณต้องการลบทริป{' '}
+                    <span className="font-semibold text-[#1A1D46]">
+                      “{activeTrip.title}”
+                    </span>{' '}
+                    ใช่หรือไม่? แผนการเดินทาง เที่ยวบิน ที่พัก และงบประมาณในทริปนี้จะถูกลบถาวร
+                  </p>
+                </div>
+              </div>
+              <div className="px-5 py-3.5 border-t border-[#E6DFD7] bg-[#F9F6F2] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteTrip(false)}
+                  className="flex-1 h-[40px] px-4 text-[13px] font-semibold text-[#3B3B5E] bg-[#EDE7DF] hover:bg-[#E3DCD4] rounded-xl transition-colors cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteTrip()}
+                  className="flex-1 h-[40px] px-4 text-[13px] font-semibold text-white bg-[#B3264B] hover:bg-[#961F3E] rounded-xl transition-colors cursor-pointer"
+                >
+                  ลบทริป
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

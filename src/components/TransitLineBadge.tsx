@@ -74,7 +74,7 @@ export const TransitLineBadge: React.FC<TransitLineBadgeProps> = ({
 
   const borderAndBgClass = hasCustomColor
     ? hasLightBg
-      ? 'border-slate-300'
+      ? 'border-[#DDD5CC]'
       : 'border-black/15'
     : fallbackClass;
 

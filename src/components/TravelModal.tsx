@@ -26,7 +26,7 @@ import {
 } from '../lib/travelMeta';
 import type { TravelStopShiftUpdate, UpsertStopInput } from '../services/tripService';
 import type { MapStopItem, TransitLeg, TransitLegKind } from '../types/trip';
-import { IosDurationWheelPicker } from './IosWheelPicker';
+import { IosDurationWheelPicker, TimeWheelModal } from './IosWheelPicker';
 import { TransitLineBadge, parseTransitLegDisplay } from './TransitLineBadge';
 
 export interface TravelPairSelection {
@@ -137,6 +137,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
   const [savedTransitLegs, setSavedTransitLegs] = useState<TransitLeg[]>([]);
   const [transitLegsCustomized, setTransitLegsCustomized] = useState(false);
   const [showLegEditor, setShowLegEditor] = useState(false);
+  const [legTimePickerIdx, setLegTimePickerIdx] = useState<number | null>(null);
   const [isEstimatingWalk, setIsEstimatingWalk] = useState(false);
   const [walkEstimateNote, setWalkEstimateNote] = useState<string | null>(null);
   const [routeCalcError, setRouteCalcError] = useState<string | null>(null);
@@ -674,7 +675,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-3">
             {/* Day + Route Selection */}
             {initialPair && fromPlace && toPlace ? (
-              <div className="rounded-xl border border-[#E3DCD4] bg-[#F4F0EB] p-3 space-y-1.5">
+              <div className="rounded-xl border border-[#E3DCD4] bg-[#F9F6F2] p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-medium text-[#6E6C80]">
                   <span>วันที่ {dayNumber}</span>
                   <span className="font-mono tabular-nums">
@@ -683,7 +684,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                 </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#1A1D46] flex-wrap leading-[1.5]">
                   <span className="break-words">{fromPlace.placeName}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#186073] shrink-0" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#D5B0B0] shrink-0" />
                   <span className="break-words">{toPlace.placeName}</span>
                 </div>
               </div>
@@ -696,7 +697,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                   <select
                     value={dayNumber}
                     onChange={(e) => handleSelectDay(Number(e.target.value))}
-                    className="w-full h-[38px] px-3 text-xs font-medium text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                    className="w-full h-[38px] box-border px-3 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                   >
                     {Array.from({ length: dayCount }, (_, i) => i + 1).map((d) => (
                       <option key={d} value={d}>
@@ -715,7 +716,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                       <select
                         value={fromStopId}
                         onChange={(e) => handlePickFromStop(e.target.value)}
-                        className="w-full min-w-0 h-[38px] px-2.5 text-xs font-medium text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                        className="w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                       >
                         {dayPlaces.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -741,7 +742,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           setManualCalcRequested(false);
                           lastAutoCalcKeyRef.current = null;
                         }}
-                        className="w-full min-w-0 h-[38px] px-2.5 text-xs font-medium text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46]"
+                        className="w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                       >
                         {dayPlaces.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -756,7 +757,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
             )}
 
             {dayPlaces.length < 2 ? (
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+              <div className="p-3.5 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] text-xs text-[#3B3B5E] leading-relaxed">
                 Add at least 2 places on Day {dayNumber} first.
               </div>
             ) : (
@@ -767,7 +768,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     <label className="block text-[11px] font-semibold text-[#3B3B5E]">
                       วิธีการเดินทาง
                     </label>
-                    <span className="text-[11px] font-semibold text-[#155A6B]">
+                    <span className="text-[11px] font-semibold text-[#1A1D46]">
                       {TRAVEL_MODE_LABELS[mode]}
                     </span>
                   </div>
@@ -784,8 +785,8 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                           title={label}
                           className={`h-[38px] px-1 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                             mode === m
-                              ? 'bg-[#E7F6F9] text-[#155A6B] border-[#8ED0DD] ring-1 ring-[#8ED0DD]'
-                              : 'bg-[#F4F0EB] text-[#3B3B5E] border-[#DDD5CC] hover:bg-[#ECEFF7]'
+                              ? 'bg-[#F1E3E3] text-[#1A1D46] border-[#D5B0B0] ring-1 ring-[#D5B0B0]'
+                              : 'bg-[#F9F6F2] text-[#3B3B5E] border-[#DDD5CC] hover:bg-[#EDE7DF]'
                           }`}
                         >
                           <ModeIcon className="w-4 h-4" />
@@ -798,12 +799,12 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                 {/* Real-Time Google Maps Route Calculation & Duration */}
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="block text-xs font-medium text-slate-700">
-                      Travel Duration
+                    <label className="block text-[11px] font-semibold text-[#3B3B5E]">
+                      ระยะเวลาเดินทาง
                     </label>
                     <div className="flex items-center gap-2">
                       {isCalculatingRoute && fromPlace && toPlace && mode !== 'Flight' && (
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#1A1D46]">
                           <RefreshCw className="w-3 h-3 animate-spin" />
                           <span>Calculating via Google Maps…</span>
                         </span>
@@ -822,14 +823,14 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                               setManualCalcRequested(true);
                               setRetryNonce((n) => n + 1);
                             }}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1A1D46] bg-[#F1E3E3] hover:bg-[#E4CACA] border border-[#D5B0B0] rounded-xl transition-colors cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" />
                             <span>Calculate via Maps</span>
                           </button>
                         )}
                       {mode === 'Flight' && (
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-[#6E6C80]">
                           Set flight duration manually
                         </span>
                       )}
@@ -847,7 +848,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                               href={dirUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#3B3B5E] bg-white hover:bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl transition-colors"
                               title="Open route in Google Maps"
                             >
                               <ExternalLink className="w-3 h-3" />
@@ -914,22 +915,22 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                     return (
                                       <div
                                         key={`${leg.line}-${leg.departTime}-${idx}`}
-                                        className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-800"
+                                        className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#3B3B5E]"
                                       >
                                         <TransitLineBadge leg={previewLeg} />
                                         {displayLine && (
-                                          <span className="font-semibold text-cyan-950">
+                                          <span className="font-semibold text-[#1A1D46]">
                                             {displayLine}
                                           </span>
                                         )}
                                         {(leg.departTime || leg.arriveTime) && (
-                                          <span className="font-mono tabular-nums font-medium text-emerald-900">
+                                          <span className="tabular-nums font-medium text-[#17553B]">
                                             {leg.departTime}
                                             {leg.arriveTime ? `–${leg.arriveTime}` : ''}
                                           </span>
                                         )}
                                         {(leg.departStop || leg.arriveStop) && (
-                                          <span className="text-slate-600 truncate max-w-full">
+                                          <span className="text-[#6E6C80] truncate max-w-full">
                                             {[leg.departStop, leg.arriveStop]
                                               .filter(Boolean)
                                               .join(' → ')}
@@ -974,7 +975,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                     href={mapsTransitHref}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-cyan-900 bg-white hover:bg-slate-50 border border-amber-300 rounded-md transition-colors"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1A1D46] bg-white hover:bg-[#F9F6F2] border border-amber-300 rounded-xl transition-colors"
                                   >
                                     <ExternalLink className="w-3 h-3" />
                                     <span>Open Transit in Google Maps</span>
@@ -985,7 +986,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                     type="button"
                                     disabled={isEstimatingWalk}
                                     onClick={() => void handleEstimateWalkTime()}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors disabled:opacity-50"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#3B3B5E] bg-white hover:bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
                                   >
                                     <Footprints className="w-3 h-3" />
                                     <span>
@@ -1018,7 +1019,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                     setShowLegEditor((v) => !v);
                                   }
                                 }}
-                                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-800 hover:text-cyan-950 transition-colors"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A1D46] hover:text-[#3B3B5E] transition-colors cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" />
                                 <span>
@@ -1033,7 +1034,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={handleAddManualLeg}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-cyan-900 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 rounded-md transition-colors"
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-semibold text-[#1A1D46] bg-[#F1E3E3] hover:bg-[#E4CACA] border border-[#D5B0B0] rounded-xl transition-colors cursor-pointer"
                                 >
                                   <Plus className="w-3 h-3" />
                                   <span>Add line</span>
@@ -1042,16 +1043,16 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                             </div>
 
                             {showLegEditor && (
-                              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+                              <div className="space-y-2 rounded-xl border border-[#E3DCD4] bg-[#F9F6F2] p-2.5">
                                 {activeTransitLegs.length === 0 ? (
-                                  <p className="text-[11px] text-slate-500">
+                                  <p className="text-[11px] text-[#6E6C80]">
                                     No transit lines added yet. Click “Add line” above.
                                   </p>
                                 ) : (
                                   activeTransitLegs.map((leg, idx) => (
                                     <div
                                       key={`edit-leg-${idx}`}
-                                      className="rounded-md border border-slate-200 bg-white p-2 space-y-1.5"
+                                      className="rounded-xl border border-[#E3DCD4] bg-white p-2 space-y-1.5"
                                     >
                                       <div className="flex flex-wrap items-center gap-1.5">
                                         <TransitLineBadge
@@ -1072,7 +1073,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                             })
                                           }
                                           aria-label="Transit type"
-                                          className="h-[38px] box-border px-2 text-[13px] bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                                          className="h-[38px] box-border px-3 text-[13px] font-normal font-sans bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                                         >
                                           {TRANSIT_KIND_OPTIONS.map((opt) => (
                                             <option key={opt.value} value={opt.value}>
@@ -1091,7 +1092,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                           maxLength={24}
                                           placeholder="Code (G, 205)"
                                           aria-label="Line code or number"
-                                          className="w-24 h-[38px] box-border px-2 text-[13px] font-semibold bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                                          className="w-24 h-[38px] box-border px-3 text-[13px] font-normal font-sans bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                                         />
                                         <input
                                           type="text"
@@ -1104,25 +1105,27 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                           maxLength={80}
                                           placeholder="Line name (e.g. Ginza Line)"
                                           aria-label="Line name"
-                                          className="flex-1 min-w-[120px] h-[38px] box-border px-2.5 text-[13px] bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
-                                        />
-                                        <input
-                                          type="text"
-                                          value={leg.departTime}
-                                          onChange={(e) =>
-                                            handleUpdateManualLeg(idx, {
-                                              departTime: e.target.value.slice(0, 16),
-                                            })
-                                          }
-                                          maxLength={16}
-                                          placeholder="09:15"
-                                          aria-label="Departure time"
-                                          className="w-20 h-[38px] box-border px-2 text-[13px] font-mono bg-white border border-[#DDD5CC] rounded-lg text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40"
+                                          className="flex-1 min-w-[120px] h-[38px] box-border px-3 text-[13px] font-normal font-sans bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
                                         />
                                         <button
                                           type="button"
+                                          onClick={() => setLegTimePickerIdx(idx)}
+                                          aria-label="เลือกเวลาออกเดินทาง"
+                                          className="w-24 h-[38px] box-border px-2.5 inline-flex items-center justify-center gap-1 text-[13px] font-normal font-sans tabular-nums bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl hover:border-[#D5B0B0] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 cursor-pointer"
+                                        >
+                                          <Clock className="w-3.5 h-3.5 text-[#3B3B5E] shrink-0" />
+                                          <span
+                                            className={
+                                              leg.departTime ? 'text-[#1A1D46]' : 'text-[#9A94A3]'
+                                            }
+                                          >
+                                            {leg.departTime || 'เวลา'}
+                                          </span>
+                                        </button>
+                                        <button
+                                          type="button"
                                           onClick={() => handleRemoveManualLeg(idx)}
-                                          className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
+                                          className="w-8 h-8 rounded-full text-[#6E6C80] hover:text-[#8F243E] hover:bg-[#FDECEF] flex items-center justify-center transition-colors cursor-pointer"
                                           title="Remove transit line"
                                           aria-label="Remove transit line"
                                         >
@@ -1131,7 +1134,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                       </div>
 
                                       <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                                        <span className="text-[10px] text-slate-500 mr-1">
+                                        <span className="text-[10px] text-[#6E6C80] mr-1">
                                           Badge color:
                                         </span>
                                         {TRANSIT_COLOR_SWATCHES.map((sw) => {
@@ -1152,12 +1155,12 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                                               }
                                               title={sw.label}
                                               aria-label={`${sw.label} badge color`}
-                                              className={`h-4 rounded border transition-all ${
-                                                sw.color ? 'w-4' : 'px-1.5 text-[10px] bg-slate-100 text-slate-700'
+                                              className={`h-4 rounded border transition-all cursor-pointer ${
+                                                sw.color ? 'w-4' : 'px-1.5 text-[10px] bg-[#F9F6F2] text-[#3B3B5E]'
                                               } ${
                                                 isSelected
-                                                  ? 'ring-2 ring-cyan-700 ring-offset-1 border-slate-900'
-                                                  : 'border-slate-300'
+                                                  ? 'ring-2 ring-[#1A1D46] ring-offset-1 border-[#1A1D46]'
+                                                  : 'border-[#DDD5CC]'
                                               }`}
                                               style={
                                                 sw.color
@@ -1187,10 +1190,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                         key={preset.label}
                         type="button"
                         onClick={() => setDurationMins(preset.mins)}
-                        className={`py-1.5 px-2 text-xs font-mono font-medium rounded-lg border transition-colors ${
+                        className={`h-[34px] px-2 text-xs font-semibold tabular-nums rounded-xl border transition-colors cursor-pointer ${
                           durationMins === preset.mins
-                            ? 'bg-cyan-700 text-white border-cyan-700'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                            ? 'bg-[#1A1D46] text-white border-[#1A1D46]'
+                            : 'bg-[#F9F6F2] text-[#3B3B5E] border-[#DDD5CC] hover:bg-[#EDE7DF]'
                         }`}
                       >
                         {preset.label}
@@ -1206,44 +1209,44 @@ export const TravelModal: React.FC<TravelModalProps> = ({
 
                 {/* Live Automatic Adjustment Preview */}
                 {schedulePreview && fromPlace && toPlace && (
-                  <div className="rounded-xl border border-cyan-200 bg-cyan-50/70 p-3 space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-cyan-200/70">
-                      <div className="flex items-center gap-1.5 font-semibold text-cyan-950">
-                        <Clock className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                  <div className="rounded-xl border border-[#E3CECE] bg-[#F1E3E3]/50 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E3CECE]">
+                      <div className="flex items-center gap-1.5 font-semibold text-[#1A1D46]">
+                        <Clock className="w-3.5 h-3.5 text-[#3B3B5E] shrink-0" />
                         <span>Updated Schedule</span>
                       </div>
-                      <span className="font-mono font-semibold text-cyan-800 bg-white border border-cyan-200 px-2 py-0.5 rounded-md">
+                      <span className="tabular-nums font-semibold text-[#1A1D46] bg-white border border-[#DDD5CC] px-2 py-0.5 rounded-lg">
                         {formatMins(schedulePreview.actualDuration)}
                       </span>
                     </div>
 
                     <div className="space-y-1 text-[11px] sm:text-xs">
-                      <div className="flex items-center justify-between gap-2 text-slate-600">
+                      <div className="flex items-center justify-between gap-2 text-[#6E6C80]">
                         <span className="truncate">{fromPlace.placeName}</span>
-                        <span className="font-mono tabular-nums shrink-0">
+                        <span className="tabular-nums shrink-0">
                           {formatPlaceTimeLabel(fromPlace)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 font-semibold text-cyan-900">
+                      <div className="flex items-center justify-between gap-2 font-semibold text-[#1A1D46]">
                         <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <ActiveModeIcon className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                          <ActiveModeIcon className="w-3.5 h-3.5 text-[#3B3B5E] shrink-0" />
                           <span className="truncate">
                             {fromPlace.placeName} → {toPlace.placeName}
                           </span>
                         </span>
-                        <span className="font-mono tabular-nums shrink-0">
+                        <span className="tabular-nums shrink-0">
                           {schedulePreview.travelStart}–{schedulePreview.travelEnd}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-slate-900 font-medium">
+                      <div className="flex items-center justify-between gap-2 text-[#1A1D46] font-medium">
                         <span className="truncate">{toPlace.placeName}</span>
-                        <span className="font-mono tabular-nums shrink-0">
+                        <span className="tabular-nums shrink-0">
                           {schedulePreview.shiftDelta !== 0 ? (
                             <>
-                              <span className="line-through text-slate-400 mr-1.5">
+                              <span className="line-through text-[#9A94A3] mr-1.5">
                                 {formatPlaceTimeLabel(toPlace)}
                               </span>
-                              <span className="text-blue-700 font-semibold">
+                              <span className="text-[#1A1D46] font-bold">
                                 {isSpotPlace(toPlace)
                                   ? schedulePreview.toNewStart
                                   : `${schedulePreview.toNewStart}–${schedulePreview.toNewEnd}`}
@@ -1257,10 +1260,10 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     </div>
 
                     {schedulePreview.extraShiftedCount > 0 && schedulePreview.shiftDelta !== 0 && (
-                      <div className="pt-1.5 border-t border-cyan-200/70 text-[11px] text-cyan-900">
+                      <div className="pt-1.5 border-t border-[#E3CECE] text-[11px] text-[#3B3B5E]">
                         {schedulePreview.extraShiftedCount} following place
                         {schedulePreview.extraShiftedCount > 1 ? 's' : ''} on Day {dayNumber} will also shift{' '}
-                        <span className="font-mono font-semibold">
+                        <span className="tabular-nums font-semibold">
                           {schedulePreview.shiftDelta > 0 ? '+' : '-'}
                           {formatMins(schedulePreview.shiftDelta)}
                         </span>{' '}
@@ -1281,7 +1284,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
                     onChange={(e) => setNotes(e.target.value)}
                     maxLength={300}
                     placeholder="เช่น รถสาย 100 ชานชาลา 4 หรือค่าทางด่วน"
-                    className="w-full h-[38px] px-3 text-xs text-[#1A1D46] bg-[#F4F0EB] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white transition-colors"
+                    className="w-full h-[38px] box-border px-3 text-[13px] font-normal font-sans text-[#1A1D46] bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white transition-colors"
                   />
                 </div>
               </>
@@ -1298,14 +1301,14 @@ export const TravelModal: React.FC<TravelModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-4 text-xs sm:text-sm font-semibold text-[#3B3B5E] bg-[#EDE7DF] hover:bg-[#E3DCD4] rounded-xl transition-colors cursor-pointer"
+              className="h-[40px] px-4 text-[13px] font-semibold text-[#3B3B5E] bg-[#EDE7DF] hover:bg-[#E3DCD4] rounded-xl transition-colors cursor-pointer"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
               disabled={isSubmitting || dayPlaces.length < 2 || !schedulePreview || isForbiddenEdge}
-              className="flex-1 min-h-[40px] px-5 text-xs sm:text-sm font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-50 rounded-xl shadow-sm transition-colors cursor-pointer"
+              className="flex-1 h-[40px] px-5 text-[13px] font-semibold text-white bg-[#1A1D46] hover:bg-[#2B2E59] disabled:opacity-50 rounded-xl shadow-sm transition-colors cursor-pointer"
             >
               {isSubmitting
                 ? 'กำลังบันทึก…'
@@ -1316,6 +1319,23 @@ export const TravelModal: React.FC<TravelModalProps> = ({
           </div>
         </form>
       </div>
+
+      <TimeWheelModal
+        isOpen={legTimePickerIdx !== null}
+        title="เลือกเวลาออกเดินทาง"
+        value={
+          legTimePickerIdx !== null
+            ? savedTransitLegs[legTimePickerIdx]?.departTime || ''
+            : ''
+        }
+        allowClear
+        onConfirm={(nextTime) => {
+          if (legTimePickerIdx !== null) {
+            handleUpdateManualLeg(legTimePickerIdx, { departTime: nextTime });
+          }
+        }}
+        onClose={() => setLegTimePickerIdx(null)}
+      />
     </div>
   );
 };
