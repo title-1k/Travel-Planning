@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApiLoadingStatus, useMapsLibrary } from '@vis.gl/react-google-maps';
 import {
   ArrowRight,
@@ -153,11 +154,21 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     [existingStops, dayNumber]
   );
 
+  const existingStopsRef = useRef<MapStopItem[]>(existingStops);
+  existingStopsRef.current = existingStops;
+  const initialPairRef = useRef<TravelPairSelection | null | undefined>(initialPair);
+  initialPairRef.current = initialPair;
+  const initialPairKey = initialPair
+    ? `${initialPair.dayNumber}|${initialPair.fromStopId}|${initialPair.toStopId}|${initialPair.existingTravelStopId || ''}`
+    : '';
+
   useEffect(() => {
     if (!isOpen) {
       lastAutoCalcKeyRef.current = null;
       return;
     }
+    const stopsSnapshot = existingStopsRef.current;
+    const pairSnapshot = initialPairRef.current;
     setError(null);
     setRouteCalcInfo(null);
     setSavedTransitLegs([]);
@@ -169,16 +180,16 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setIsCalculatingRoute(false);
     setManualCalcRequested(false);
 
-    if (initialPair) {
-      setDayNumber(initialPair.dayNumber);
-      setFromStopId(initialPair.fromStopId);
-      setToStopId(initialPair.toStopId);
+    if (pairSnapshot) {
+      setDayNumber(pairSnapshot.dayNumber);
+      setFromStopId(pairSnapshot.fromStopId);
+      setToStopId(pairSnapshot.toStopId);
 
-      const existingTravel = initialPair.existingTravelStopId
-        ? existingStops.find((s) => s.id === initialPair.existingTravelStopId) ?? null
+      const existingTravel = pairSnapshot.existingTravelStopId
+        ? stopsSnapshot.find((s) => s.id === pairSnapshot.existingTravelStopId) ?? null
         : null;
-      const from = existingStops.find((s) => s.id === initialPair.fromStopId);
-      const to = existingStops.find((s) => s.id === initialPair.toStopId);
+      const from = stopsSnapshot.find((s) => s.id === pairSnapshot.fromStopId);
+      const to = stopsSnapshot.find((s) => s.id === pairSnapshot.toStopId);
 
       if (existingTravel) {
         const dur = Math.max(
@@ -202,7 +213,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     setDayNumber(defaultDay);
     setMode('Car');
     setNotes('');
-    const places = existingStops.filter(
+    const places = stopsSnapshot.filter(
       (s) => s.dayNumber === defaultDay && s.category !== 'transit' && !s.isBackup
     );
     if (places.length >= 2) {
@@ -221,7 +232,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
       setToStopId('');
       setDurationMins(30);
     }
-  }, [isOpen, defaultDay, existingStops, initialPair]);
+  }, [isOpen, defaultDay, initialPairKey]);
 
   const fromPlace = dayPlaces.find((s) => s.id === fromStopId);
   const toPlace = dayPlaces.find((s) => s.id === toStopId);
@@ -631,11 +642,20 @@ export const TravelModal: React.FC<TravelModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen || legTimePickerIdx !== null) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, legTimePickerIdx, onClose]);
+
   if (!isOpen) return null;
 
   const ActiveModeIcon = TRAVEL_MODE_ICONS[mode];
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
@@ -1336,6 +1356,7 @@ export const TravelModal: React.FC<TravelModalProps> = ({
         }}
         onClose={() => setLegTimePickerIdx(null)}
       />
-    </div>
+    </div>,
+    document.body
   );
 };

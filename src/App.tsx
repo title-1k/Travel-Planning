@@ -4,8 +4,10 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowLeft,
   BedDouble,
+  Bookmark,
   Calendar,
   Check,
+  CheckSquare,
   ChevronRight,
   CopyPlus,
   Edit3,
@@ -26,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
-import { ErrorBoundary } from './components/ErrorBoundary';
+import { ErrorBoundary, TabErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { TimetableView } from './components/TimetableView';
@@ -43,6 +45,12 @@ const HotelView = lazy(() =>
 );
 const TransportView = lazy(() =>
   import('./components/TransportView').then((m) => ({ default: m.TransportView }))
+);
+const WishlistView = lazy(() =>
+  import('./components/WishlistView').then((m) => ({ default: m.WishlistView }))
+);
+const ChecklistView = lazy(() =>
+  import('./components/ChecklistView').then((m) => ({ default: m.ChecklistView }))
 );
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
@@ -80,6 +88,7 @@ import {
   deleteTrip,
   deleteTripExpense,
   deleteTripStop,
+  deleteTripWishlistItem,
   deleteUserSavedLocation,
   ensureTripStartAndEndMilestones,
   fetchSharedTripSnapshot,
@@ -93,11 +102,13 @@ import {
   subscribeOwnedTrips,
   subscribeSharedTrips,
   subscribeTripBudgetSettings,
+  subscribeTripChecklist,
   subscribeTripDayHeaders,
   subscribeTripExpenses,
   subscribeTripFlights,
   subscribeTripPhotos,
   subscribeTripStops,
+  subscribeTripWishlist,
   subscribeUserSavedLocations,
   switchSlotPrimaryStop,
   syncUserProfile,
@@ -121,9 +132,11 @@ import {
   type StopPhoto,
   type Trip,
   type TripBudgetSettings,
+  type TripChecklistItem,
   type TripExpense,
   type TripFlight,
   type TripStop,
+  type TripWishlistItem,
 } from './types/trip';
 
 function formatDateRange(start: string, end: string): string {
@@ -160,9 +173,11 @@ function WorkspaceApp() {
   const [budgetSettings, setBudgetSettings] = useState<TripBudgetSettings | null>(null);
   const [flights, setFlights] = useState<TripFlight[]>([]);
   const [dayHeaders, setDayHeaders] = useState<Record<number, string>>({});
+  const [wishlistItems, setWishlistItems] = useState<TripWishlistItem[]>([]);
+  const [checklistItems, setChecklistItems] = useState<TripChecklistItem[]>([]);
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   const [workspaceTab, setWorkspaceTab] = useState<
-    'timetable' | 'transport' | 'hotel' | 'budget'
+    'timetable' | 'transport' | 'hotel' | 'budget' | 'wishlist' | 'checklist'
   >('timetable');
   const [planViewMode, setPlanViewMode] = useState<'list' | 'map'>('list');
   const [planEditMode, setPlanEditMode] = useState(false);
@@ -170,6 +185,9 @@ function WorkspaceApp() {
   const [dockFabOpen, setDockFabOpen] = useState(false);
   const [transportAddSignal, setTransportAddSignal] = useState(0);
   const [budgetAddSignal, setBudgetAddSignal] = useState(0);
+  const [wishlistAddSignal, setWishlistAddSignal] = useState(0);
+  const [checklistAddSignal, setChecklistAddSignal] = useState(0);
+  const [pendingWishlistMoveId, setPendingWishlistMoveId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((msg: string) => {
@@ -238,6 +256,17 @@ function WorkspaceApp() {
     };
   }, [mobileSidebarOpen]);
 
+  useEffect(() => {
+    if (!confirmDeleteTrip) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmDeleteTrip(false);
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [confirmDeleteTrip]);
+
   // Auth listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
@@ -253,6 +282,9 @@ function WorkspaceApp() {
         setBudgetSettings(null);
         setFlights([]);
         setDayHeaders({});
+        setWishlistItems([]);
+        setChecklistItems([]);
+        setPendingWishlistMoveId(null);
         setSavedLocations([]);
         setWorkspaceTab('timetable');
         setPlanEditMode(false);
@@ -496,6 +528,8 @@ function WorkspaceApp() {
       setBudgetSettings(null);
       setFlights([]);
       setDayHeaders({});
+      setWishlistItems([]);
+      setChecklistItems([]);
       return;
     }
     setStopsLoadedTripId(null);
@@ -545,6 +579,20 @@ function WorkspaceApp() {
         setDayHeaders({});
       }
     );
+    const unsubWishlist = subscribeTripWishlist(
+      activeTripId,
+      (nextItems) => setWishlistItems(nextItems),
+      () => {
+        setWishlistItems([]);
+      }
+    );
+    const unsubChecklist = subscribeTripChecklist(
+      activeTripId,
+      (nextItems) => setChecklistItems(nextItems),
+      () => {
+        setChecklistItems([]);
+      }
+    );
     return () => {
       unsubStops();
       unsubPhotos();
@@ -552,6 +600,8 @@ function WorkspaceApp() {
       unsubBudget();
       unsubFlights();
       unsubDayHeaders();
+      unsubWishlist();
+      unsubChecklist();
     };
   }, [authReady, userUid, activeTripId, canAccessActiveTrip, incomingShareId, suspendTripListeners]);
 
@@ -560,6 +610,7 @@ function WorkspaceApp() {
     setSelectedDay('all');
     setSelectedStopId(null);
     setConfirmDeleteTrip(false);
+    setPendingWishlistMoveId(null);
     setWorkspaceTab('timetable');
     setPlanEditMode(false);
     setPlanInsertMode(false);
@@ -694,6 +745,16 @@ function WorkspaceApp() {
       );
       setSelectedDay(input.dayNumber);
       setSelectedStopId(savedStopId);
+      if (pendingWishlistMoveId) {
+        const moveId = pendingWishlistMoveId;
+        setPendingWishlistMoveId(null);
+        try {
+          await deleteTripWishlistItem(activeTrip.id, moveId);
+          showToast(`เพิ่มลงวันที่ ${input.dayNumber} และนำออกจากกล่องอยากไปแล้ว`);
+        } catch {
+          showToast(`เพิ่มลงวันที่ ${input.dayNumber} แล้ว`);
+        }
+      }
     }
 
     const draft = options?.expenseDraft;
@@ -852,14 +913,19 @@ function WorkspaceApp() {
     if (!activeTrip) return;
     const fullBackup = stops.find((s) => s.id === backupStop.id);
     if (!fullBackup) return;
-    await switchSlotPrimaryStop(
-      activeTrip.id,
-      stops,
-      fullBackup,
-      user?.uid ?? '',
-      activeRouteResolver
-    );
-    setSelectedStopId(backupStop.id);
+    try {
+      await switchSlotPrimaryStop(
+        activeTrip.id,
+        stops,
+        fullBackup,
+        user?.uid ?? '',
+        activeRouteResolver
+      );
+      setSelectedStopId(backupStop.id);
+    } catch (err) {
+      showToast('ไม่สามารถสลับสถานที่ได้ กรุณาลองใหม่อีกครั้ง');
+      throw err;
+    }
   };
 
   const handleCloneSharedTrip = async () => {
@@ -1045,69 +1111,118 @@ function WorkspaceApp() {
         </main>
       ) : !user ? (
         /* Signed-Out Landing Page */
-        <main className="flex-1 flex items-center">
-          <section className="max-w-[1440px] w-full mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-6 py-10 lg:py-14">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-              <div className="lg:col-span-6 flex flex-col justify-center">
-                <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#1A1D46] leading-[1.12] text-balance">
-                  TripPlanner by Title.1k
+        <main className="flex-1 flex flex-col">
+          <section className="flex-1 max-w-[1160px] w-full mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 lg:px-10 py-10 sm:py-14 lg:py-16 flex items-center">
+            <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+              <div className="lg:col-span-6 flex flex-col justify-center max-w-[480px]">
+                <p className="text-[13px] font-medium text-[#8C6D6D] tracking-wide mb-3">
+                  สมุดจดทริปส่วนตัว
+                </p>
+
+                <h1 className="text-[2rem] sm:text-[2.65rem] font-bold tracking-[-0.02em] text-[#1A1D46] leading-[1.22] text-balance">
+                  จดแผนทริปไว้ที่เดียว
+                  <span className="block text-[#3B3B5E]">จะได้ไม่ต้องไล่หาในแชท</span>
                 </h1>
 
+                <p className="mt-5 text-[15px] sm:text-base text-[#5C5A6E] leading-[1.75]">
+                  ทำไว้ใช้เองกับเพื่อนเวลาไปเที่ยว เก็บแพลนแต่ละวัน ที่พัก ตั๋วบิน
+                  ปักหมุดร้านที่อยากแวะ แล้วช่วยกันหารค่าทริปง่ายๆ
+                </p>
+
+                <p className="mt-4 text-xs sm:text-[13px] text-[#7A7789] tracking-wide">
+                  ตารางเวลา · แผนที่ · ที่พักและเที่ยวบิน · หารค่าใช้จ่าย
+                </p>
+
                 {incomingShareId && (
-                  <div className="mt-5 p-4 bg-[#F1E3E3] border border-[#E3CECE] rounded-xl text-xs text-[#1A1D46]">
-                    เข้าสู่ระบบด้วย Google ด้านล่างเพื่อเปิดทริปที่แชร์มา
+                  <div className="mt-6 px-4 py-3.5 bg-[#F1E3E3]/80 border border-[#E2CECE] rounded-2xl text-[13px] text-[#1A1D46] leading-relaxed">
+                    มีลิงก์ทริปแชร์มาให้คุณ กดเข้าสู่ระบบด้านล่างเพื่อเปิดดูได้เลย
                   </div>
                 )}
 
                 {authError && (
-                  <div className="mt-4 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                  <div className="mt-5 px-4 py-3 bg-red-50 border border-red-200 rounded-2xl text-[13px] text-red-700 leading-relaxed">
                     {authError}
                   </div>
                 )}
 
-                <div className="mt-7 flex flex-wrap items-center gap-4">
+                <div className="mt-8 flex flex-col items-start gap-2.5">
                   <GoogleSignInButton
                     onClick={() => void handleSignIn()}
                     disabled={authBusy}
                     label={authBusy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบด้วย Google'}
                   />
+                  <span className="text-xs text-[#8A8798]">
+                    ล็อกอินไว้เพื่อให้เปิดดูทริปต่อได้จากทุกเครื่อง และแชร์ให้เพื่อนดูผ่านลิงก์ได้
+                  </span>
                 </div>
               </div>
 
-              <div id="presets-gallery" className="lg:col-span-6">
-                <div className="h-full min-h-[320px] rounded-xl overflow-hidden border border-[#E3DCD4] bg-white grid grid-cols-2 gap-1 p-1">
-                  <div className="relative overflow-hidden rounded-lg">
-                    <img
-                      src={COVER_IMAGES.kyoto.src}
-                      alt={COVER_IMAGES.kyoto.alt}
-                      className="w-full h-full object-cover"
-                    />
+              <div id="presets-gallery" className="lg:col-span-6 w-full">
+                <div className="grid grid-cols-2 gap-3.5 sm:gap-5 items-start">
+                  <div className="space-y-3.5 sm:space-y-5">
+                    <figure className="bg-white p-1.5 sm:p-2 rounded-2xl border border-[#E6DFD7] shadow-[0_8px_28px_rgba(26,29,70,0.05)]">
+                      <div className="aspect-[4/5] overflow-hidden rounded-xl bg-[#EDE7DF]">
+                        <img
+                          src={COVER_IMAGES.kyoto.src}
+                          alt={COVER_IMAGES.kyoto.alt}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <figcaption className="px-1 pt-2 pb-1 text-[11px] sm:text-xs text-[#6E6C80]">
+                        {COVER_IMAGES.kyoto.label}
+                      </figcaption>
+                    </figure>
+
+                    <figure className="bg-white p-1.5 sm:p-2 rounded-2xl border border-[#E6DFD7] shadow-[0_8px_28px_rgba(26,29,70,0.05)]">
+                      <div className="aspect-[4/3] overflow-hidden rounded-xl bg-[#EDE7DF]">
+                        <img
+                          src={COVER_IMAGES.alpine.src}
+                          alt={COVER_IMAGES.alpine.alt}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <figcaption className="px-1 pt-2 pb-1 text-[11px] sm:text-xs text-[#6E6C80]">
+                        {COVER_IMAGES.alpine.label}
+                      </figcaption>
+                    </figure>
                   </div>
-                  <div className="relative overflow-hidden rounded-lg">
-                    <img
-                      src={COVER_IMAGES.coast.src}
-                      alt={COVER_IMAGES.coast.alt}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="relative overflow-hidden rounded-lg">
-                    <img
-                      src={COVER_IMAGES.alpine.src}
-                      alt={COVER_IMAGES.alpine.alt}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="relative overflow-hidden rounded-lg">
-                    <img
-                      src={COVER_IMAGES.city.src}
-                      alt={COVER_IMAGES.city.alt}
-                      className="w-full h-full object-cover"
-                    />
+
+                  <div className="space-y-3.5 sm:space-y-5 pt-6 sm:pt-10">
+                    <figure className="bg-white p-1.5 sm:p-2 rounded-2xl border border-[#E6DFD7] shadow-[0_8px_28px_rgba(26,29,70,0.05)]">
+                      <div className="aspect-[4/3] overflow-hidden rounded-xl bg-[#EDE7DF]">
+                        <img
+                          src={COVER_IMAGES.coast.src}
+                          alt={COVER_IMAGES.coast.alt}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <figcaption className="px-1 pt-2 pb-1 text-[11px] sm:text-xs text-[#6E6C80]">
+                        {COVER_IMAGES.coast.label}
+                      </figcaption>
+                    </figure>
+
+                    <figure className="bg-white p-1.5 sm:p-2 rounded-2xl border border-[#E6DFD7] shadow-[0_8px_28px_rgba(26,29,70,0.05)]">
+                      <div className="aspect-[4/5] overflow-hidden rounded-xl bg-[#EDE7DF]">
+                        <img
+                          src={COVER_IMAGES.city.src}
+                          alt={COVER_IMAGES.city.alt}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <figcaption className="px-1 pt-2 pb-1 text-[11px] sm:text-xs text-[#6E6C80]">
+                        {COVER_IMAGES.city.label}
+                      </figcaption>
+                    </figure>
                   </div>
                 </div>
               </div>
             </div>
           </section>
+
+          <footer className="max-w-[1160px] w-full mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 lg:px-10 py-6 border-t border-[#E8E1D9] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs text-[#8A8798]">
+            <span>ทำไว้ใช้วางแผนทริปกับเพื่อน · แวะเข้ามาใช้ด้วยกันได้เลย</span>
+            <span className="font-medium text-[#6E6C80]">TripPlanner by Title.1k</span>
+          </footer>
         </main>
       ) : (
         /* Signed-In Workspace */
@@ -1841,105 +1956,223 @@ function WorkspaceApp() {
 
                       {/* Mobile Trip Actions Below Banner */}
                       {renderTripActions(true)}
+
+                      {/* Quick Access Strip: Wishlist & Checklist */}
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPlanInsertMode(false);
+                            setPlanEditMode(false);
+                            setWorkspaceTab((prev) =>
+                              prev === 'wishlist' ? 'timetable' : 'wishlist'
+                            );
+                          }}
+                          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 rounded-2xl text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                            workspaceTab === 'wishlist'
+                              ? 'bg-[#FFF3DC] text-[#7B4B0D] border-[#E7C98A]'
+                              : 'bg-white text-[#3B3B5E] border-[#E3DCD4] hover:bg-[#F9F6F2]'
+                          }`}
+                        >
+                          <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                          <span>อยากไป</span>
+                          {wishlistItems.length > 0 && (
+                            <span className="tabular-nums opacity-80">
+                              ({wishlistItems.length})
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPlanInsertMode(false);
+                            setPlanEditMode(false);
+                            setWorkspaceTab((prev) =>
+                              prev === 'checklist' ? 'timetable' : 'checklist'
+                            );
+                          }}
+                          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 rounded-2xl text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                            workspaceTab === 'checklist'
+                              ? 'bg-[#E5F6EE] text-[#17553B] border-[#B8E0CE]'
+                              : 'bg-white text-[#3B3B5E] border-[#E3DCD4] hover:bg-[#F9F6F2]'
+                          }`}
+                        >
+                          <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                          <span>เช็กลิสต์</span>
+                          {checklistItems.length > 0 && (
+                            <span className="tabular-nums opacity-80">
+                              ({checklistItems.filter((i) => i.isChecked).length}/{checklistItems.length})
+                            </span>
+                          )}
+                        </button>
+                      </div>
                     </div>
                   );
                 })()}
 
-                {workspaceTab === 'transport' ? (
-                  <Suspense
-                    fallback={
-                      <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
-                        กำลังโหลด...
-                      </div>
-                    }
-                  >
-                  <TransportView
-                    trip={activeTrip}
-                    flights={flights}
-                    expenses={expenses}
-                    budgetSettings={budgetSettings}
-                    tripMembers={tripMembers}
-                    currentUserUid={user?.uid || ''}
-                    currentUserName={currentUserName}
-                    canEdit={isEditor}
-                    addFlightSignal={transportAddSignal}
-                    onNotify={showToast}
-                  />
-                  </Suspense>
+                {workspaceTab === 'wishlist' ? (
+                  <TabErrorBoundary resetKey={`${activeTrip.id}-wishlist`}>
+                    <Suspense
+                      fallback={
+                        <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
+                          กำลังโหลด...
+                        </div>
+                      }
+                    >
+                      <WishlistView
+                        trip={activeTrip}
+                        items={wishlistItems}
+                        currentUserUid={user?.uid || ''}
+                        canEdit={isEditor}
+                        addSignal={wishlistAddSignal}
+                        onNotify={showToast}
+                        onScheduleItem={(item) => {
+                          const targetDay = selectedDay === 'all' ? 1 : selectedDay;
+                          setEditingStop(null);
+                          setStopModalDefaultDay(targetDay);
+                          setPendingWishlistMoveId(item.id);
+                          setStopModalPreset({
+                            dayNumber: targetDay,
+                            startTime: '10:00',
+                            endTime: '11:30',
+                            isBackup: false,
+                            category: item.category,
+                            prefillPlace: {
+                              placeName: item.placeName,
+                              formattedAddress: item.formattedAddress,
+                              hasCoords: item.hasCoords,
+                              lat: item.lat,
+                              lng: item.lng,
+                              mapsUrl: item.mapsUrl,
+                              notes: item.notes,
+                            },
+                          });
+                          setStopModalOpen(true);
+                        }}
+                      />
+                    </Suspense>
+                  </TabErrorBoundary>
+                ) : workspaceTab === 'checklist' ? (
+                  <TabErrorBoundary resetKey={`${activeTrip.id}-checklist`}>
+                    <Suspense
+                      fallback={
+                        <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
+                          กำลังโหลด...
+                        </div>
+                      }
+                    >
+                      <ChecklistView
+                        trip={activeTrip}
+                        items={checklistItems}
+                        tripMembers={tripMembers}
+                        currentUserUid={user?.uid || ''}
+                        canEdit={isEditor}
+                        addSignal={checklistAddSignal}
+                        onNotify={showToast}
+                      />
+                    </Suspense>
+                  </TabErrorBoundary>
+                ) : workspaceTab === 'transport' ? (
+                  <TabErrorBoundary resetKey={`${activeTrip.id}-transport`}>
+                    <Suspense
+                      fallback={
+                        <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
+                          กำลังโหลด...
+                        </div>
+                      }
+                    >
+                      <TransportView
+                        trip={activeTrip}
+                        flights={flights}
+                        expenses={expenses}
+                        budgetSettings={budgetSettings}
+                        tripMembers={tripMembers}
+                        currentUserUid={user?.uid || ''}
+                        currentUserName={currentUserName}
+                        canEdit={isEditor}
+                        addFlightSignal={transportAddSignal}
+                        onNotify={showToast}
+                      />
+                    </Suspense>
+                  </TabErrorBoundary>
                 ) : workspaceTab === 'hotel' ? (
-                  <Suspense
-                    fallback={
-                      <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
-                        กำลังโหลด...
-                      </div>
-                    }
-                  >
-                  <HotelView
-                    trip={activeTrip}
-                    stops={stops}
-                    photosByStopId={Object.fromEntries(
-                      Object.entries(photosByStopId).map(([stopId, dataUrl]) => [
-                        stopId,
-                        { id: stopId, tripId: activeTrip.id, stopId, dataUrl } satisfies StopPhoto,
-                      ])
-                    )}
-                    canEdit={isEditor}
-                    onEditStop={(stop) => {
-                      setEditingStop(stop);
-                      setStopModalPreset(null);
-                      setStopModalDefaultDay(stop.dayNumber);
-                      setStopModalOpen(true);
-                    }}
-                    onAddStay={(preset, prefill) => {
-                      const targetDay =
-                        prefill?.suggestedDay || (selectedDay === 'all' ? 1 : selectedDay);
-                      setEditingStop(null);
-                      setStopModalDefaultDay(targetDay);
-                      setStopModalPreset({
-                        dayNumber: targetDay,
-                        startTime: preset === 'checkout' ? '11:00' : '15:00',
-                        endTime: preset === 'checkout' ? '11:30' : '16:00',
-                        isBackup: false,
-                        category: 'lodging',
-                        highlightPreset: preset === 'lodging' ? undefined : preset,
-                        prefillPlace: prefill
-                          ? {
-                              placeName: prefill.placeName,
-                              formattedAddress: prefill.formattedAddress,
-                              hasCoords: prefill.hasCoords,
-                              lat: prefill.lat,
-                              lng: prefill.lng,
-                              mapsUrl: prefill.mapsUrl,
-                            }
-                          : undefined,
-                      });
-                      setStopModalOpen(true);
-                    }}
-                    onOpenDay={(dayNumber) => {
-                      setSelectedDay(dayNumber);
-                      setWorkspaceTab('timetable');
-                    }}
-                  />
-                  </Suspense>
+                  <TabErrorBoundary resetKey={`${activeTrip.id}-hotel`}>
+                    <Suspense
+                      fallback={
+                        <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
+                          กำลังโหลด...
+                        </div>
+                      }
+                    >
+                      <HotelView
+                        trip={activeTrip}
+                        stops={stops}
+                        photosByStopId={Object.fromEntries(
+                          Object.entries(photosByStopId).map(([stopId, dataUrl]) => [
+                            stopId,
+                            { id: stopId, tripId: activeTrip.id, stopId, dataUrl } satisfies StopPhoto,
+                          ])
+                        )}
+                        canEdit={isEditor}
+                        onEditStop={(stop) => {
+                          setEditingStop(stop);
+                          setStopModalPreset(null);
+                          setStopModalDefaultDay(stop.dayNumber);
+                          setStopModalOpen(true);
+                        }}
+                        onAddStay={(preset, prefill) => {
+                          const targetDay =
+                            prefill?.suggestedDay || (selectedDay === 'all' ? 1 : selectedDay);
+                          setEditingStop(null);
+                          setStopModalDefaultDay(targetDay);
+                          setStopModalPreset({
+                            dayNumber: targetDay,
+                            startTime: preset === 'checkout' ? '11:00' : '15:00',
+                            endTime: preset === 'checkout' ? '11:30' : '16:00',
+                            isBackup: false,
+                            category: 'lodging',
+                            highlightPreset: preset === 'lodging' ? undefined : preset,
+                            prefillPlace: prefill
+                              ? {
+                                  placeName: prefill.placeName,
+                                  formattedAddress: prefill.formattedAddress,
+                                  hasCoords: prefill.hasCoords,
+                                  lat: prefill.lat,
+                                  lng: prefill.lng,
+                                  mapsUrl: prefill.mapsUrl,
+                                }
+                              : undefined,
+                          });
+                          setStopModalOpen(true);
+                        }}
+                        onOpenDay={(dayNumber) => {
+                          setSelectedDay(dayNumber);
+                          setWorkspaceTab('timetable');
+                        }}
+                      />
+                    </Suspense>
+                  </TabErrorBoundary>
                 ) : workspaceTab === 'budget' ? (
-                  <Suspense
-                    fallback={
-                      <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
-                        กำลังโหลด...
-                      </div>
-                    }
-                  >
-                  <BudgetView
-                    trip={activeTrip}
-                    expenses={expenses}
-                    budgetSettings={budgetSettings}
-                    currentUserUid={user?.uid || ''}
-                    currentUserName={currentUserName}
-                    canEdit={isEditor}
-                    addExpenseSignal={budgetAddSignal}
-                    onNotify={showToast}
-                  />
-                  </Suspense>
+                  <TabErrorBoundary resetKey={`${activeTrip.id}-budget`}>
+                    <Suspense
+                      fallback={
+                        <div className="rounded-2xl bg-white border border-[#E3DCD4] p-8 flex items-center justify-center text-xs text-[#6E6C80]">
+                          กำลังโหลด...
+                        </div>
+                      }
+                    >
+                      <BudgetView
+                        trip={activeTrip}
+                        expenses={expenses}
+                        budgetSettings={budgetSettings}
+                        currentUserUid={user?.uid || ''}
+                        currentUserName={currentUserName}
+                        canEdit={isEditor}
+                        addExpenseSignal={budgetAddSignal}
+                        onNotify={showToast}
+                      />
+                    </Suspense>
+                  </TabErrorBoundary>
                 ) : (
                   /* Full-Width Timetable & Day Map Workspace */
                   <TimetableView
@@ -2142,6 +2375,14 @@ function WorkspaceApp() {
                             }
                             if (workspaceTab === 'budget') {
                               setBudgetAddSignal((n) => n + 1);
+                              return;
+                            }
+                            if (workspaceTab === 'wishlist') {
+                              setWishlistAddSignal((n) => n + 1);
+                              return;
+                            }
+                            if (workspaceTab === 'checklist') {
+                              setChecklistAddSignal((n) => n + 1);
                             }
                           }}
                           aria-label={
@@ -2153,7 +2394,11 @@ function WorkspaceApp() {
                                   ? 'เพิ่มค่าใช้จ่าย'
                                   : workspaceTab === 'hotel'
                                     ? 'เพิ่มที่พัก'
-                                    : 'เพิ่มสถานที่'
+                                    : workspaceTab === 'wishlist'
+                                      ? 'เพิ่มสถานที่ที่อยากไป'
+                                      : workspaceTab === 'checklist'
+                                        ? 'เพิ่มรายการเช็กลิสต์'
+                                        : 'เพิ่มสถานที่'
                           }
                           className={`min-h-[66px] sm:min-h-[62px] min-w-[84px] sm:min-w-[120px] px-3 sm:px-5 -my-2 rounded-full shadow-[0_10px_28px_rgba(26,29,70,0.28)] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-sm font-bold transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
                             workspaceTab === 'timetable' && planInsertMode
@@ -2274,6 +2519,7 @@ function WorkspaceApp() {
               setStopModalOpen(false);
               setEditingStop(null);
               setStopModalPreset(null);
+              setPendingWishlistMoveId(null);
             }}
             onSave={handleSaveStop}
             onDeleteStop={(stop) => void handleDeleteStop(stop)}

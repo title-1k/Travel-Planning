@@ -100,6 +100,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleOpenAddForm = () => {
@@ -208,10 +217,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setFormNotice(
         `ตรวจพบพิกัดแล้ว (${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)})`
       );
-    } else if (parsed.isShortLink) {
-      setFormNotice('บันทึกลิงก์สั้นได้ แนะนำให้ค้นหาจากช่องด้านบนเพื่อให้คำนวณเวลาเดินทางแม่นยำ');
-    } else if (parsed.placeName && !label.trim()) {
-      setLabel(parsed.placeName.slice(0, 80));
+    } else {
+      setHasCoords(false);
+      setLat(0);
+      setLng(0);
+      if (parsed.isShortLink) {
+        setFormNotice('บันทึกลิงก์สั้นได้ แนะนำให้ค้นหาจากช่องด้านบนเพื่อให้คำนวณเวลาเดินทางแม่นยำ');
+      } else if (parsed.placeName && !label.trim()) {
+        setLabel(parsed.placeName.slice(0, 80));
+      }
     }
   };
 

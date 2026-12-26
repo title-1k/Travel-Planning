@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -128,7 +128,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const [fuelSaving, setFuelSaving] = useState(false);
   const [deletingFuelId, setDeletingFuelId] = useState<string | null>(null);
 
+  const prevTripIdRef = useRef<string>(trip.id);
+
   useEffect(() => {
+    if (prevTripIdRef.current === trip.id) return;
+    prevTripIdRef.current = trip.id;
     setEditingFuelId(null);
     setFuelTitle('');
     setFuelAmount('');
@@ -138,6 +142,17 @@ export const TransportView: React.FC<TransportViewProps> = ({
     setFuelNotes('');
     setFuelError('');
   }, [trip.id, defaultCurrency, defaultFuelPayer]);
+
+  // Keep pristine new-form defaults in sync without wiping in-progress edits
+  useEffect(() => {
+    if (editingFuelId || fuelTitle || fuelAmount || fuelNotes) return;
+    setFuelCurrency(defaultCurrency);
+  }, [defaultCurrency, editingFuelId, fuelTitle, fuelAmount, fuelNotes]);
+
+  useEffect(() => {
+    if (editingFuelId || fuelTitle || fuelAmount || fuelNotes) return;
+    setFuelPaidBy(defaultFuelPayer);
+  }, [defaultFuelPayer, editingFuelId, fuelTitle, fuelAmount, fuelNotes]);
 
   const savedFuelExpenses = useMemo(
     () =>
@@ -199,6 +214,15 @@ export const TransportView: React.FC<TransportViewProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addFlightSignal]);
+
+  useEffect(() => {
+    if (!modalOpen || datePickerMode !== null || timePickerField !== null) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModalOpen(false);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [modalOpen, datePickerMode, timePickerField]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -315,26 +339,72 @@ export const TransportView: React.FC<TransportViewProps> = ({
     setFuelSaving(true);
     setFuelError('');
     try {
+      const roundedAmount = Math.round(parsedAmount * 100) / 100;
       const existing = editingFuelId
         ? savedFuelExpenses.find((item) => item.id === editingFuelId) ?? null
         : null;
+
+      let nextSplitMethod = existing?.splitMethod;
+      let nextSplitMembers = Array.isArray(existing?.splitMembers)
+        ? existing.splitMembers
+        : undefined;
+      let nextCustomSplits = Array.isArray(existing?.customSplits)
+        ? existing.customSplits
+        : undefined;
+      let rescaledCustomSplit = false;
+
+      if (
+        existing &&
+        existing.splitMethod === 'custom' &&
+        Math.abs(roundedAmount - (Number(existing.amount) || 0)) >= 0.01
+      ) {
+        const oldEntries = Array.isArray(existing.customSplits)
+          ? existing.customSplits.filter((c) => c.name.trim() && (Number(c.amount) || 0) > 0)
+          : [];
+        const oldSum = oldEntries.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+        if (oldEntries.length > 0 && oldSum > 0) {
+          let allocated = 0;
+          nextCustomSplits = oldEntries.map((entry, idx) => {
+            if (idx === oldEntries.length - 1) {
+              return {
+                name: entry.name,
+                amount: Math.max(0, Math.round((roundedAmount - allocated) * 100) / 100),
+              };
+            }
+            const scaled = Math.round(((Number(entry.amount) || 0) / oldSum) * roundedAmount * 100) / 100;
+            allocated += scaled;
+            return { name: entry.name, amount: scaled };
+          });
+          rescaledCustomSplit = true;
+        } else {
+          nextSplitMethod = 'equal';
+          nextCustomSplits = [];
+          nextSplitMembers = tripMembers;
+          rescaledCustomSplit = true;
+        }
+      }
+
       const payload = {
         title: safeTitle,
-        amount: Math.round(parsedAmount * 100) / 100,
+        amount: roundedAmount,
         currency: fuelCurrency,
         category: 'transit' as const,
         dayNumber: fuelDay,
         paidBy: resolvedPayer,
         notes: fuelNotes.trim(),
         ...(existing?.stopId ? { stopId: existing.stopId } : {}),
-        ...(existing?.splitMethod ? { splitMethod: existing.splitMethod } : {}),
-        ...(Array.isArray(existing?.splitMembers) ? { splitMembers: existing.splitMembers } : {}),
-        ...(Array.isArray(existing?.customSplits) ? { customSplits: existing.customSplits } : {}),
+        ...(nextSplitMethod ? { splitMethod: nextSplitMethod } : {}),
+        ...(Array.isArray(nextSplitMembers) ? { splitMembers: nextSplitMembers } : {}),
+        ...(Array.isArray(nextCustomSplits) ? { customSplits: nextCustomSplits } : {}),
       };
 
       if (editingFuelId) {
         await updateTripExpense(trip.id, editingFuelId, payload);
-        onNotify('แก้ไขรายการค่าน้ำมันแล้ว');
+        onNotify(
+          rescaledCustomSplit
+            ? 'แก้ไขค่าน้ำมันแล้ว (ปรับสัดส่วนการหารตามยอดใหม่)'
+            : 'แก้ไขรายการค่าน้ำมันแล้ว'
+        );
       } else {
         await addTripExpense(trip.id, currentUserUid, payload);
         onNotify('เพิ่มค่าน้ำมันแล้ว');
@@ -839,6 +909,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
             onClick={() => setModalOpen(false)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={editingFlight ? 'แก้ไขเที่ยวบิน' : 'เพิ่มเที่ยวบิน'}
               className="animate-sheet-up w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >

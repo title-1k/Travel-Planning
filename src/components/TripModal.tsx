@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Minus, Plus, Trash2, Users, X } from 'lucide-react';
 import { COVER_IMAGES, type CoverPreset, type Trip } from '../types/trip';
 import type { CreateTripInput } from '../services/tripService';
@@ -91,6 +92,15 @@ export const TripModal: React.FC<TripModalProps> = ({
     }
   }, [isOpen, initialTrip, initialMembers, defaultNewMembers]);
 
+  useEffect(() => {
+    if (!isOpen || calendarMode !== null) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, calendarMode, onClose]);
+
   const handleSetMemberCount = (nextCount: number) => {
     const clamped = Math.max(1, Math.min(12, nextCount));
     setDraftMembers((prev) => {
@@ -171,14 +181,18 @@ export const TripModal: React.FC<TripModalProps> = ({
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="trip-modal-title"
+      onClick={onClose}
     >
-      <div className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div
+        className="animate-sheet-up bg-white border border-[#E3DCD4] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="pt-2 pb-0.5 flex justify-center sm:hidden" aria-hidden="true">
           <div className="w-9 h-1 rounded-full bg-[#D9D0C6]" />
         </div>
@@ -437,6 +451,7 @@ export const TripModal: React.FC<TripModalProps> = ({
         onSelectDate={handleCalendarSelect}
         onClose={() => setCalendarMode(null)}
       />
-    </div>
+    </div>,
+    document.body
   );
 };

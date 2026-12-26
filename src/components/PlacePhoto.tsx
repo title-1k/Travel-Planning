@@ -27,12 +27,19 @@ export const PlacePhoto: React.FC<PlacePhotoProps> = ({
   className = '',
 }) => {
   const [urlBroken, setUrlBroken] = useState(false);
+  const [uploadedBroken, setUploadedBroken] = useState(false);
 
   const trimmedCustom = customPhotoUrl.trim();
-  const activeSrc = uploadedPhotoDataUrl || (!urlBroken && trimmedCustom ? trimmedCustom : '');
+  const usingUploaded = Boolean(uploadedPhotoDataUrl && !uploadedBroken);
+  const activeSrc = usingUploaded
+    ? uploadedPhotoDataUrl
+    : !urlBroken && trimmedCustom
+      ? trimmedCustom
+      : '';
 
   useEffect(() => {
     setUrlBroken(false);
+    setUploadedBroken(false);
   }, [trimmedCustom, uploadedPhotoDataUrl]);
 
   if (activeSrc) {
@@ -44,7 +51,9 @@ export const PlacePhoto: React.FC<PlacePhotoProps> = ({
           referrerPolicy="no-referrer"
           loading="lazy"
           onError={() => {
-            if (!uploadedPhotoDataUrl) {
+            if (usingUploaded) {
+              setUploadedBroken(true);
+            } else {
               setUrlBroken(true);
             }
           }}

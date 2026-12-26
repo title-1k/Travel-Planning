@@ -679,7 +679,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                   key={item.label}
                   type="button"
                   onClick={item.onToggle}
-                  className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1 h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                     item.checked
                       ? 'bg-[#F1E3E3] text-[#3B3B5E] border border-[#D5B0B0]'
                       : 'bg-white text-[#6E6C80] border border-[#E3DCD4]'

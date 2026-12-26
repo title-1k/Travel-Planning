@@ -159,7 +159,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                 key={name}
                 type="button"
                 onClick={() => onPaidByChange(name)}
-                className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`h-[38px] px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   selected
                     ? 'bg-[#1A1D46] text-white shadow-xs'
                     : 'bg-white border border-[#DDD5CC] text-[#3B3B5E] hover:bg-[#F1E3E3]'
@@ -173,9 +173,9 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
             <button
               type="button"
               onClick={() => setShowAddInput(true)}
-              className="min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold bg-white border border-dashed border-[#D5B0B0] text-[#1A1D46] inline-flex items-center gap-1 cursor-pointer"
+              className="h-[38px] px-3 rounded-xl text-xs font-semibold bg-white border border-dashed border-[#D5B0B0] text-[#1A1D46] inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-3.5 h-3.5" />
               <span>เพิ่มชื่อคนในทริป</span>
             </button>
           )}
@@ -239,7 +239,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                     fillEqualIntoCustom();
                   }
                 }}
-                className={`min-h-[30px] px-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                className={`h-[38px] px-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-[#F1E3E3] text-[#3B3B5E] shadow-2xs'
                     : 'text-[#6E6C80] hover:text-[#1A1D46]'
@@ -276,7 +276,7 @@ export const ExpenseSplitEditor: React.FC<ExpenseSplitEditorProps> = ({
                   key={name}
                   type="button"
                   onClick={() => toggleSplitMember(name)}
-                  className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                     checked
                       ? 'bg-[#E5F6EE] text-[#17553B] border border-[#A5DDC2]'
                       : 'bg-white text-[#6E6C80] border border-[#DDD5CC] hover:bg-[#F9F6F2]'

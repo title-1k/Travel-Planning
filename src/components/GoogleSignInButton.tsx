@@ -10,7 +10,7 @@ interface GoogleSignInButtonProps {
 export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
   onClick,
   disabled = false,
-  label = 'Sign in with Google',
+  label = 'เข้าสู่ระบบด้วย Google',
   compact = false,
 }) => {
   return (
@@ -18,8 +18,8 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-3 bg-white text-[#1A1D46] border border-[#DDD5CC] hover:bg-[#F9F6F2] hover:border-[#D5B0B0] active:bg-[#EDE7DF] rounded-lg font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A1D46]/40 focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed shadow-xs ${
-        compact ? 'px-3.5 py-2 text-xs' : 'px-5 py-2.5 text-sm'
+      className={`inline-flex items-center justify-center gap-3 bg-white text-[#1A1D46] border border-[#DDD5CC] hover:bg-[#F9F6F2] hover:border-[#C8BFB5] active:bg-[#EDE7DF] rounded-xl font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A1D46]/40 focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed shadow-[0_1px_2px_rgba(26,29,70,0.04)] ${
+        compact ? 'h-[38px] px-3.5 text-xs' : 'h-[44px] px-5 text-sm'
       }`}
     >
       <svg

@@ -149,13 +149,13 @@ function createInfoWindowNode(
   timeSpan.style.fontFamily = '"Noto Sans Thai", "DM Sans", system-ui, sans-serif';
   timeSpan.textContent =
     stop.startTime === stop.endTime
-      ? `Day ${stop.dayNumber} · ${stop.startTime}`
-      : `Day ${stop.dayNumber} · ${stop.startTime}–${stop.endTime}`;
+      ? `วันที่ ${stop.dayNumber} · ${stop.startTime}`
+      : `วันที่ ${stop.dayNumber} · ${stop.startTime}–${stop.endTime}`;
 
   const indexSpan = document.createElement('span');
   indexSpan.style.fontWeight = '600';
   indexSpan.style.color = stop.isBackup ? '#b45309' : '#475569';
-  indexSpan.textContent = stop.isBackup ? 'Backup' : `#${pinLabel}`;
+  indexSpan.textContent = stop.isBackup ? 'สำรอง' : `#${pinLabel}`;
 
   topRow.appendChild(timeSpan);
   topRow.appendChild(indexSpan);
@@ -175,7 +175,7 @@ function createInfoWindowNode(
   catEl.style.fontSize = '11px';
   catEl.style.fontWeight = '600';
   catEl.style.color = stop.isBackup ? '#b45309' : '#1d4ed8';
-  catEl.textContent = stop.isBackup ? `Backup · ${catMeta.label}` : catMeta.label;
+  catEl.textContent = stop.isBackup ? `สำรอง · ${catMeta.label}` : catMeta.label;
   root.appendChild(catEl);
 
   if (stop.formattedAddress) {
@@ -213,7 +213,7 @@ function createInfoWindowNode(
       link.href = mapsHref;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = 'Open in Maps ↗';
+      link.textContent = 'เปิดใน Maps ↗';
       link.style.fontSize = '11px';
       link.style.fontWeight = '600';
       link.style.color = '#1d4ed8';
@@ -231,14 +231,14 @@ function createInfoWindowNode(
     if (stop.isBackup && canEdit && onUseClick) {
       const useBtn = document.createElement('button');
       useBtn.type = 'button';
-      useBtn.textContent = 'Use';
+      useBtn.textContent = 'ใช้แทน';
       useBtn.style.fontSize = '11px';
       useBtn.style.fontWeight = '600';
       useBtn.style.color = '#b45309';
       useBtn.style.background = '#fef3c7';
       useBtn.style.border = 'none';
-      useBtn.style.borderRadius = '4px';
-      useBtn.style.padding = '2px 6px';
+      useBtn.style.borderRadius = '6px';
+      useBtn.style.padding = '4px 8px';
       useBtn.style.cursor = 'pointer';
       useBtn.addEventListener('click', onUseClick);
       actionsGroup.appendChild(useBtn);
@@ -247,13 +247,13 @@ function createInfoWindowNode(
     if (canEdit && onEditClick) {
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
-      editBtn.textContent = 'Edit';
+      editBtn.textContent = 'แก้ไข';
       editBtn.style.fontSize = '11px';
       editBtn.style.fontWeight = '600';
       editBtn.style.color = '#334155';
       editBtn.style.background = 'transparent';
       editBtn.style.border = 'none';
-      editBtn.style.padding = '2px 4px';
+      editBtn.style.padding = '4px 6px';
       editBtn.style.cursor = 'pointer';
       editBtn.addEventListener('click', onEditClick);
       actionsGroup.appendChild(editBtn);
@@ -291,7 +291,7 @@ class MapCanvasBoundary extends React.Component<
   static getDerivedStateFromError(error: Error) {
     return {
       hasError: true,
-      message: error?.message || 'Unable to display embedded map.',
+      message: error?.message || 'ไม่สามารถแสดงแผนที่ได้ในขณะนี้',
     };
   }
 
@@ -305,7 +305,7 @@ class MapCanvasBoundary extends React.Component<
         <div className="h-[240px] rounded-xl border border-amber-200 bg-amber-50 flex flex-col items-center justify-center p-6 text-center">
           <AlertCircle className="w-6 h-6 text-amber-700 mb-2" />
           <p className="text-xs font-semibold text-amber-900">
-            Interactive map could not be displayed right now.
+            ไม่สามารถแสดงแผนที่แบบโต้ตอบได้ในขณะนี้
           </p>
           {this.state.message && (
             <p className="mt-1.5 text-[10px] font-mono text-amber-700/80 max-w-md break-words">
@@ -428,7 +428,7 @@ const MapContentLayer: React.FC<{
       currentStops.forEach((stop, idx) => {
         const isBackup = Boolean(stop.isBackup);
         const mainOrder = mainOrderRef.current[stop.id] ?? idx + 1;
-        const pinLabel = isBackup ? 'Alt' : String(mainOrder);
+        const pinLabel = isBackup ? 'สำรอง' : String(mainOrder);
         const orderIndex = isBackup ? idx + 1 : mainOrder;
         const { bg, border } = getPinPalette(stop, selectedDay);
         const pinEl = createPinElement(pinLabel, bg, border, false, isBackup);
@@ -444,7 +444,7 @@ const MapContentLayer: React.FC<{
         try {
           const marker = new markerLibrary.AdvancedMarkerElement({
             position: { lat: stop.lat, lng: stop.lng },
-            title: isBackup ? `Backup: ${stop.placeName}` : `${mainOrder}. ${stop.placeName}`,
+            title: isBackup ? `สำรอง: ${stop.placeName}` : `${mainOrder}. ${stop.placeName}`,
             zIndex: isBackup ? 1 : 10 + mainOrder,
           });
           marker.append(pinEl);
@@ -569,7 +569,7 @@ const MapContentLayer: React.FC<{
 
     const mainOrder = mainOrderRef.current[focusedStop.id];
     const pinLabel = focusedStop.isBackup
-      ? 'Alt'
+      ? 'สำรอง'
       : String(mainOrder ?? stopsRef.current.findIndex((s) => s.id === focusedStop.id) + 1);
     const node = createInfoWindowNode(
       focusedStop,
@@ -693,8 +693,8 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
         </div>
         <h3 className="text-sm font-semibold text-[#1A1D46]">
           {selectedDay === 'all'
-            ? 'No places on the map yet'
-            : `No places planned for Day ${selectedDay}`}
+            ? 'ยังไม่มีสถานที่บนแผนที่'
+            : `ยังไม่มีสถานที่ในวันที่ ${selectedDay}`}
         </h3>
       </div>
     );
@@ -712,11 +712,11 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
         <div className="flex items-center gap-2">
           <Navigation className="w-3.5 h-3.5 text-[#1A1D46] shrink-0" />
           <span className="font-semibold text-[#1A1D46]">
-            {selectedDay === 'all' ? 'Full Trip Map' : `Day ${selectedDay} Map`}
+            {selectedDay === 'all' ? 'แผนที่ทั้งทริป' : `แผนที่วันที่ ${selectedDay}`}
           </span>
           <span className="text-[#9A94A3]">·</span>
           <span>
-            {plottedStops.length} {plottedStops.length === 1 ? 'pin' : 'pins'}
+            {plottedStops.length} หมุด
             {unmappedStops.length > 0 ? ` (${unmappedStops.length} จุดไม่มีพิกัด)` : ''}
           </span>
         </div>
@@ -814,19 +814,19 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                       setOpenInfoId(stop.id);
                     }
                   }}
-                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                 >
                   <span
                     style={hasPin && !isBackup ? { backgroundColor: badgeBg } : undefined}
-                    className={`w-6 h-6 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                    className={`min-w-6 h-6 px-1 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 ${
                       !hasPin
                         ? 'bg-[#EDE7DF] text-[#9A94A3] border border-[#E3DCD4]'
                         : isBackup
-                          ? 'bg-amber-50 text-amber-800 border border-dashed border-amber-400 text-[10px]'
+                          ? 'bg-amber-50 text-amber-800 border border-dashed border-amber-400 text-[9px]'
                           : 'text-white'
                     }`}
                   >
-                    {!hasPin ? '—' : isBackup ? 'Alt' : mainNum ?? plottedIdx + 1}
+                    {!hasPin ? '—' : isBackup ? 'สำรอง' : mainNum ?? plottedIdx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-[#1A1D46] truncate">
@@ -857,17 +857,21 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                       disabled={switchingBackupId === stop.id}
                       onClick={() => {
                         setSwitchingBackupId(stop.id);
-                        void onSwitchBackupToMain(stop).finally(() => {
-                          setSwitchingBackupId((curr) =>
-                            curr === stop.id ? null : curr
-                          );
-                        });
+                        void onSwitchBackupToMain(stop)
+                          .catch((err: unknown) => {
+                            console.error('[DayMapView] Failed to switch backup stop:', err);
+                          })
+                          .finally(() => {
+                            setSwitchingBackupId((curr) =>
+                              curr === stop.id ? null : curr
+                            );
+                          });
                       }}
                       title="ใช้แทนแผนหลัก"
                       aria-label={`ใช้ ${stop.placeName} เป็นแผนหลัก`}
-                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-md transition-colors disabled:opacity-50"
+                      className="inline-flex items-center gap-1 h-[36px] px-2.5 text-[11px] font-semibold text-amber-800 bg-amber-100/90 hover:bg-amber-200 rounded-lg transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
                     >
-                      <ArrowLeftRight className="w-3 h-3" />
+                      <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
                       <span>ใช้แทน</span>
                     </button>
                   )}
@@ -878,9 +882,9 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                       rel="noopener noreferrer"
                       title="เปิดใน Google Maps"
                       aria-label={`เปิด ${stop.placeName} ใน Google Maps`}
-                      className="p-1.5 text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F1E3E3] rounded-md transition-colors"
+                      className="w-9 h-9 inline-flex items-center justify-center text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#F1E3E3] rounded-lg transition-colors cursor-pointer"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
+                      <ExternalLink className="w-4 h-4" />
                     </a>
                   )}
                   {canEdit && onEditStop && (
@@ -889,9 +893,9 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
                       onClick={() => onEditStop(stop)}
                       title="แก้ไขสถานที่"
                       aria-label={`แก้ไข ${stop.placeName}`}
-                      className="p-1.5 text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#EDE7DF] rounded-md transition-colors"
+                      className="w-9 h-9 inline-flex items-center justify-center text-[#6E6C80] hover:text-[#1A1D46] hover:bg-[#EDE7DF] rounded-lg transition-colors cursor-pointer"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-4 h-4" />
                     </button>
                   )}
                 </div>

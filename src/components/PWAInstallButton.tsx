@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Share, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
@@ -6,6 +6,15 @@ import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showIOSGuide) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowIOSGuide(false);
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [showIOSGuide]);
 
   if (isInstalled) {
     return null;
@@ -16,7 +25,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void install()}
-        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] border border-[#D5B0B0] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] border border-[#D5B0B0] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden sm:inline">ติดตั้งแอป</span>
@@ -31,7 +40,7 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] border border-[#D5B0B0] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl bg-[#F1E3E3] hover:bg-[#E4CACA] border border-[#D5B0B0] text-[#3B3B5E] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">ติดตั้งแอป</span>
@@ -45,6 +54,9 @@ export const PWAInstallButton: React.FC = () => {
               onClick={() => setShowIOSGuide(false)}
             >
               <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="ติดตั้งลงหน้าจอโฮม (iOS)"
                 className="animate-sheet-up w-full sm:max-w-sm max-h-[86dvh] rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden flex flex-col"
                 onClick={(e) => e.stopPropagation()}
               >

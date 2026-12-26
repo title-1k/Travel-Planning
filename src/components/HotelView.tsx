@@ -382,9 +382,9 @@ export const HotelView: React.FC<HotelViewProps> = ({
                               )
                             )
                           }
-                          className="inline-flex items-center justify-center gap-1 min-h-[28px] px-2 rounded-lg bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-[10px] font-semibold cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 h-[38px] px-2.5 rounded-xl bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-xs font-semibold transition-colors cursor-pointer"
                         >
-                          <Plus className="w-3 h-3" />
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
                           เพิ่มเช็คอิน
                         </button>
                       )}
@@ -442,9 +442,9 @@ export const HotelView: React.FC<HotelViewProps> = ({
                               )
                             )
                           }
-                          className="inline-flex items-center justify-center gap-1 min-h-[28px] px-2 rounded-lg bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-[10px] font-semibold cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 h-[38px] px-2.5 rounded-xl bg-white hover:bg-[#FDECEF] text-[#8F243E] border border-[#F0C2CC] text-xs font-semibold transition-colors cursor-pointer"
                         >
-                          <Plus className="w-3 h-3" />
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
                           เพิ่มเช็คเอาท์
                         </button>
                       )}

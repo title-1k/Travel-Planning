@@ -58,13 +58,12 @@ export async function fetchLiveFxRates(): Promise<FxRateTable> {
     return cached;
   }
 
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
     const res = await fetch('https://open.er-api.com/v6/latest/THB', {
       signal: controller.signal,
     });
-    window.clearTimeout(timer);
     if (!res.ok) return cached;
     const data = (await res.json()) as { result?: string; rates?: Record<string, number> };
     if (data.result !== 'success' || !data.rates) return cached;
@@ -91,6 +90,8 @@ export async function fetchLiveFxRates(): Promise<FxRateTable> {
     return table;
   } catch {
     return cached;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

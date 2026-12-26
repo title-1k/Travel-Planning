@@ -855,6 +855,142 @@
         }
       },
       "required": ["tripId", "dayNumber", "title", "updatedAt"]
+    },
+    "TripWishlistItem": {
+      "title": "TripWishlistItem",
+      "description": "Unscheduled place or café saved to a trip's Wishlist / Maybe board.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["sightseeing", "dining", "lodging", "transit", "activity", "shopping"],
+          "maxLength": 20
+        },
+        "area": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "formattedAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "hasCoords": {
+          "type": "boolean"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "mapsUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tripId",
+        "placeName",
+        "category",
+        "area",
+        "formattedAddress",
+        "hasCoords",
+        "lat",
+        "lng",
+        "mapsUrl",
+        "notes",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripChecklistItem": {
+      "title": "TripChecklistItem",
+      "description": "Pre-trip or packing checklist item belonging to a parent trip.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["documents", "clothes", "tech", "health", "essentials", "todo"],
+          "maxLength": 20
+        },
+        "isChecked": {
+          "type": "boolean"
+        },
+        "assignee": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tripId",
+        "title",
+        "category",
+        "isChecked",
+        "assignee",
+        "notes",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -893,6 +1029,14 @@
     "/trips/{tripId}/dayHeaders/{dayId}": {
       "schema": { "$ref": "#/entities/TripDayHeader" },
       "description": "Custom editable day headers belonging to a parent trip."
+    },
+    "/trips/{tripId}/wishlist/{itemId}": {
+      "schema": { "$ref": "#/entities/TripWishlistItem" },
+      "description": "Unscheduled Wishlist / Maybe places belonging to a parent trip."
+    },
+    "/trips/{tripId}/checklist/{itemId}": {
+      "schema": { "$ref": "#/entities/TripChecklistItem" },
+      "description": "Pre-trip and packing checklist items belonging to a parent trip."
     },
     "/sharedTrips/{shareId}": {
       "schema": { "$ref": "#/entities/SharedTrip" },

@@ -176,6 +176,143 @@ export interface TripDayHeader {
   updatedAt?: Timestamp | null;
 }
 
+export interface TripWishlistItem {
+  id: string;
+  tripId: string;
+  placeName: string;
+  category: PlaceCategory;
+  area: string;
+  formattedAddress: string;
+  hasCoords: boolean;
+  lat: number;
+  lng: number;
+  mapsUrl: string;
+  notes: string;
+  createdByUid: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type ChecklistCategory =
+  | 'documents'
+  | 'clothes'
+  | 'tech'
+  | 'health'
+  | 'essentials'
+  | 'todo';
+
+export interface TripChecklistItem {
+  id: string;
+  tripId: string;
+  title: string;
+  category: ChecklistCategory;
+  isChecked: boolean;
+  assignee: string;
+  notes: string;
+  createdByUid: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export const CHECKLIST_CATEGORY_ORDER: ChecklistCategory[] = [
+  'documents',
+  'todo',
+  'essentials',
+  'clothes',
+  'tech',
+  'health',
+];
+
+export const CHECKLIST_CATEGORY_META: Record<
+  ChecklistCategory,
+  { label: string; chipBg: string; chipText: string; barColor: string }
+> = {
+  documents: {
+    label: 'เอกสารสำคัญ',
+    chipBg: 'bg-[#F1ECFF]',
+    chipText: 'text-[#4C328E]',
+    barColor: '#9B82E0',
+  },
+  todo: {
+    label: 'สิ่งที่ต้องทำก่อนไป',
+    chipBg: 'bg-[#F1E3E3]',
+    chipText: 'text-[#3B3B5E]',
+    barColor: '#3B3B5E',
+  },
+  essentials: {
+    label: 'ของใช้จำเป็น',
+    chipBg: 'bg-[#FFF3DC]',
+    chipText: 'text-[#7B4B0D]',
+    barColor: '#E5AE58',
+  },
+  clothes: {
+    label: 'เสื้อผ้า',
+    chipBg: 'bg-[#FDECEF]',
+    chipText: 'text-[#8F243E]',
+    barColor: '#E08298',
+  },
+  tech: {
+    label: 'อุปกรณ์ไฟฟ้า',
+    chipBg: 'bg-[#E7F6F9]',
+    chipText: 'text-[#155A6B]',
+    barColor: '#66B5C6',
+  },
+  health: {
+    label: 'ยาและสุขภาพ',
+    chipBg: 'bg-[#E5F6EE]',
+    chipText: 'text-[#17553B]',
+    barColor: '#68BA95',
+  },
+};
+
+export interface ChecklistStarterPreset {
+  id: string;
+  label: string;
+  items: Array<{ title: string; category: ChecklistCategory }>;
+}
+
+export const CHECKLIST_STARTER_PRESETS: ChecklistStarterPreset[] = [
+  {
+    id: 'international',
+    label: 'ต่างประเทศ',
+    items: [
+      { title: 'พาสปอร์ต (เหลืออายุเกิน 6 เดือน)', category: 'documents' },
+      { title: 'ตั๋วเครื่องบิน / ใบจองที่พัก', category: 'documents' },
+      { title: 'ประกันเดินทาง', category: 'documents' },
+      { title: 'ซื้อ eSIM / เปิดโรมมิ่ง', category: 'todo' },
+      { title: 'แลกเงินสด / เตรียมบัตร Travel Card', category: 'essentials' },
+      { title: 'ปลั๊กแปลงไฟ (Universal Adapter)', category: 'tech' },
+      { title: 'พาวเวอร์แบงก์และสายชาร์จ', category: 'tech' },
+      { title: 'ยาประจำตัว / ยาแก้ปวด', category: 'health' },
+      { title: 'ถุงใส่เสื้อผ้าใช้แล้ว', category: 'clothes' },
+    ],
+  },
+  {
+    id: 'beach',
+    label: 'ทะเล',
+    items: [
+      { title: 'ชุดว่ายน้ำ', category: 'clothes' },
+      { title: 'รองเท้าแตะ', category: 'clothes' },
+      { title: 'หมวก / แว่นกันแดด', category: 'essentials' },
+      { title: 'ครีมกันแดด', category: 'health' },
+      { title: 'ซองกันน้ำมือถือ', category: 'tech' },
+      { title: 'ผ้าเช็ดตัวแห้งไว', category: 'essentials' },
+    ],
+  },
+  {
+    id: 'cold',
+    label: 'อากาศหนาว',
+    items: [
+      { title: 'เสื้อกันหนาว / แจ็กเก็ต', category: 'clothes' },
+      { title: 'ชุดฮีทเทค / เสื้อซับใน', category: 'clothes' },
+      { title: 'ผ้าพันคอและถุงมือ', category: 'clothes' },
+      { title: 'ถุงเท้าหนา', category: 'clothes' },
+      { title: 'ลิปมันและครีมบำรุงผิว', category: 'health' },
+      { title: 'ร่มพับ', category: 'essentials' },
+    ],
+  },
+];
+
 export const BUDGET_CURRENCY_META: Record<
   BudgetCurrency,
   { code: BudgetCurrency; symbol: string; label: string; decimals: number }

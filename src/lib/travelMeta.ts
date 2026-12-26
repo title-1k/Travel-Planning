@@ -23,12 +23,12 @@ export const TRAVEL_MODE_ICONS: Record<TravelMode, LucideIcon> = {
 };
 
 export const TRAVEL_MODE_LABELS: Record<TravelMode, string> = {
-  Car: 'Car',
-  Transit: 'Transit (Combined)',
-  Bus: 'Bus Only',
-  Train: 'Train & Subway',
-  Walk: 'Walk',
-  Flight: 'Flight',
+  Car: 'รถยนต์',
+  Transit: 'ขนส่งสาธารณะ (รวม)',
+  Bus: 'รถบัสเท่านั้น',
+  Train: 'รถไฟ & รถไฟฟ้า',
+  Walk: 'เดิน',
+  Flight: 'เที่ยวบิน',
 };
 
 export function getTransitLegIcon(kind: TransitLegKind): LucideIcon {

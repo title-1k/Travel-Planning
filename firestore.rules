@@ -732,6 +732,148 @@ service cloud.firestore {
           && tripExists(tripId)
           && isTripEditorData(getTrip(tripId).data);
       }
+
+      match /wishlist/{itemId} {
+        function isValidTripWishlistItem(data, parentTripId) {
+          return data.keys().hasAll([
+              'tripId', 'placeName', 'category', 'area', 'formattedAddress',
+              'hasCoords', 'lat', 'lng', 'mapsUrl', 'notes',
+              'createdByUid', 'createdAt', 'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'tripId', 'placeName', 'category', 'area', 'formattedAddress',
+              'hasCoords', 'lat', 'lng', 'mapsUrl', 'notes',
+              'createdByUid', 'createdAt', 'updatedAt'
+            ])
+            && isValidId(data.tripId)
+            && data.tripId == parentTripId
+            && data.placeName is string
+            && data.placeName.size() >= 1
+            && data.placeName.size() <= 160
+            && data.category in ['sightseeing', 'dining', 'lodging', 'transit', 'activity', 'shopping']
+            && data.area is string
+            && data.area.size() <= 80
+            && data.formattedAddress is string
+            && data.formattedAddress.size() <= 300
+            && data.hasCoords is bool
+            && data.lat is number
+            && data.lat >= -90
+            && data.lat <= 90
+            && data.lng is number
+            && data.lng >= -180
+            && data.lng <= 180
+            && data.mapsUrl is string
+            && data.mapsUrl.size() <= 1000
+            && data.notes is string
+            && data.notes.size() <= 600
+            && isValidId(data.createdByUid)
+            && data.createdAt is timestamp
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(tripId)
+          && isValidId(itemId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(itemId)
+          && isEmailVerified()
+          && isValidTripWishlistItem(incoming(), tripId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(itemId)
+          && isEmailVerified()
+          && isValidTripWishlistItem(incoming(), tripId)
+          && incoming().tripId == existing().tripId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'placeName', 'category', 'area', 'formattedAddress',
+            'hasCoords', 'lat', 'lng', 'mapsUrl', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tripId)
+          && isValidId(itemId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
+
+      match /checklist/{itemId} {
+        function isValidTripChecklistItem(data, parentTripId) {
+          return data.keys().hasAll([
+              'tripId', 'title', 'category', 'isChecked', 'assignee', 'notes',
+              'createdByUid', 'createdAt', 'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'tripId', 'title', 'category', 'isChecked', 'assignee', 'notes',
+              'createdByUid', 'createdAt', 'updatedAt'
+            ])
+            && isValidId(data.tripId)
+            && data.tripId == parentTripId
+            && data.title is string
+            && data.title.size() >= 1
+            && data.title.size() <= 120
+            && data.category in ['documents', 'clothes', 'tech', 'health', 'essentials', 'todo']
+            && data.isChecked is bool
+            && data.assignee is string
+            && data.assignee.size() <= 80
+            && data.notes is string
+            && data.notes.size() <= 300
+            && isValidId(data.createdByUid)
+            && data.createdAt is timestamp
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if isValidId(tripId)
+          && isValidId(itemId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow list: if isValidId(tripId)
+          && tripExists(tripId)
+          && isTripViewerData(getTrip(tripId).data);
+
+        allow create: if isValidId(tripId)
+          && isValidId(itemId)
+          && isEmailVerified()
+          && isValidTripChecklistItem(incoming(), tripId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+
+        allow update: if isValidId(tripId)
+          && isValidId(itemId)
+          && isEmailVerified()
+          && isValidTripChecklistItem(incoming(), tripId)
+          && incoming().tripId == existing().tripId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['isChecked', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'isChecked', 'assignee', 'notes', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(tripId)
+          && isValidId(itemId)
+          && tripExists(tripId)
+          && isTripEditorData(getTrip(tripId).data);
+      }
     }
 
     match /sharedTrips/{shareId} {

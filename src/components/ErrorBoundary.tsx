@@ -54,3 +54,68 @@ export class ErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+interface TabErrorBoundaryProps {
+  children: React.ReactNode;
+  resetKey?: string;
+}
+
+export class TabErrorBoundary extends React.Component<
+  TabErrorBoundaryProps,
+  ErrorBoundaryState
+> {
+  constructor(props: TabErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      message: error.message || 'ไม่สามารถโหลดหน้านี้ได้',
+    };
+  }
+
+  componentDidUpdate(prevProps: TabErrorBoundaryProps): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error('Tab boundary caught error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl bg-white border border-[#E3DCD4] px-5 py-10 text-center space-y-3">
+          <h2 className="text-sm sm:text-base font-bold text-[#1A1D46]">
+            โหลดหน้านี้ไม่สำเร็จ
+          </h2>
+          <p className="text-xs text-[#6E6C80] max-w-sm mx-auto break-words">
+            {this.state.message || 'กรุณาลองอีกครั้งหรือสลับแท็บแล้วกลับมาใหม่'}
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="h-[38px] px-4 rounded-xl bg-[#EDE7DF] hover:bg-[#E3DCD4] text-[#3B3B5E] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              ลองอีกครั้ง
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              โหลดหน้าใหม่
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}

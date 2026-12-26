@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Link2, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
 import { normalizeEmail } from '../lib/firebase';
@@ -31,6 +31,15 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
   const [isSyncingLink, setIsSyncingLink] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 

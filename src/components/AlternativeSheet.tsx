@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight,
   ExternalLink,
@@ -35,12 +36,27 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
   onEditStop,
   onDeleteStop,
 }) => {
+  const [switchError, setSwitchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSwitchError(null);
+  }, [isOpen, anchorStop?.id]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !anchorStop) return null;
 
   const mainCat = CATEGORY_META[anchorStop.category] ?? CATEGORY_META.sightseeing;
   const mainMaps = buildGoogleMapsUrl(anchorStop);
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1D46]/35 backdrop-blur-[3px] p-0 sm:p-4"
       role="dialog"
@@ -180,10 +196,18 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
                             <button
                               type="button"
                               disabled={isSwitching}
-                              onClick={() => {
-                                void onSwitchToMain(alt).then(() => {
+                              onClick={async () => {
+                                setSwitchError(null);
+                                try {
+                                  await onSwitchToMain(alt);
                                   onClose();
-                                });
+                                } catch (err: unknown) {
+                                  setSwitchError(
+                                    err instanceof Error && err.message
+                                      ? err.message
+                                      : 'ไม่สามารถสลับสถานที่ได้ กรุณาลองใหม่อีกครั้ง'
+                                  );
+                                }
                               }}
                               className="inline-flex items-center gap-1 min-h-[40px] px-3 rounded-xl bg-[#FCE3B3] hover:bg-[#F9D592] text-[#6B3E07] text-xs font-bold transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
                             >
@@ -210,6 +234,12 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
               </div>
             )}
           </div>
+
+          {switchError && (
+            <div className="rounded-xl bg-[#FDECEF] border border-[#F5CFD7] px-3 py-2 text-xs font-medium text-[#9E2440]">
+              {switchError}
+            </div>
+          )}
         </div>
 
         {canEdit && (
@@ -228,6 +258,7 @@ export const AlternativeSheet: React.FC<AlternativeSheetProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

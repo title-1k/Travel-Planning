@@ -157,6 +157,18 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     setLocalSettledKeys(budgetSettings?.settledKeys || []);
   }, [budgetSettings?.settledKeys]);
 
+  useEffect(() => {
+    if (!expenseModalOpen && !targetModalOpen && !membersModalOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (expenseModalOpen) setExpenseModalOpen(false);
+      else if (targetModalOpen) setTargetModalOpen(false);
+      else if (membersModalOpen) setMembersModalOpen(false);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [expenseModalOpen, targetModalOpen, membersModalOpen]);
+
   const baseTripMembers = useMemo(
     () =>
       collectTripMemberNames(
@@ -1172,6 +1184,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             onClick={() => setExpenseModalOpen(false)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={editingExpense ? 'แก้ไขค่าใช้จ่าย' : 'เพิ่มค่าใช้จ่าย'}
               className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
@@ -1349,6 +1364,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             onClick={() => setTargetModalOpen(false)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="งบทริป"
               className="animate-sheet-up w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
@@ -1420,6 +1438,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             onClick={() => setMembersModalOpen(false)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="สมาชิกในทริป"
               className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3DCD4] shadow-2xl overflow-hidden max-h-[88dvh] flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >

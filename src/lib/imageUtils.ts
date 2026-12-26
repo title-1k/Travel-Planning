@@ -18,7 +18,7 @@ async function compressFileWithLimits(
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Could not read that image file.'));
+      el.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้'));
       el.src = objectUrl;
     });
 
@@ -32,7 +32,7 @@ async function compressFileWithLimits(
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('Image compression is not supported in this browser.');
+      throw new Error('เบราว์เซอร์นี้ไม่รองรับการย่อขนาดรูปภาพ');
     }
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -56,7 +56,7 @@ async function compressFileWithLimits(
       targetH = Math.max(180, Math.round(targetH * scaleStep));
     }
 
-    throw new Error('Image is still too large after compression. Try a smaller photo.');
+    throw new Error('รูปภาพยังมีขนาดใหญ่เกินไปหลังย่อขนาด กรุณาเลือกรูปที่เล็กลง');
   } finally {
     URL.revokeObjectURL(objectUrl);
   }

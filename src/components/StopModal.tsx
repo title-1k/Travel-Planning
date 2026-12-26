@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import {
   Bookmark,
@@ -68,6 +69,7 @@ export interface StopSlotPreset {
     lat: number;
     lng: number;
     mapsUrl: string;
+    notes?: string;
   };
   insertBetween?: {
     afterStopId?: string | null;
@@ -499,7 +501,7 @@ export const StopModal: React.FC<StopModalProps> = ({
       setCustomPhotoUrl('');
       setUploadedPhotoDataUrl(null);
       setRemoveUploadedPhoto(false);
-      setNotes('');
+      setNotes(prefill?.notes || '');
       setOpeningHours('');
       setIsBackup(initialSlotPreset.isBackup);
     } else {
@@ -1287,11 +1289,20 @@ export const StopModal: React.FC<StopModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const previewPhotoSrc = uploadedPhotoDataUrl || customPhotoUrl.trim();
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 bg-[#1A1D46]/35 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
@@ -2306,6 +2317,7 @@ export const StopModal: React.FC<StopModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

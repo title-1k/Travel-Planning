@@ -19,6 +19,7 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
 }) => {
   const listRef = useRef<HTMLDivElement | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
+  const programmaticTimerRef = useRef<number | null>(null);
   const isProgrammaticRef = useRef(false);
 
   const selectedIdx = Math.max(
@@ -34,8 +35,12 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
     if (Math.abs(el.scrollTop - targetTop) > 2) {
       isProgrammaticRef.current = true;
       el.scrollTop = targetTop;
-      window.setTimeout(() => {
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+      }
+      programmaticTimerRef.current = window.setTimeout(() => {
         isProgrammaticRef.current = false;
+        programmaticTimerRef.current = null;
       }, 60);
     }
   }, [selectedIdx]);
@@ -44,6 +49,9 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
     return () => {
       if (scrollTimerRef.current !== null) {
         window.clearTimeout(scrollTimerRef.current);
+      }
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
       }
     };
   }, []);
@@ -76,8 +84,12 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
     if (el) {
       isProgrammaticRef.current = true;
       el.scrollTo({ top: idx * ITEM_HEIGHT, behavior: 'smooth' });
-      window.setTimeout(() => {
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+      }
+      programmaticTimerRef.current = window.setTimeout(() => {
         isProgrammaticRef.current = false;
+        programmaticTimerRef.current = null;
       }, 220);
     }
     if (nextValue !== value) {
