@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -97,11 +97,27 @@ function formatMoney(amount: number, currency: BudgetCurrency): string {
   return `${meta.symbol}${formatted}`;
 }
 
-function getTransferSettlementKey(tr: { from: string; to: string; amount: number }): string {
+function getLegacyTransferSettlementKey(tr: {
+  from: string;
+  to: string;
+  amount: number;
+}): string {
   return `${tr.from.trim().toLowerCase()}|${tr.to.trim().toLowerCase()}|${Math.round(tr.amount)}`.slice(
     0,
     160
   );
+}
+
+function getTransferSettlementKey(
+  tr: { from: string; to: string; amount: number },
+  currency: BudgetCurrency
+): string {
+  return `${currency}|${getLegacyTransferSettlementKey(tr)}`.slice(0, 160);
+}
+
+function isCurrencyScopedKey(key: string): boolean {
+  const parts = key.split('|');
+  return parts.length >= 4 && CURRENCY_ORDER.includes(parts[0] as BudgetCurrency);
 }
 
 export const BudgetView: React.FC<BudgetViewProps> = ({
@@ -232,6 +248,10 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     setExpenseModalOpen(true);
   };
 
+  const lastAddExpenseSignalRef = useRef(addExpenseSignal);
+  const openNewExpenseRef = useRef(openNewExpense);
+  openNewExpenseRef.current = openNewExpense;
+
   const openEditExpense = (expense: TripExpense) => {
     const allowedSet = new Set(baseTripMembers.map((m) => m.trim().toLowerCase()).filter(Boolean));
     const hasRoster = allowedSet.size > 0;
@@ -356,11 +376,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   };
 
   useEffect(() => {
-    if (addExpenseSignal > 0 && canEdit) {
-      openNewExpense();
+    if (addExpenseSignal !== lastAddExpenseSignalRef.current) {
+      lastAddExpenseSignalRef.current = addExpenseSignal;
+      if (canEdit) openNewExpenseRef.current();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addExpenseSignal]);
+  }, [addExpenseSignal, canEdit]);
 
   const foreignCurrencies = useMemo(() => {
     const set = new Set<BudgetCurrency>();
@@ -448,10 +468,18 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
   );
 
   const settledKeySet = useMemo(() => new Set(localSettledKeys), [localSettledKeys]);
+  const isTransferSettled = (tr: { from: string; to: string; amount: number }) =>
+    settledKeySet.has(getTransferSettlementKey(tr, activeCurrency)) ||
+    settledKeySet.has(getLegacyTransferSettlementKey(tr));
+
   const settledTransferCount = useMemo(
     () =>
-      minimumTransfers.filter((tr) => settledKeySet.has(getTransferSettlementKey(tr))).length,
-    [minimumTransfers, settledKeySet]
+      minimumTransfers.filter(
+        (tr) =>
+          settledKeySet.has(getTransferSettlementKey(tr, activeCurrency)) ||
+          settledKeySet.has(getLegacyTransferSettlementKey(tr))
+      ).length,
+    [minimumTransfers, settledKeySet, activeCurrency]
   );
   const unsettledTransferCount = Math.max(0, minimumTransfers.length - settledTransferCount);
 
@@ -461,12 +489,21 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     amount: number;
   }) => {
     if (!canEdit) return;
-    const targetKey = getTransferSettlementKey(tr);
-    const activeKeys = new Set(minimumTransfers.map(getTransferSettlementKey));
+    const targetKey = getTransferSettlementKey(tr, activeCurrency);
+    const legacyKey = getLegacyTransferSettlementKey(tr);
+    const currencyPrefix = `${activeCurrency}|`;
+    const activeKeys = new Set(
+      minimumTransfers.map((item) => getTransferSettlementKey(item, activeCurrency))
+    );
     const prevKeys = localSettledKeys;
-    const wasSettled = prevKeys.includes(targetKey);
+    const wasSettled = prevKeys.includes(targetKey) || prevKeys.includes(legacyKey);
 
-    const nextKeys = prevKeys.filter((k) => activeKeys.has(k) && k !== targetKey);
+    const nextKeys = prevKeys.filter((k) => {
+      if (k === targetKey || k === legacyKey) return false;
+      // Preserve settled entries scoped to a different currency (e.g. when toggling currency/FX)
+      if (isCurrencyScopedKey(k) && !k.startsWith(currencyPrefix)) return true;
+      return activeKeys.has(k);
+    });
     if (!wasSettled) {
       nextKeys.push(targetKey);
     }
@@ -976,8 +1013,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
             ) : (
               <div className="space-y-1.5">
                 {minimumTransfers.map((tr) => {
-                  const trKey = getTransferSettlementKey(tr);
-                  const isPaid = settledKeySet.has(trKey);
+                  const trKey = getTransferSettlementKey(tr, activeCurrency);
+                  const isPaid = isTransferSettled(tr);
                   return (
                     <div
                       key={trKey}

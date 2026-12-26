@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
@@ -18,37 +18,99 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
   onChange,
 }) => {
   const listRef = useRef<HTMLDivElement | null>(null);
-  const scrollTimerRef = useRef<number | null>(null);
+  const commitTimerRef = useRef<number | null>(null);
+  const scrollEndTimerRef = useRef<number | null>(null);
   const programmaticTimerRef = useRef<number | null>(null);
-  const isProgrammaticRef = useRef(false);
+  const lastProgrammaticTopRef = useRef<number | null>(null);
+  const isUserScrollingRef = useRef(false);
+  const hasMountedRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
+  const mouseDragRef = useRef<{
+    active: boolean;
+    startY: number;
+    startScrollTop: number;
+    moved: boolean;
+  }>({ active: false, startY: 0, startScrollTop: 0, moved: false });
+  const suppressNextClickRef = useRef(false);
 
   const selectedIdx = Math.max(
     0,
     options.findIndex((o) => o.value === value)
   );
+  const [visualIdx, setVisualIdx] = useState(selectedIdx);
 
-  // Keep scroll position synced when value changes externally
-  useEffect(() => {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const commitFromScrollTop = (rawScrollTop: number) => {
+    const opts = optionsRef.current;
+    if (opts.length === 0) return;
+    const idx = Math.max(
+      0,
+      Math.min(opts.length - 1, Math.round(rawScrollTop / ITEM_HEIGHT))
+    );
+    const chosen = opts[idx];
+    if (chosen && chosen.value !== valueRef.current) {
+      valueRef.current = chosen.value;
+      onChangeRef.current(chosen.value);
+    }
+  };
+
+  // Sync initial and external scroll positions BEFORE paint without blocking real user scrolls
+  useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
+    setVisualIdx(selectedIdx);
+    if (isUserScrollingRef.current) return;
+
     const targetTop = selectedIdx * ITEM_HEIGHT;
-    if (Math.abs(el.scrollTop - targetTop) > 2) {
-      isProgrammaticRef.current = true;
+    if (!hasMountedRef.current || Math.abs(el.scrollTop - targetTop) > 2) {
+      hasMountedRef.current = true;
+      lastProgrammaticTopRef.current = targetTop;
+      lastScrollTopRef.current = targetTop;
       el.scrollTop = targetTop;
-      if (programmaticTimerRef.current !== null) {
-        window.clearTimeout(programmaticTimerRef.current);
-      }
-      programmaticTimerRef.current = window.setTimeout(() => {
-        isProgrammaticRef.current = false;
-        programmaticTimerRef.current = null;
-      }, 60);
     }
   }, [selectedIdx]);
 
+  // Listen to native scrollend where supported and flush latest scroll position on unmount
   useEffect(() => {
+    const el = listRef.current;
+    const handleNativeScrollEnd = () => {
+      if (!listRef.current) return;
+      lastScrollTopRef.current = listRef.current.scrollTop;
+      isUserScrollingRef.current = false;
+      lastProgrammaticTopRef.current = null;
+      if (commitTimerRef.current !== null) {
+        window.clearTimeout(commitTimerRef.current);
+        commitTimerRef.current = null;
+      }
+      if (scrollEndTimerRef.current !== null) {
+        window.clearTimeout(scrollEndTimerRef.current);
+        scrollEndTimerRef.current = null;
+      }
+      commitFromScrollTop(lastScrollTopRef.current);
+    };
+
+    if (el) {
+      el.addEventListener('scrollend', handleNativeScrollEnd);
+    }
     return () => {
-      if (scrollTimerRef.current !== null) {
-        window.clearTimeout(scrollTimerRef.current);
+      if (el) {
+        el.removeEventListener('scrollend', handleNativeScrollEnd);
+      }
+      // Always flush the last recorded scrollTop on unmount (even if listRef.current is already detached)
+      if (isUserScrollingRef.current || commitTimerRef.current !== null) {
+        commitFromScrollTop(lastScrollTopRef.current);
+      }
+      if (commitTimerRef.current !== null) {
+        window.clearTimeout(commitTimerRef.current);
+      }
+      if (scrollEndTimerRef.current !== null) {
+        window.clearTimeout(scrollEndTimerRef.current);
       }
       if (programmaticTimerRef.current !== null) {
         window.clearTimeout(programmaticTimerRef.current);
@@ -56,44 +118,143 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
     };
   }, []);
 
-  const commitNearest = () => {
+  const handleScroll = () => {
     const el = listRef.current;
-    if (!el || options.length === 0) return;
-    const idx = Math.max(
-      0,
-      Math.min(options.length - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
-    );
-    const chosen = options[idx];
-    if (chosen && chosen.value !== value) {
-      onChange(chosen.value);
+    if (!el) return;
+    const top = el.scrollTop;
+
+    // Ignore ONLY the exact scroll event echoed from our programmatic sync
+    if (
+      lastProgrammaticTopRef.current !== null &&
+      Math.abs(top - lastProgrammaticTopRef.current) <= 1
+    ) {
+      return;
+    }
+    lastProgrammaticTopRef.current = null;
+    lastScrollTopRef.current = top;
+    isUserScrollingRef.current = true;
+
+    const opts = optionsRef.current;
+    if (opts.length > 0) {
+      const idx = Math.max(
+        0,
+        Math.min(opts.length - 1, Math.round(top / ITEM_HEIGHT))
+      );
+      setVisualIdx((prev) => (prev === idx ? prev : idx));
+    }
+
+    // Commit quickly so the summary label stays synced without fighting momentum scrolling
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+    }
+    commitTimerRef.current = window.setTimeout(() => {
+      commitTimerRef.current = null;
+      commitFromScrollTop(lastScrollTopRef.current);
+    }, 60);
+
+    if (scrollEndTimerRef.current !== null) {
+      window.clearTimeout(scrollEndTimerRef.current);
+    }
+    scrollEndTimerRef.current = window.setTimeout(() => {
+      scrollEndTimerRef.current = null;
+      isUserScrollingRef.current = false;
+      commitFromScrollTop(lastScrollTopRef.current);
+    }, 180);
+  };
+
+  const handleFlushNow = () => {
+    const el = listRef.current;
+    if (el && lastProgrammaticTopRef.current === null) {
+      lastScrollTopRef.current = el.scrollTop;
+      commitFromScrollTop(el.scrollTop);
     }
   };
 
-  const handleScroll = () => {
-    if (isProgrammaticRef.current) return;
-    if (scrollTimerRef.current !== null) {
-      window.clearTimeout(scrollTimerRef.current);
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const el = listRef.current;
+    if (!el) return;
+    mouseDragRef.current = {
+      active: true,
+      startY: e.clientY,
+      startScrollTop: el.scrollTop,
+      moved: false,
+    };
+    suppressNextClickRef.current = false;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = mouseDragRef.current;
+    if (!drag.active || e.pointerType !== 'mouse') return;
+    const el = listRef.current;
+    if (!el) return;
+    const deltaY = drag.startY - e.clientY;
+    if (!drag.moved && Math.abs(deltaY) > 4) {
+      drag.moved = true;
+      suppressNextClickRef.current = true;
     }
-    scrollTimerRef.current = window.setTimeout(() => {
-      commitNearest();
-    }, 90);
+    if (drag.moved) {
+      lastProgrammaticTopRef.current = null;
+      isUserScrollingRef.current = true;
+      const nextTop = Math.max(
+        0,
+        Math.min((optionsRef.current.length - 1) * ITEM_HEIGHT, drag.startScrollTop + deltaY)
+      );
+      el.scrollTop = nextTop;
+      lastScrollTopRef.current = nextTop;
+    }
+  };
+
+  const handlePointerEnd = () => {
+    if (mouseDragRef.current.active && mouseDragRef.current.moved) {
+      const el = listRef.current;
+      if (el) {
+        const snappedIdx = Math.max(
+          0,
+          Math.min(optionsRef.current.length - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+        );
+        const snappedTop = snappedIdx * ITEM_HEIGHT;
+        lastScrollTopRef.current = snappedTop;
+        el.scrollTo({ top: snappedTop, behavior: 'smooth' });
+        commitFromScrollTop(snappedTop);
+      }
+      isUserScrollingRef.current = false;
+    }
+    mouseDragRef.current.active = false;
   };
 
   const handleClickItem = (idx: number, nextValue: string) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     const el = listRef.current;
+    isUserScrollingRef.current = false;
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
+    if (scrollEndTimerRef.current !== null) {
+      window.clearTimeout(scrollEndTimerRef.current);
+      scrollEndTimerRef.current = null;
+    }
+    const targetTop = idx * ITEM_HEIGHT;
+    lastProgrammaticTopRef.current = targetTop;
+    lastScrollTopRef.current = targetTop;
+    setVisualIdx(idx);
     if (el) {
-      isProgrammaticRef.current = true;
-      el.scrollTo({ top: idx * ITEM_HEIGHT, behavior: 'smooth' });
+      el.scrollTo({ top: targetTop, behavior: 'smooth' });
       if (programmaticTimerRef.current !== null) {
         window.clearTimeout(programmaticTimerRef.current);
       }
       programmaticTimerRef.current = window.setTimeout(() => {
-        isProgrammaticRef.current = false;
+        lastProgrammaticTopRef.current = null;
         programmaticTimerRef.current = null;
-      }, 220);
+      }, 240);
     }
-    if (nextValue !== value) {
-      onChange(nextValue);
+    if (nextValue !== valueRef.current) {
+      valueRef.current = nextValue;
+      onChangeRef.current(nextValue);
     }
   };
 
@@ -103,13 +264,19 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
       role="listbox"
       aria-label={ariaLabel}
       onScroll={handleScroll}
+      onTouchEnd={handleFlushNow}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onPointerLeave={handlePointerEnd}
       style={{ scrollSnapType: 'y mandatory', touchAction: 'pan-y' }}
       className="relative z-10 flex-1 h-[108px] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden select-none"
     >
       {/* Top & bottom spacer so first & last items can center cleanly */}
       <div className="h-[36px] shrink-0" aria-hidden="true" />
       {options.map((opt, idx) => {
-        const isSelected = idx === selectedIdx;
+        const isSelected = idx === visualIdx;
         return (
           <button
             key={opt.value}
@@ -118,9 +285,9 @@ const WheelColumn: React.FC<WheelColumnProps> = ({
             aria-selected={isSelected}
             onClick={() => handleClickItem(idx, opt.value)}
             style={{ scrollSnapAlign: 'center' }}
-            className={`w-full h-[36px] flex items-center justify-center tabular-nums transition-all cursor-pointer ${
+            className={`w-full h-[36px] flex items-center justify-center tabular-nums transition-colors cursor-pointer ${
               isSelected
-                ? 'text-base font-bold text-[#1A1D46] scale-105'
+                ? 'text-base font-bold text-[#1A1D46]'
                 : 'text-sm font-normal text-[#9A94A3] hover:text-[#3B3B5E]'
             }`}
           >
@@ -157,6 +324,10 @@ export const IosTimeWheelPicker: React.FC<IosTimeWheelPickerProps> = ({
   const [rawH = '09', rawM = '00'] = value.split(':');
   const hour = HOUR_OPTIONS_24.some((o) => o.value === rawH) ? rawH : '09';
   const minute = MINUTE_OPTIONS_60.some((o) => o.value === rawM) ? rawM : '00';
+  const latestHourRef = useRef(hour);
+  const latestMinuteRef = useRef(minute);
+  latestHourRef.current = hour;
+  latestMinuteRef.current = minute;
 
   return (
     <div className="relative h-[108px] rounded-xl border border-[#DDD5CC] bg-[#F9F6F2] overflow-hidden flex items-center px-2">
@@ -179,7 +350,10 @@ export const IosTimeWheelPicker: React.FC<IosTimeWheelPickerProps> = ({
         ariaLabel={`${label} hour`}
         options={HOUR_OPTIONS_24}
         value={hour}
-        onChange={(nextHour) => onChange(`${nextHour}:${minute}`)}
+        onChange={(nextHour) => {
+          latestHourRef.current = nextHour;
+          onChange(`${nextHour}:${latestMinuteRef.current}`);
+        }}
       />
       <span
         className="relative z-10 px-0.5 text-base font-bold text-[#3B3B5E] select-none"
@@ -191,7 +365,10 @@ export const IosTimeWheelPicker: React.FC<IosTimeWheelPickerProps> = ({
         ariaLabel={`${label} minute`}
         options={MINUTE_OPTIONS_60}
         value={minute}
-        onChange={(nextMin) => onChange(`${hour}:${nextMin}`)}
+        onChange={(nextMin) => {
+          latestMinuteRef.current = nextMin;
+          onChange(`${latestHourRef.current}:${nextMin}`);
+        }}
       />
     </div>
   );
@@ -216,6 +393,10 @@ export const IosDurationWheelPicker: React.FC<IosDurationWheelPickerProps> = ({
   const safeMins = Math.max(5, durationMins);
   const hours = Math.min(12, Math.floor(safeMins / 60));
   const mins = safeMins % 60;
+  const latestHoursRef = useRef(hours);
+  const latestMinsRef = useRef(mins);
+  latestHoursRef.current = hours;
+  latestMinsRef.current = mins;
 
   const baseMinutes = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
   if (!baseMinutes.includes(mins)) {
@@ -246,7 +427,11 @@ export const IosDurationWheelPicker: React.FC<IosDurationWheelPickerProps> = ({
         ariaLabel={`${label} hours`}
         options={DURATION_HOUR_OPTIONS}
         value={String(hours)}
-        onChange={(nextH) => onChange(Math.max(5, Number(nextH) * 60 + mins))}
+        onChange={(nextH) => {
+          const h = Number(nextH);
+          latestHoursRef.current = h;
+          onChange(Math.max(5, h * 60 + latestMinsRef.current));
+        }}
       />
       <span
         className="relative z-10 px-1 text-sm font-semibold text-[#6E6C80] select-none"
@@ -258,7 +443,11 @@ export const IosDurationWheelPicker: React.FC<IosDurationWheelPickerProps> = ({
         ariaLabel={`${label} minutes`}
         options={minuteOptions}
         value={String(mins)}
-        onChange={(nextM) => onChange(Math.max(5, hours * 60 + Number(nextM)))}
+        onChange={(nextM) => {
+          const m = Number(nextM);
+          latestMinsRef.current = m;
+          onChange(Math.max(5, latestHoursRef.current * 60 + m));
+        }}
       />
     </div>
   );

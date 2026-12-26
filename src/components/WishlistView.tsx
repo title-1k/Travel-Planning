@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import {
   Bookmark,
   CalendarPlus,
@@ -12,8 +13,16 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
 import { CategoryTagIcon, PLACE_CATEGORY_STYLE } from '../lib/categoryIcons';
-import { buildGoogleMapsUrl, isValidHttpUrl, parseGoogleMapsUrl } from '../lib/googleMaps';
+import {
+  buildGoogleMapsUrl,
+  detectSearchLanguage,
+  dispatchQuotaExceededIfNeeded,
+  isValidHttpUrl,
+  matchesLanguageScript,
+  parseGoogleMapsUrl,
+} from '../lib/googleMaps';
 import {
   addTripWishlistItem,
   deleteTripWishlistItem,
@@ -74,6 +83,20 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  // Google Maps Places search state
+  const placesLib = useMapsLibrary('places');
+  const hasMapsApiKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
+  const [placeSearchQuery, setPlaceSearchQuery] = useState('');
+  const [isFetchingPlace, setIsFetchingPlace] = useState(false);
+  const [mapsSearchError, setMapsSearchError] = useState<string | null>(null);
+  const {
+    suggestions: placeSuggestions,
+    isLoading: isSearchingPlaces,
+    error: autocompleteError,
+    retry: retryAutocomplete,
+    resetSession,
+  } = useAutocompleteSuggestions(placeSearchQuery, modalOpen && hasMapsApiKey);
+
   const lastAddSignalRef = useRef(addSignal);
 
   const resetForm = () => {
@@ -87,6 +110,10 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
     setLng(0);
     setNotes('');
     setFormError(null);
+    setPlaceSearchQuery('');
+    setIsFetchingPlace(false);
+    setMapsSearchError(null);
+    resetSession();
   };
 
   const openNewModal = () => {
@@ -107,7 +134,67 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
     setLng(item.hasCoords ? item.lng : 0);
     setNotes(item.notes || '');
     setFormError(null);
+    setPlaceSearchQuery('');
+    setIsFetchingPlace(false);
+    setMapsSearchError(null);
+    resetSession();
     setModalOpen(true);
+  };
+
+  const handleSelectSuggestion = async (
+    suggestion: google.maps.places.AutocompleteSuggestion
+  ) => {
+    if (!suggestion.placePrediction) return;
+    setIsFetchingPlace(true);
+    setMapsSearchError(null);
+    const queryLang = detectSearchLanguage(placeSearchQuery);
+    const predictionMainText =
+      suggestion.placePrediction.mainText?.text?.trim() || '';
+    const predictionSecondaryText =
+      suggestion.placePrediction.secondaryText?.text?.trim() || '';
+    try {
+      const place = suggestion.placePrediction.toPlace();
+      await place.fetchFields({
+        fields: ['displayName', 'formattedAddress', 'location', 'googleMapsURI'],
+      });
+      const fetchedName = predictionMainText || place.displayName?.trim() || '';
+      if (fetchedName) {
+        setPlaceName(fetchedName.slice(0, 160));
+      }
+      const fetchedAddress = place.formattedAddress?.trim() || '';
+      if (
+        queryLang &&
+        predictionSecondaryText &&
+        matchesLanguageScript(predictionSecondaryText, queryLang) &&
+        !matchesLanguageScript(fetchedAddress, queryLang)
+      ) {
+        setFormattedAddress(predictionSecondaryText.slice(0, 300));
+      } else if (fetchedAddress) {
+        setFormattedAddress(fetchedAddress.slice(0, 300));
+      } else if (predictionSecondaryText) {
+        setFormattedAddress(predictionSecondaryText.slice(0, 300));
+      }
+      if (place.location) {
+        setLat(place.location.lat());
+        setLng(place.location.lng());
+        setHasCoords(true);
+      }
+      const nextUri =
+        place.googleMapsURI ||
+        (place.location
+          ? `https://www.google.com/maps/search/?api=1&query=${place.location.lat()},${place.location.lng()}`
+          : '');
+      if (nextUri) {
+        setMapsUrl(nextUri);
+      }
+      setPlaceSearchQuery('');
+      resetSession();
+    } catch (err) {
+      dispatchQuotaExceededIfNeeded(err);
+      setMapsSearchError('ไม่สามารถดึงข้อมูลสถานที่ได้ กรุณาลองใหม่');
+    } finally {
+      setIsFetchingPlace(false);
+    }
   };
 
   useEffect(() => {
@@ -164,7 +251,12 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       setLng(0);
       return;
     }
-    if (!isValidHttpUrl(trimmed)) return;
+    if (!isValidHttpUrl(trimmed)) {
+      setHasCoords(false);
+      setLat(0);
+      setLng(0);
+      return;
+    }
     const parsed = parseGoogleMapsUrl(trimmed);
     if (parsed.hasCoords) {
       setHasCoords(true);
@@ -502,6 +594,108 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
               </div>
 
               <form onSubmit={handleSave} className="p-4 space-y-3 overflow-y-auto">
+                <div className="rounded-xl border border-[#E6DFD7] bg-[#FBF8F4] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1A1D46]">
+                      <MapPin className="w-3.5 h-3.5 text-[#1A1D46] shrink-0" />
+                      <span>ค้นหาบน Google Maps</span>
+                    </span>
+                    {hasCoords && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E5F6EE] text-[10px] font-semibold text-[#17553B] shrink-0">
+                        <span>
+                          {lat.toFixed(4)}, {lng.toFixed(4)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHasCoords(false);
+                            setLat(0);
+                            setLng(0);
+                          }}
+                          className="text-[#17553B] hover:opacity-70 font-bold cursor-pointer"
+                          aria-label="ลบพิกัด"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#7C798C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={placeSearchQuery}
+                      disabled={!placesLib}
+                      onChange={(e) => {
+                        setPlaceSearchQuery(e.target.value);
+                        setMapsSearchError(null);
+                      }}
+                      placeholder={
+                        placesLib
+                          ? 'ค้นหาชื่อสถานที่บน Google Maps...'
+                          : hasMapsApiKey
+                            ? 'กำลังโหลดระบบค้นหา...'
+                            : 'วางลิงก์ Google Maps ด้านล่าง'
+                      }
+                      className="w-full h-[38px] box-border pl-9 pr-3 text-[13px] text-[#1A1D46] bg-white border border-[#DDD5CC] disabled:text-[#7C798C] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] transition-colors"
+                    />
+                    {(isSearchingPlaces || isFetchingPlace) && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[#6E6C80]">
+                        {isFetchingPlace ? 'กำลังโหลด…' : 'กำลังค้นหา…'}
+                      </span>
+                    )}
+                  </div>
+
+                  {autocompleteError && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#8F243E] bg-[#FDECEF] border border-[#F4C4CF] rounded-xl px-3 py-1.5">
+                      <span>ค้นหาแผนที่ไม่ได้ในขณะนี้</span>
+                      <button
+                        type="button"
+                        onClick={retryAutocomplete}
+                        className="font-semibold underline shrink-0 cursor-pointer"
+                      >
+                        ลองใหม่
+                      </button>
+                    </div>
+                  )}
+
+                  {mapsSearchError && (
+                    <p className="text-[11px] font-medium text-[#A12645]">{mapsSearchError}</p>
+                  )}
+
+                  {placeSuggestions.length > 0 && (
+                    <ul className="max-h-44 overflow-y-auto bg-white border border-[#DDD5CC] rounded-xl divide-y divide-[#EDE7DF] shadow-xs">
+                      {placeSuggestions.map((s, idx) => {
+                        const pred = s.placePrediction;
+                        if (!pred) return null;
+                        return (
+                          <li key={pred.placeId || idx}>
+                            <button
+                              type="button"
+                              disabled={isFetchingPlace}
+                              onClick={() => void handleSelectSuggestion(s)}
+                              className="w-full text-left px-3 py-2 hover:bg-[#F1E3E3]/70 transition-colors flex items-start gap-2 cursor-pointer"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-[#1A1D46] shrink-0 mt-0.5" />
+                              <span className="min-w-0">
+                                <span className="block text-xs font-medium text-[#1A1D46] truncate">
+                                  {pred.mainText?.text || pred.text.text}
+                                </span>
+                                {pred.secondaryText?.text && (
+                                  <span className="block text-[11px] text-[#6E6C80] truncate">
+                                    {pred.secondaryText.text}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+
                 <div>
                   <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                     ชื่อสถานที่ / ร้าน *

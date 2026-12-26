@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Link2, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
+import { Check, Copy, FileDown, Link2, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
 import { normalizeEmail } from '../lib/firebase';
 import type { Trip, TripStop } from '../types/trip';
 
@@ -8,7 +8,9 @@ interface ShareTripModalProps {
   isOpen: boolean;
   trip: Trip;
   stops: TripStop[];
+  isOwner?: boolean;
   onClose: () => void;
+  onSavePdf?: () => void;
   onUpdateCollaborators: (
     sharedEmails: string[],
     editorEmails: string[],
@@ -21,7 +23,9 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
   isOpen,
   trip,
   stops,
+  isOwner = true,
   onClose,
+  onSavePdf,
   onUpdateCollaborators,
   onPublishShareLink,
 }) => {
@@ -31,14 +35,28 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
   const [isSyncingLink, setIsSyncingLink] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+      setCopied(false);
+      return;
+    }
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -143,7 +161,13 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     } catch {
       setError('คัดลอกลิงก์ไม่สำเร็จ กรุณาคัดลอกเอง');
     }
@@ -184,6 +208,8 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4">
+          {isOwner && (
+          <>
           {/* Invite by Google Email */}
           <div>
             <h3 className="text-[11px] font-semibold text-[#3B3B5E] mb-2">
@@ -335,6 +361,35 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
               </button>
             )}
           </div>
+          </>
+          )}
+
+          {/* Save as PDF */}
+          {onSavePdf && (
+            <div className={isOwner ? 'pt-3 border-t border-[#E6DFD7]' : ''}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-[11px] font-semibold text-[#3B3B5E]">
+                    บันทึกเป็น PDF
+                  </h3>
+                  <p className="text-[11px] text-[#6E6C80] mt-0.5">
+                    ส่งออกแผนการเดินทาง ไฟล์ท และค่าใช้จ่ายเป็นไฟล์ PDF
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onSavePdf();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 text-[13px] font-semibold text-[#1A1D46] bg-[#F9F6F2] hover:bg-[#F1E3E3] border border-[#DDD5CC] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5 shrink-0" />
+                  <span>PDF</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="text-[11px] font-medium text-[#9E2440] bg-[#FDECEF] border border-[#F5CFD7] rounded-xl px-3 py-2">

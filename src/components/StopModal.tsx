@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
+import { PLACE_CATEGORY_STYLE } from '../lib/categoryIcons';
 import {
   buildGoogleMapsUrl,
   detectSearchLanguage,
@@ -53,7 +54,17 @@ import {
   type SaveLocationInput,
   type TripExpense,
   type TripStop,
+  type TripWishlistItem,
 } from '../types/trip';
+
+const PLACE_CATEGORY_ORDER: PlaceCategory[] = [
+  'sightseeing',
+  'dining',
+  'activity',
+  'shopping',
+  'lodging',
+  'transit',
+];
 
 export interface StopSlotPreset {
   dayNumber: number;
@@ -96,6 +107,8 @@ interface StopModalProps {
   tripMembers?: string[];
   currentUserName?: string;
   savedLocations?: SavedLocation[];
+  wishlistItems?: TripWishlistItem[];
+  onSelectWishlistItem?: (itemId: string | null) => void;
   onSaveLocation?: (input: SaveLocationInput, existingId?: string) => Promise<void>;
   onDeleteSavedLocation?: (locationId: string) => Promise<void>;
   onClose: () => void;
@@ -306,6 +319,8 @@ export const StopModal: React.FC<StopModalProps> = ({
   tripMembers = [],
   currentUserName = '',
   savedLocations = [],
+  wishlistItems = [],
+  onSelectWishlistItem,
   onSaveLocation,
   onDeleteSavedLocation,
   onClose,
@@ -344,6 +359,9 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [isLoadingHours, setIsLoadingHours] = useState(false);
   const [showAllHours, setShowAllHours] = useState(false);
   const [isBackup, setIsBackup] = useState(false);
+  const [activeTimeWheel, setActiveTimeWheel] = useState<'start' | 'end' | 'duration' | null>(null);
+  const [selectedWishlistId, setSelectedWishlistId] = useState<string | null>(null);
+  const [showWishlistPicker, setShowWishlistPicker] = useState(false);
 
   // Per-place budget & split state
   const [expenseAmount, setExpenseAmount] = useState('');
@@ -399,6 +417,9 @@ export const StopModal: React.FC<StopModalProps> = ({
     autoFetchedHoursForIdRef.current = null;
     resetSession();
     setTimeMode('range');
+    setActiveTimeWheel(null);
+    setSelectedWishlistId(null);
+    setShowWishlistPicker(false);
 
     const seedMembers =
       tripMembers.length > 0
@@ -1337,6 +1358,80 @@ export const StopModal: React.FC<StopModalProps> = ({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-3">
+            {/* Quick Pick from Wishlist (only when adding a new non-milestone place) */}
+            {!initialStop && !isSpotTimeMilestone && wishlistItems.length > 0 && (
+              <div className="rounded-xl border border-[#E7C98A]/80 bg-[#FFF8E8] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowWishlistPicker((prev) => !prev)}
+                  className="w-full min-h-[38px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#FFF3DC] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7B4B0D] min-w-0">
+                    <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {selectedWishlistId
+                        ? `เลือกจากอยากไป: ${
+                            wishlistItems.find((w) => w.id === selectedWishlistId)?.placeName || ''
+                          }`
+                        : `เลือกจากสถานที่อยากไป (${wishlistItems.length})`}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#7B4B0D] shrink-0 transition-transform duration-200 ${
+                      showWishlistPicker ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {showWishlistPicker && (
+                  <div className="border-t border-[#EED9AA] bg-white max-h-48 overflow-y-auto divide-y divide-[#F3ECE2]">
+                    {wishlistItems.map((item) => {
+                      const style = PLACE_CATEGORY_STYLE[item.category];
+                      const active = selectedWishlistId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setPlaceName(item.placeName);
+                            setCategory(item.category);
+                            setFormattedAddress(item.formattedAddress || '');
+                            setMapsUrl(item.mapsUrl || '');
+                            setHasCoords(Boolean(item.hasCoords));
+                            setLat(item.hasCoords ? item.lat : 0);
+                            setLng(item.hasCoords ? item.lng : 0);
+                            setNotes(item.notes || '');
+                            setOpeningHours('');
+                            setSelectedWishlistId(item.id);
+                            onSelectWishlistItem?.(item.id);
+                            setShowWishlistPicker(false);
+                          }}
+                          className={`w-full px-3 py-2 text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                            active ? 'bg-[#FFF3DC]' : 'hover:bg-[#FBF8F4]'
+                          }`}
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 border ${style.badgeClass}`}
+                          >
+                            <style.Icon className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold text-[#1A1D46] truncate">
+                              {item.placeName}
+                            </span>
+                            {(item.area || item.notes) && (
+                              <span className="block text-[11px] text-[#6E6C80] truncate">
+                                {[item.area, item.notes].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Section 1: Place Name + Google Maps Collapsible */}
             <div className="space-y-2">
               <div>
@@ -1643,26 +1738,37 @@ export const StopModal: React.FC<StopModalProps> = ({
                     <label className="block text-[11px] font-semibold text-[#3B3B5E] mb-1">
                       หมวดหมู่
                     </label>
-                    <select
-                      value={category}
-                      onChange={(e) => {
-                        const nextCat = e.target.value as PlaceCategory;
-                        setCategory(nextCat);
-                        if (nextCat !== 'lodging') {
-                          const hl = detectStopHighlight(placeName, notes);
-                          if (hl?.type === 'checkin' || hl?.type === 'checkout') {
-                            handleSelectHighlight('');
-                          }
-                        }
-                      }}
-                      className="w-full min-w-0 h-[38px] box-border px-3 text-[13px] font-normal font-sans bg-[#F9F6F2] border border-[#DDD5CC] rounded-xl text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] focus:bg-white"
-                    >
-                      {Object.entries(CATEGORY_META).map(([key, meta]) => (
-                        <option key={key} value={key}>
-                          {meta.label}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="หมวดหมู่สถานที่">
+                      {PLACE_CATEGORY_ORDER.map((cat) => {
+                        const meta = CATEGORY_META[cat];
+                        const style = PLACE_CATEGORY_STYLE[cat];
+                        const active = category === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setCategory(cat);
+                              if (cat !== 'lodging') {
+                                const hl = detectStopHighlight(placeName, notes);
+                                if (hl?.type === 'checkin' || hl?.type === 'checkout') {
+                                  handleSelectHighlight('');
+                                }
+                              }
+                            }}
+                            className={`h-[38px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 border transition-colors cursor-pointer ${
+                              active
+                                ? `${style.badgeClass} ring-2 ring-inset ring-current/25`
+                                : 'bg-[#F9F6F2] text-[#3B3B5E] border-transparent hover:bg-[#EDE7DF]'
+                            }`}
+                          >
+                            <style.Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{meta.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -1715,28 +1821,73 @@ export const StopModal: React.FC<StopModalProps> = ({
             {/* Section 3: Time Card */}
             <div className="rounded-xl bg-[#F9F6F2] border border-[#EAECF5] p-3 space-y-2.5">
               {isSpotTimeMilestone ? (
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <label className="block text-xs font-semibold text-[#3B3B5E]">
-                      {isStartTrip ? 'เวลาออกจากบ้าน' : 'เวลาถึงบ้าน'}
-                    </label>
-                    <span className="font-mono text-xs font-semibold text-[#3B3B5E] tabular-nums">
-                      {startTime}
-                    </span>
-                  </div>
-                  <IosTimeWheelPicker
-                    label={isStartTrip ? 'เวลาออกจากบ้าน' : 'เวลาถึงบ้าน'}
-                    value={startTime}
-                    onChange={(val) => {
-                      setHasCustomTime(true);
-                      setStartTime(val);
-                      setEndTime(val);
-                    }}
-                  />
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    aria-expanded={activeTimeWheel === 'start'}
+                    onClick={() =>
+                      setActiveTimeWheel((prev) => (prev === 'start' ? null : 'start'))
+                    }
+                    className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-xl bg-white border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                      activeTimeWheel === 'start'
+                        ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/15'
+                        : 'border-[#DDD5CC] hover:border-[#B8AEC0]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Clock className="w-4 h-4 text-[#6E6C80] shrink-0" />
+                      <span className="text-xs font-semibold text-[#3B3B5E] truncate">
+                        {isStartTrip ? 'เวลาออกจากบ้าน' : 'เวลาถึงบ้าน'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-mono text-base font-bold text-[#1A1D46] tabular-nums">
+                        {startTime}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#6E6C80] transition-transform duration-200 ${
+                          activeTimeWheel === 'start' ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </div>
+                  </button>
+                  {activeTimeWheel === 'start' && (
+                    <div className="rounded-xl bg-white border border-[#E3DCD4] p-2.5 space-y-2">
+                      <IosTimeWheelPicker
+                        label={isStartTrip ? 'เวลาออกจากบ้าน' : 'เวลาถึงบ้าน'}
+                        value={startTime}
+                        onChange={(val) => {
+                          setHasCustomTime(true);
+                          setStartTime(val);
+                          setEndTime(val);
+                        }}
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTimeWheel(null)}
+                          className="min-h-[34px] px-3.5 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          เสร็จ
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (() => {
                 const rawDur = toMinutes(endTime) - toMinutes(startTime);
                 const durationMins = rawDur >= 5 ? rawDur : 60;
+                const startLabel =
+                  activeHighlight?.type === 'checkin'
+                    ? 'เวลาเช็คอิน'
+                    : activeHighlight?.type === 'checkout'
+                      ? 'เวลาเช็คเอาท์'
+                      : 'เริ่ม';
+                const endLabel =
+                  activeHighlight?.type === 'checkin' ||
+                  activeHighlight?.type === 'checkout'
+                    ? 'ออกจากโรงแรม'
+                    : 'จบ';
                 const handleDurationPick = (nextDurMins: number) => {
                   const safeDur = Math.max(5, nextDurMins);
                   const nextEndMins = Math.min(23 * 60 + 59, toMinutes(startTime) + safeDur);
@@ -1749,7 +1900,10 @@ export const StopModal: React.FC<StopModalProps> = ({
                       <div className="inline-flex p-1 bg-white rounded-2xl border border-[#E3DCD4]">
                         <button
                           type="button"
-                          onClick={() => setTimeMode('range')}
+                          onClick={() => {
+                            setTimeMode('range');
+                            setActiveTimeWheel(null);
+                          }}
                           className={`min-h-[34px] px-3 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
                             timeMode === 'range'
                               ? 'bg-[#F1E3E3] text-[#3B3B5E]'
@@ -1767,6 +1921,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                               );
                             }
                             setTimeMode('duration');
+                            setActiveTimeWheel(null);
                           }}
                           className={`min-h-[34px] px-3 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
                             timeMode === 'duration'
@@ -1784,51 +1939,121 @@ export const StopModal: React.FC<StopModalProps> = ({
                     </div>
 
                     {timeMode === 'range' ? (
-                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
-                            {activeHighlight?.type === 'checkin'
-                              ? 'เวลาเช็คอิน'
-                              : activeHighlight?.type === 'checkout'
-                                ? 'เวลาเช็คเอาท์'
-                                : 'เริ่ม'}
-                          </label>
-                          <IosTimeWheelPicker
-                            label={
-                              activeHighlight?.type === 'checkin'
-                                ? 'เวลาเช็คอิน'
-                                : activeHighlight?.type === 'checkout'
-                                  ? 'เวลาเช็คเอาท์'
-                                  : 'เวลาเริ่ม'
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+                          <button
+                            type="button"
+                            aria-expanded={activeTimeWheel === 'start'}
+                            onClick={() =>
+                              setActiveTimeWheel((prev) => (prev === 'start' ? null : 'start'))
                             }
-                            value={startTime}
-                            onChange={(val) => {
-                              setHasCustomTime(true);
-                              setStartTime(val);
-                            }}
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
-                            {activeHighlight?.type === 'checkin' ||
-                            activeHighlight?.type === 'checkout'
-                              ? 'ออกจากโรงแรม'
-                              : 'จบ'}
-                          </label>
-                          <IosTimeWheelPicker
-                            label={
-                              activeHighlight?.type === 'checkin' ||
-                              activeHighlight?.type === 'checkout'
-                                ? 'เวลาออกจากโรงแรม'
-                                : 'เวลาจบ'
+                            className={`min-h-[58px] px-3 py-2 rounded-xl bg-white border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              activeTimeWheel === 'start'
+                                ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/15'
+                                : 'border-[#DDD5CC] hover:border-[#B8AEC0]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="block text-[11px] font-semibold text-[#6E6C80] truncate">
+                                {startLabel}
+                              </span>
+                              <span className="block font-mono text-base font-bold text-[#1A1D46] tabular-nums">
+                                {startTime}
+                              </span>
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#6E6C80] shrink-0 transition-transform duration-200 ${
+                                activeTimeWheel === 'start' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-expanded={activeTimeWheel === 'end'}
+                            onClick={() =>
+                              setActiveTimeWheel((prev) => (prev === 'end' ? null : 'end'))
                             }
-                            value={endTime}
-                            onChange={(val) => {
-                              setHasCustomTime(true);
-                              setEndTime(val);
-                            }}
-                          />
+                            className={`min-h-[58px] px-3 py-2 rounded-xl bg-white border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              activeTimeWheel === 'end'
+                                ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/15'
+                                : 'border-[#DDD5CC] hover:border-[#B8AEC0]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="block text-[11px] font-semibold text-[#6E6C80] truncate">
+                                {endLabel}
+                              </span>
+                              <span className="block font-mono text-base font-bold text-[#1A1D46] tabular-nums">
+                                {endTime}
+                              </span>
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#6E6C80] shrink-0 transition-transform duration-200 ${
+                                activeTimeWheel === 'end' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
                         </div>
+
+                        {activeTimeWheel === 'start' && (
+                          <div className="rounded-xl bg-white border border-[#E3DCD4] p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <span className="text-[11px] font-semibold text-[#3B3B5E]">
+                                เลือก{startLabel === 'เริ่ม' ? 'เวลาเริ่ม' : startLabel}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTimeWheel(null)}
+                                className="min-h-[30px] px-3 rounded-lg bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                เสร็จ
+                              </button>
+                            </div>
+                            <IosTimeWheelPicker
+                              label={startLabel === 'เริ่ม' ? 'เวลาเริ่ม' : startLabel}
+                              value={startTime}
+                              onChange={(val) => {
+                                setHasCustomTime(true);
+                                setStartTime(val);
+                              }}
+                            />
+                          </div>
+                        )}
+
+                        {activeTimeWheel === 'end' && (
+                          <div className="rounded-xl bg-white border border-[#E3DCD4] p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <span className="text-[11px] font-semibold text-[#3B3B5E]">
+                                เลือก
+                                {activeHighlight?.type === 'checkin' ||
+                                activeHighlight?.type === 'checkout'
+                                  ? 'เวลาออกจากโรงแรม'
+                                  : 'เวลาจบ'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTimeWheel(null)}
+                                className="min-h-[30px] px-3 rounded-lg bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                เสร็จ
+                              </button>
+                            </div>
+                            <IosTimeWheelPicker
+                              label={
+                                activeHighlight?.type === 'checkin' ||
+                                activeHighlight?.type === 'checkout'
+                                  ? 'เวลาออกจากโรงแรม'
+                                  : 'เวลาจบ'
+                              }
+                              value={endTime}
+                              onChange={(val) => {
+                                setHasCustomTime(true);
+                                setEndTime(val);
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-2.5">
@@ -1849,10 +2074,77 @@ export const StopModal: React.FC<StopModalProps> = ({
                           ))}
                         </div>
                         <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
-                          <div className="min-w-0">
-                            <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
-                              เริ่ม
-                            </label>
+                          <button
+                            type="button"
+                            aria-expanded={activeTimeWheel === 'start'}
+                            onClick={() =>
+                              setActiveTimeWheel((prev) => (prev === 'start' ? null : 'start'))
+                            }
+                            className={`min-h-[58px] px-3 py-2 rounded-xl bg-white border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              activeTimeWheel === 'start'
+                                ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/15'
+                                : 'border-[#DDD5CC] hover:border-[#B8AEC0]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="block text-[11px] font-semibold text-[#6E6C80]">
+                                เริ่ม
+                              </span>
+                              <span className="block font-mono text-base font-bold text-[#1A1D46] tabular-nums">
+                                {startTime}
+                              </span>
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#6E6C80] shrink-0 transition-transform duration-200 ${
+                                activeTimeWheel === 'start' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-expanded={activeTimeWheel === 'duration'}
+                            onClick={() =>
+                              setActiveTimeWheel((prev) =>
+                                prev === 'duration' ? null : 'duration'
+                              )
+                            }
+                            className={`min-h-[58px] px-3 py-2 rounded-xl bg-white border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              activeTimeWheel === 'duration'
+                                ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/15'
+                                : 'border-[#DDD5CC] hover:border-[#B8AEC0]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="block text-[11px] font-semibold text-[#6E6C80]">
+                                ระยะเวลา
+                              </span>
+                              <span className="block font-mono text-base font-bold text-[#1A1D46] tabular-nums">
+                                {formatDurationLabel(durationMins)}
+                              </span>
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#6E6C80] shrink-0 transition-transform duration-200 ${
+                                activeTimeWheel === 'duration' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        {activeTimeWheel === 'start' && (
+                          <div className="rounded-xl bg-white border border-[#E3DCD4] p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <span className="text-[11px] font-semibold text-[#3B3B5E]">
+                                เลือกเวลาเริ่ม
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTimeWheel(null)}
+                                className="min-h-[30px] px-3 rounded-lg bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                เสร็จ
+                              </button>
+                            </div>
                             <IosTimeWheelPicker
                               label="เวลาเริ่ม"
                               value={startTime}
@@ -1867,17 +2159,29 @@ export const StopModal: React.FC<StopModalProps> = ({
                               }}
                             />
                           </div>
-                          <div className="min-w-0">
-                            <label className="block text-[11px] font-semibold text-[#6E6C80] mb-1">
-                              ระยะเวลา
-                            </label>
+                        )}
+
+                        {activeTimeWheel === 'duration' && (
+                          <div className="rounded-xl bg-white border border-[#E3DCD4] p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <span className="text-[11px] font-semibold text-[#3B3B5E]">
+                                เลือกระยะเวลา
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTimeWheel(null)}
+                                className="min-h-[30px] px-3 rounded-lg bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                เสร็จ
+                              </button>
+                            </div>
                             <IosDurationWheelPicker
                               label="ระยะเวลา"
                               durationMins={durationMins}
                               onChange={handleDurationPick}
                             />
                           </div>
-                        </div>
+                        )}
                       </div>
                     )}
                   </>

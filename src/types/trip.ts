@@ -1,8 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
-import alpineCover from '../assets/images/trip_cover_alpine_1796547802325.jpg';
-import cityCover from '../assets/images/trip_cover_city_1796547802459.jpg';
-import coastCover from '../assets/images/trip_cover_coast_1796547802053.jpg';
-import kyotoCover from '../assets/images/trip_cover_kyoto_1796547800321.jpg';
+import alpineCover from '../assets/images/trip_cover_alpine_1796547802325.webp';
+import cityCover from '../assets/images/trip_cover_city_1796547802459.webp';
+import coastCover from '../assets/images/trip_cover_coast_1796547802053.webp';
+import kyotoCover from '../assets/images/trip_cover_kyoto_1796547800321.webp';
 
 export type CoverPreset = 'kyoto' | 'coast' | 'alpine' | 'city';
 

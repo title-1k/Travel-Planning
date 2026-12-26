@@ -61,11 +61,39 @@ export function computeLiveStopStatuses(
   let currentFound = false;
   let nextFound = false;
 
+  // Check if an overnight stop from the previous trip day is still active right now
+  if (activeDay > 1) {
+    const prevDayOvernight = stops
+      .filter((s) => s.dayNumber === activeDay - 1 && !s.isBackup && s.category !== 'transit')
+      .sort((a, b) => parseMinutes(b.startTime) - parseMinutes(a.startTime));
+
+    for (const stop of prevDayOvernight) {
+      const start = parseMinutes(stop.startTime);
+      const end = parseMinutes(stop.endTime);
+      if (start >= 0 && end > 0 && end < start && nowMins < end) {
+        map[stop.id] = { status: 'now' };
+        currentFound = true;
+        break;
+      }
+    }
+  }
+
   for (const stop of dayMainStops) {
     const start = parseMinutes(stop.startTime);
     const end = parseMinutes(stop.endTime);
     if (start < 0) continue;
-    const effectiveEnd = end > start ? end : start + 30;
+
+    // Overnight stop (e.g. 23:00 -> 01:00) continues past midnight;
+    // zero-duration milestone (end === start) is active only at its exact minute;
+    // missing/invalid end time falls back to a 30-minute window.
+    const effectiveEnd =
+      end < 0
+        ? start + 30
+        : end > start
+          ? end
+          : end < start
+            ? end + 24 * 60
+            : start + 1;
 
     if (!currentFound && nowMins >= start && nowMins < effectiveEnd) {
       map[stop.id] = { status: 'now' };

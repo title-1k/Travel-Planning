@@ -90,7 +90,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "a4a34519be5d40c5eb3e1cb3c0c66e88"
   }, {
     "url": "index.html",
-    "revision": "c9d06bc7ebde216fe169c7ceccc546d1"
+    "revision": "a51a687460b4c8fe4dacc21965cbfa44"
   }, {
     "url": "icon.svg",
     "revision": "d8d8a32d2774f92b9f54f2a450fcda5c"
@@ -98,94 +98,97 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "apple-touch-icon.png",
     "revision": "16d89ad6b096181ccfc36ec254fbc8e6"
   }, {
-    "url": "assets/user-plus-CZZ969lv.js",
+    "url": "assets/vendor-react-C5PgOgTn.js",
     "revision": null
   }, {
-    "url": "assets/useAutocompleteSuggestions-BUgMN4hX.js",
+    "url": "assets/vendor-maps-B2UdZBbg.js",
     "revision": null
   }, {
-    "url": "assets/trip_cover_kyoto_1796547800321-BLPgEUpo.jpg",
+    "url": "assets/vendor-icons-DfpRNkuu.js",
     "revision": null
   }, {
-    "url": "assets/trip_cover_coast_1796547802053-ClPNpU-f.jpg",
+    "url": "assets/vendor-firebase-firestore-D_-_4IEC.js",
     "revision": null
   }, {
-    "url": "assets/trip_cover_city_1796547802459-C8nJHyCS.jpg",
+    "url": "assets/vendor-firebase-core-Bxt_pAtv.js",
     "revision": null
   }, {
-    "url": "assets/trip_cover_alpine_1796547802325-B1yFRtpy.jpg",
+    "url": "assets/vendor-firebase-auth-C56v8rWx.js",
     "revision": null
   }, {
-    "url": "assets/ticket-BrNREFO3.js",
+    "url": "assets/useAutocompleteSuggestions-f0LMxY2V.js",
     "revision": null
   }, {
-    "url": "assets/search-CHkWwtXd.js",
+    "url": "assets/travelMeta-IbncRsLs.js",
     "revision": null
   }, {
-    "url": "assets/minus-DsfkeOfl.js",
+    "url": "assets/stopHighlight-C3gv3dki.js",
     "revision": null
   }, {
-    "url": "assets/link-2-BSpOeyDG.js",
+    "url": "assets/rolldown-runtime-BLXQ4ufn.js",
     "revision": null
   }, {
-    "url": "assets/index-DobUHkYH.css",
+    "url": "assets/index-DVaxPX0V.js",
     "revision": null
   }, {
-    "url": "assets/index-BrG6u0Lr.js",
+    "url": "assets/index-CkUbeybv.css",
+    "revision": null
+  }, {
+    "url": "assets/imageUtils-QKcC5cAH.js",
+    "revision": null
+  }, {
+    "url": "assets/firebase-BHcL1lNM.js",
     "revision": null
   }, {
     "url": "assets/currency-BDfh083O.js",
     "revision": null
   }, {
-    "url": "assets/camera-Cnz-Ad-r.js",
+    "url": "assets/WishlistView-BPvCx4Ip.js",
     "revision": null
   }, {
-    "url": "assets/arrow-right-WTc5HYiO.js",
+    "url": "assets/TripPdfSheet-DgAAoQ-x.js",
     "revision": null
   }, {
-    "url": "assets/WishlistView-B0YUgfNT.js",
+    "url": "assets/TripModal-Cd6iMJjI.js",
     "revision": null
   }, {
-    "url": "assets/TripPdfSheet-ChGcCavk.js",
+    "url": "assets/TravelModal-CKupyWqj.js",
     "revision": null
   }, {
-    "url": "assets/TripModal-Det9bDhD.js",
+    "url": "assets/TransportView-BZ59tqbA.js",
     "revision": null
   }, {
-    "url": "assets/TravelModal-ywLLjY6s.js",
+    "url": "assets/StopModal-Du9wvqCH.js",
     "revision": null
   }, {
-    "url": "assets/TransportView-YbmuZ7ex.js",
+    "url": "assets/ShareTripModal-ClRmfaT1.js",
     "revision": null
   }, {
-    "url": "assets/StopModal-LR4qrIOx.js",
+    "url": "assets/SettingsModal-DziXj1RT.js",
     "revision": null
   }, {
-    "url": "assets/ShareTripModal-DmbKtAy1.js",
+    "url": "assets/IosWheelPicker-BCUcw7yK.js",
     "revision": null
   }, {
-    "url": "assets/SettingsModal-Cz8PBzK8.js",
+    "url": "assets/HotelView-wyKBmeeT.js",
     "revision": null
   }, {
-    "url": "assets/IosWheelPicker-C247ovKv.js",
+    "url": "assets/ExpenseSplitEditor-Cy7CyF__.js",
     "revision": null
   }, {
-    "url": "assets/HotelView-FmyNLBWd.js",
+    "url": "assets/DayMapView-16ECDH7W.js",
     "revision": null
   }, {
-    "url": "assets/ExpenseSplitEditor-OQE5Q7Y5.js",
+    "url": "assets/ChecklistView-Cvf82TTi.js",
     "revision": null
   }, {
-    "url": "assets/DayMapView-85XJLl4o.js",
+    "url": "assets/CalendarDatePicker-CRJqgau8.js",
     "revision": null
   }, {
-    "url": "assets/ChecklistView-DNxSu7cN.js",
+    "url": "assets/BudgetView-DWDgLG_2.js",
     "revision": null
   }, {
-    "url": "assets/CalendarDatePicker-bqHGECEI.js",
-    "revision": null
-  }, {
-    "url": "assets/BudgetView-CafNhlC1.js",
+    "url": "assets/AuthenticatedApp-wostvAyR.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",
@@ -208,6 +211,15 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html")));
+  workbox.registerRoute(/\/assets\/trip_cover_.*\.webp$/i, new workbox.CacheFirst({
+    "cacheName": "trip-cover-images-cache",
+    plugins: [new workbox.ExpirationPlugin({
+      maxEntries: 10,
+      maxAgeSeconds: 31536000
+    }), new workbox.CacheableResponsePlugin({
+      statuses: [0, 200]
+    })]
+  }), 'GET');
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-cache",
     plugins: [new workbox.ExpirationPlugin({

@@ -50,6 +50,7 @@ export const PlacePhoto: React.FC<PlacePhotoProps> = ({
           alt={placeName}
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           onError={() => {
             if (usingUploaded) {
               setUploadedBroken(true);

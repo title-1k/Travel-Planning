@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -26,7 +26,11 @@ import {
   buildGoogleMapsUrl,
 } from '../lib/googleMaps';
 import { buildDaySummaryText, copyTextToClipboard } from '../lib/itinerarySummary';
-import { computeLiveStopStatuses, formatMinutesUntilLabel } from '../lib/liveStop';
+import {
+  computeLiveStopStatuses,
+  formatMinutesUntilLabel,
+  getTodayTripDayNumber,
+} from '../lib/liveStop';
 import { detectStopHighlight } from '../lib/stopHighlight';
 import {
   formatTravelDuration,
@@ -126,7 +130,44 @@ function formatDayTabDate(startDate: string | undefined, dayNumber: number): str
   }).format(base);
 }
 
-export const TimetableView: React.FC<TimetableViewProps> = ({
+interface DayTabButtonProps {
+  day: number;
+  count: number;
+  active: boolean;
+  tabDate: string;
+  onSelect: (day: number) => void;
+}
+
+const DayTabButton = memo<DayTabButtonProps>(function DayTabButton({
+  day,
+  count,
+  active,
+  tabDate,
+  onSelect,
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(day)}
+      className={`min-h-[44px] px-3.5 rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer flex flex-col items-center justify-center leading-tight ${
+        active
+          ? 'bg-[#1A1D46] text-white shadow-xs'
+          : 'bg-[#F9F6F2] text-[#3B3B5E] hover:text-[#1A1D46] hover:bg-[#ECEEF7]'
+      }`}
+    >
+      <span className="text-xs sm:text-sm font-semibold">วันที่ {day}</span>
+      <span
+        className={`text-[10px] font-medium tabular-nums ${
+          active ? 'text-white/85' : 'text-[#6E6C80]'
+        }`}
+      >
+        {tabDate || (count > 0 ? `${count} จุด` : 'ว่าง')}
+      </span>
+    </button>
+  );
+});
+
+const TimetableViewInner: React.FC<TimetableViewProps> = ({
   stops,
   tripTitle,
   dayCount,
@@ -156,11 +197,33 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onSaveDayHeader,
   onNotify,
 }) => {
-  const days = Array.from({ length: dayCount }, (_, i) => i + 1);
-  const visibleStops =
-    selectedDay === 'all'
-      ? stops
-      : stops.filter((s) => s.dayNumber === selectedDay);
+  const days = useMemo(() => Array.from({ length: dayCount }, (_, i) => i + 1), [dayCount]);
+  const stopsByDay = useMemo(() => {
+    const map = new Map<number, MapStopItem[]>();
+    for (const stop of stops) {
+      const list = map.get(stop.dayNumber);
+      if (list) list.push(stop);
+      else map.set(stop.dayNumber, [stop]);
+    }
+    return map;
+  }, [stops]);
+  const dayTabDates = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const d of days) {
+      map.set(d, formatDayTabDate(startDate, d));
+    }
+    return map;
+  }, [days, startDate]);
+  const handleSelectDayTab = useCallback(
+    (day: number) => {
+      onSelectDay(day);
+    },
+    [onSelectDay]
+  );
+  const visibleStops = useMemo(
+    () => (selectedDay === 'all' ? stops : stopsByDay.get(selectedDay) ?? []),
+    [selectedDay, stops, stopsByDay]
+  );
 
   const [internalEditMode, setInternalEditMode] = useState(false);
   const [internalInsertMode, setInternalInsertMode] = useState(false);
@@ -172,10 +235,27 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   const [copiedDay, setCopiedDay] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
+  const isTodayInTrip = useMemo(
+    () => getTodayTripDayNumber(startDate, dayCount, new Date(nowTick)) !== null,
+    [startDate, dayCount, nowTick]
+  );
+
   useEffect(() => {
-    const timer = window.setInterval(() => setNowTick(Date.now()), 60000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (!isTodayInTrip) return;
+
+    const tickIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setNowTick(Date.now());
+      }
+    };
+
+    const timer = window.setInterval(tickIfVisible, 60000);
+    document.addEventListener('visibilitychange', tickIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tickIfVisible);
+    };
+  }, [isTodayInTrip]);
 
   const liveStopMap = useMemo(
     () => computeLiveStopStatuses(stops, startDate, dayCount, new Date(nowTick)),
@@ -1142,34 +1222,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               {stops.length} จุด
             </span>
           </button>
-          {days.map((d) => {
-            const count = stops.filter((s) => s.dayNumber === d).length;
-            const active = selectedDay === d;
-            const tabDate = formatDayTabDate(startDate, d);
-            return (
-              <button
-                key={d}
-                type="button"
-                onClick={() => onSelectDay(d)}
-                className={`min-h-[44px] px-3.5 rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer flex flex-col items-center justify-center leading-tight ${
-                  active
-                    ? 'bg-[#1A1D46] text-white shadow-xs'
-                    : 'bg-[#F9F6F2] text-[#3B3B5E] hover:text-[#1A1D46] hover:bg-[#ECEEF7]'
-                }`}
-              >
-                <span className="text-xs sm:text-sm font-semibold">
-                  วันที่ {d}
-                </span>
-                <span
-                  className={`text-[10px] font-medium tabular-nums ${
-                    active ? 'text-white/85' : 'text-[#6E6C80]'
-                  }`}
-                >
-                  {tabDate || (count > 0 ? `${count} จุด` : 'ว่าง')}
-                </span>
-              </button>
-            );
-          })}
+          {days.map((d) => (
+            <DayTabButton
+              key={d}
+              day={d}
+              count={stopsByDay.get(d)?.length ?? 0}
+              active={selectedDay === d}
+              tabDate={dayTabDates.get(d) ?? ''}
+              onSelect={handleSelectDayTab}
+            />
+          ))}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -2418,16 +2480,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 canDrag || canEdit ? 'select-none' : ''
               }`}
             >
-              {days.map((dayNum) => {
-                const dayStops = stops.filter((s) => s.dayNumber === dayNum);
+              {days.map((dayNum, dayIdx) => {
+                const dayStops = stopsByDay.get(dayNum) ?? [];
                 const isEmptyDropTarget = Boolean(
                   draggingStopId &&
                     draggedStop &&
                     draggedStop.dayNumber !== dayNum &&
                     hoverEmptyDay === dayNum
                 );
+                const shouldDefer = dayIdx >= 2 && !draggingStopId;
                 return (
-                  <section key={dayNum}>
+                  <section
+                    key={dayNum}
+                    className={shouldDefer ? 'day-section-deferred' : undefined}
+                  >
                     {renderDayHeader(dayNum)}
                     {dayStops.length === 0 ? (
                       insertMode ? (
@@ -3118,3 +3184,5 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     </div>
   );
 };
+
+export const TimetableView = memo(TimetableViewInner);

@@ -42,7 +42,10 @@ async function compressFileWithLimits(
       ctx.drawImage(img, 0, 0, targetW, targetH);
 
       for (const q of qualities) {
-        const dataUrl = canvas.toDataURL('image/jpeg', q);
+        let dataUrl = canvas.toDataURL('image/webp', q);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/jpeg', q);
+        }
         if (
           dataUrl.length >= 20 &&
           dataUrl.length <= maxChars &&
@@ -63,14 +66,14 @@ async function compressFileWithLimits(
 }
 
 /**
- * Compresses a user-selected image file client-side via <canvas> so it stays
- * crisp for thumbnails while remaining compact (< 150 KB base64) for Firestore.
+ * Compresses a user-selected image file client-side via <canvas> (preferring WebP
+ * with JPEG fallback) so thumbnails stay crisp and compact (< 150 KB base64) for Firestore.
  */
 export async function compressImageFile(file: File): Promise<string> {
   return compressFileWithLimits(
     file,
     640,
-    [0.78, 0.65, 0.52, 0.4],
+    [0.76, 0.62, 0.48, 0.36],
     MAX_DATA_URL_CHARS,
     2,
     0.7

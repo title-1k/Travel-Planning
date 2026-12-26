@@ -77,6 +77,9 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
     setModalOpen(true);
   };
 
+  const openNewModalRef = useRef(openNewModal);
+  openNewModalRef.current = openNewModal;
+
   const openEditModal = (item: TripChecklistItem) => {
     setEditingItem(item);
     setTitle(item.title);
@@ -90,7 +93,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
   useEffect(() => {
     if (addSignal !== lastAddSignalRef.current) {
       lastAddSignalRef.current = addSignal;
-      if (canEdit) openNewModal();
+      if (canEdit) openNewModalRef.current();
     }
   }, [addSignal, canEdit]);
 
@@ -301,14 +304,14 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
               onChange={(e) => setQuickTitle(e.target.value)}
               placeholder="พิมพ์ของที่ต้องเตรียมแล้วกด Enter..."
               maxLength={120}
-              className="flex-1 h-[40px] px-3.5 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/35 focus:border-[#1A1D46] focus:bg-white"
+              className="flex-1 min-w-0 h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/35 focus:border-[#1A1D46] focus:bg-white"
             />
             <div className="flex gap-2">
               <select
                 value={quickCategory}
                 onChange={(e) => setQuickCategory(e.target.value as ChecklistCategory)}
                 aria-label="หมวดหมู่รายการ"
-                className="flex-1 sm:w-[152px] h-[40px] px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-xs font-medium text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/35 focus:border-[#1A1D46] focus:bg-white"
+                className="flex-1 sm:w-[152px] h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] text-[#1A1D46] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/35 focus:border-[#1A1D46] focus:bg-white"
               >
                 {CHECKLIST_CATEGORY_ORDER.map((cat) => (
                   <option key={cat} value={cat}>
@@ -319,7 +322,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
               <button
                 type="submit"
                 disabled={quickAdding || !quickTitle.trim()}
-                className="h-[40px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                className="h-[38px] px-4 rounded-xl bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[13px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
               >
                 เพิ่ม
               </button>
@@ -362,7 +365,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                     statusFilter === tab.id
                       ? 'bg-[#E5F6EE] text-[#17553B]'
                       : 'bg-[#F9F6F2] text-[#6E6C80] hover:text-[#1A1D46]'
@@ -377,7 +380,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
                   value={assigneeFilter}
                   onChange={(e) => setAssigneeFilter(e.target.value)}
                   aria-label="กรองตามผู้รับผิดชอบ"
-                  className="h-[36px] px-2.5 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-xs font-medium text-[#3B3B5E] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/35"
+                  className="h-[38px] box-border px-3 rounded-xl bg-[#F9F6F2] border border-[#DDD5CC] text-[13px] text-[#3B3B5E] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/35"
                 >
                   <option value="all">ผู้รับผิดชอบ: ทุกคน</option>
                   <option value="__shared__">ส่วนกลาง</option>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Trash2, Users, X } from 'lucide-react';
 import { COVER_IMAGES, type CoverPreset, type Trip } from '../types/trip';
@@ -58,9 +58,17 @@ export const TripModal: React.FC<TripModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [calendarMode, setCalendarMode] = useState<'start' | 'end' | null>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const sessionKey = initialTrip ? `edit:${initialTrip.id}` : 'create';
+    if (initializedKeyRef.current === sessionKey) return;
+    initializedKeyRef.current = sessionKey;
+
     setError(null);
     setCalendarMode(null);
     if (initialTrip) {
@@ -390,6 +398,8 @@ export const TripModal: React.FC<TripModalProps> = ({
                         <img
                           src={img.src}
                           alt={img.alt}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       </div>

@@ -194,6 +194,24 @@ export function subscribeTripPhotos(
   );
 }
 
+export async function fetchTripPhotos(tripId: string): Promise<Record<string, string>> {
+  const path = `trips/${tripId}/photos`;
+  try {
+    const q = query(collection(db, 'trips', tripId, 'photos'), limit(150));
+    const snapshot = await getDocs(q);
+    const map: Record<string, string> = {};
+    snapshot.docs.forEach((d) => {
+      const data = d.data() as Omit<StopPhoto, 'id'>;
+      if (data.dataUrl) {
+        map[d.id] = data.dataUrl;
+      }
+    });
+    return map;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
 export interface CreateTripInput {
   title: string;
   destination: string;
