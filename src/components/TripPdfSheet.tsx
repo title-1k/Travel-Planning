@@ -329,43 +329,43 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
   const documentContent = (
     <div className="bg-white text-[#1A1D46] space-y-5 text-[11px] leading-relaxed">
       {/* Header Banner */}
-      <div className="rounded-2xl border border-[#DCE2F7] bg-[#F8F5F1] p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold tracking-wide uppercase text-[#1A1D46]">
-              TripPlanner by Title.1k
-            </p>
-            <h1 className="mt-0.5 text-xl sm:text-2xl font-bold text-[#1A1D46] leading-tight">
-              {trip.title}
-            </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#3B3B5E] font-medium">
-              {trip.destination && (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-[#1A1D46]" />
-                  {trip.destination}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Calendar className="w-3 h-3 text-[#1A1D46]" />
-                {formatThaiDate(trip.startDate)} – {formatThaiDate(trip.endDate)} ({trip.dayCount} วัน)
-              </span>
-              {tripMembers.length > 0 && (
-                <span className="inline-flex items-center gap-1">
-                  <Users className="w-3 h-3 text-[#1A1D46]" />
-                  {tripMembers.length} คน: {tripMembers.join(', ')}
-                </span>
-              )}
-            </div>
-            {trip.notes && (
-              <p className="mt-2 text-[11px] text-[#3B3B5E] border-t border-[#E1E6F8] pt-2">
-                {trip.notes}
-              </p>
-            )}
-          </div>
-          <div className="text-right text-[10px] text-[#6E6C80] shrink-0 whitespace-nowrap">
+      <div className="rounded-2xl border border-[#DCE2F7] bg-[#F8F5F1] p-3.5 sm:p-5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10px] font-bold tracking-wide uppercase text-[#1A1D46] whitespace-nowrap">
+            TripPlanner by Title.1k
+          </p>
+          <span className="text-[10px] text-[#6E6C80] shrink-0 whitespace-nowrap tabular-nums">
             ส่งออกเมื่อ {generatedDate}
-          </div>
+          </span>
         </div>
+        <h1 className="mt-1.5 text-lg sm:text-2xl font-bold text-[#1A1D46] leading-snug break-words">
+          {trip.title}
+        </h1>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#3B3B5E] font-medium">
+          {trip.destination && (
+            <span className="inline-flex items-center gap-1 min-w-0">
+              <MapPin className="w-3 h-3 text-[#1A1D46] shrink-0" />
+              <span className="break-words">{trip.destination}</span>
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+            <Calendar className="w-3 h-3 text-[#1A1D46] shrink-0" />
+            {formatThaiDate(trip.startDate)} – {formatThaiDate(trip.endDate)} ({trip.dayCount} วัน)
+          </span>
+          {tripMembers.length > 0 && (
+            <span className="inline-flex items-center gap-1 min-w-0">
+              <Users className="w-3 h-3 text-[#1A1D46] shrink-0" />
+              <span className="break-words">
+                {tripMembers.length} คน: {tripMembers.join(', ')}
+              </span>
+            </span>
+          )}
+        </div>
+        {trip.notes && (
+          <p className="mt-2 text-[11px] text-[#3B3B5E] border-t border-[#E1E6F8] pt-2">
+            {trip.notes}
+          </p>
+        )}
       </div>
 
       {/* Flights / Transport */}
@@ -692,8 +692,8 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
             </div>
 
             {/* Live Scrollable Preview */}
-            <div className="p-4 overflow-y-auto overscroll-contain min-h-0 flex-1 bg-[#EDE7DF]">
-              <div className="mx-auto max-w-[740px] rounded-2xl bg-white border border-[#E3DCD4] shadow-sm p-4 sm:p-6">
+            <div className="p-2.5 sm:p-4 overflow-y-auto overscroll-contain min-h-0 flex-1 bg-[#EDE7DF]">
+              <div className="mx-auto max-w-[740px] rounded-2xl bg-white border border-[#E3DCD4] shadow-sm p-3 sm:p-6">
                 {documentContent}
               </div>
             </div>

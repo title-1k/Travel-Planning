@@ -623,15 +623,13 @@ export const DayMapView: React.FC<DayMapViewProps> = ({
     () =>
       stops.filter((s) => {
         if (s.category === 'transit') return false;
-        if (selectedDay === 'all') {
-          const hl = detectStopHighlight(s.placeName, s.notes);
-          if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') {
-            return false;
-          }
+        const hl = detectStopHighlight(s.placeName, s.notes);
+        if (hl?.type === 'start_trip' || hl?.type === 'arrive_home') {
+          return false;
         }
         return true;
       }),
-    [stops, selectedDay]
+    [stops]
   );
 
   const plottedStops = useMemo(

@@ -798,25 +798,96 @@ const TimetableViewInner: React.FC<TimetableViewProps> = ({
     });
   };
 
-  // Gentle edge auto-scroll while dragging near top or bottom of viewport
+  // Smooth edge auto-scroll while dragging near or beyond top/bottom of viewport
   useEffect(() => {
     if (!draggingStopId) return;
+
+    const refreshDragLayoutGeometry = () => {
+      const current = dragLayoutRef.current;
+      if (!current) return;
+      const list = visibleStopsRef.current;
+      const nextRows: RowSnapshot[] = [];
+      for (const s of list) {
+        if (s.isBackup) continue;
+        const el = rowRefs.current.get(s.id);
+        if (!el) continue;
+        const isTransit = s.category === 'transit';
+        const hl = !isTransit ? detectStopHighlight(s.placeName, s.notes) : null;
+        const highlightType =
+          hl?.type === 'start_trip' || hl?.type === 'arrive_home' ? hl.type : null;
+        const r = el.getBoundingClientRect();
+        const docTop = r.top + window.scrollY;
+        const docBottom = r.bottom + window.scrollY;
+        nextRows.push({
+          id: s.id,
+          dayNumber: s.dayNumber,
+          isTransit,
+          isPinned: Boolean(highlightType),
+          highlightType,
+          docTop,
+          docBottom,
+          docMidY: (docTop + docBottom) / 2,
+          height: r.height,
+        });
+      }
+      const nextTableWrapperTopByDay = new Map<number, number>();
+      tableWrapperRefs.current.forEach((el, dayNum) => {
+        nextTableWrapperTopByDay.set(dayNum, el.getBoundingClientRect().top + window.scrollY);
+      });
+      const nextEmptyDays: EmptyDaySnapshot[] = [];
+      emptyDayRefs.current.forEach((el, dayNum) => {
+        const r = el.getBoundingClientRect();
+        nextEmptyDays.push({
+          dayNumber: dayNum,
+          docTop: r.top + window.scrollY,
+          docBottom: r.bottom + window.scrollY,
+        });
+      });
+      dragLayoutRef.current = {
+        ...current,
+        tableWrapperTopByDay: nextTableWrapperTopByDay,
+        rows: nextRows,
+        emptyDays: nextEmptyDays,
+      };
+    };
+
+    // Re-measure once after React removes content-visibility deferral on offscreen days
     let rafId = 0;
-    const step = () => {
+    let lastTs = performance.now();
+    let refreshedAfterLift = false;
+
+    const step = (ts: number) => {
+      if (!refreshedAfterLift) {
+        refreshedAfterLift = true;
+        refreshDragLayoutGeometry();
+      }
+      const dt = Math.min(48, Math.max(8, ts - lastTs));
+      lastTs = ts;
+      const frameScale = dt / 16.67;
+
       const ptr = latestPointerRef.current;
       if (ptr && dragLayoutRef.current) {
-        const edge = 84;
         const vh = window.innerHeight;
+        // Larger edge zones account for the sticky top header & bottom floating dock
+        const topEdge = Math.min(128, Math.max(88, vh * 0.16));
+        const bottomEdge = Math.min(148, Math.max(108, vh * 0.2));
         let dy = 0;
-        if (ptr.y < edge) {
-          dy = -Math.max(2, Math.round(((edge - ptr.y) / edge) * 14));
-        } else if (ptr.y > vh - edge) {
-          dy = Math.max(2, Math.round(((ptr.y - (vh - edge)) / edge) * 14));
+
+        if (ptr.y < topEdge) {
+          const intensity = Math.min(1, (topEdge - ptr.y) / topEdge);
+          const speed = (3 + intensity * intensity * 19) * frameScale;
+          dy = -Math.max(1, Math.round(speed));
+        } else if (ptr.y > vh - bottomEdge) {
+          const intensity = Math.min(1, (ptr.y - (vh - bottomEdge)) / bottomEdge);
+          const speed = (3 + intensity * intensity * 19) * frameScale;
+          dy = Math.max(1, Math.round(speed));
         }
+
         if (dy !== 0) {
           const prevY = window.scrollY;
-          window.scrollBy(0, dy);
+          window.scrollBy({ top: dy, left: 0, behavior: 'instant' });
           if (window.scrollY !== prevY) {
+            applyFloatingCloneTransform(ptr.x, ptr.y);
             syncDragTargetFromPointer(ptr.y);
           }
         }
@@ -958,6 +1029,12 @@ const TimetableViewInner: React.FC<TimetableViewProps> = ({
     const handleTouchMove = (e: TouchEvent) => {
       if (draggingStopIdRef.current) {
         e.preventDefault();
+        const touch = e.touches[0];
+        if (touch) {
+          latestPointerRef.current = { x: touch.clientX, y: touch.clientY };
+          applyFloatingCloneTransform(touch.clientX, touch.clientY);
+          syncDragTargetFromPointer(touch.clientY);
+        }
       }
     };
 
