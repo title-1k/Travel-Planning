@@ -31,7 +31,7 @@ import { ErrorBoundary, TabErrorBoundary } from './ErrorBoundary';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { TimetableView } from './TimetableView';
-import type { StopExpenseDraft, StopSlotPreset } from './StopModal';
+import type { StopExpenseDraft, StopPairedStayDraft, StopSlotPreset } from './StopModal';
 import type { TravelPairSelection } from './TravelModal';
 import type { TripMemberUpdatePayload } from './TripModal';
 import { collectTripMemberNames } from '../lib/expenseSplit';
@@ -823,7 +823,10 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
   const handleSaveStop = async (
     input: UpsertStopInput,
     shifts: TravelStopShiftUpdate[] = [],
-    options?: AddTripStopOptions & { expenseDraft?: StopExpenseDraft }
+    options?: AddTripStopOptions & {
+      expenseDraft?: StopExpenseDraft;
+      pairedStayDraft?: StopPairedStayDraft;
+    }
   ) => {
     if (!user || !activeTrip) return;
     let savedStopId = '';
@@ -858,6 +861,48 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
         } catch {
           showToast(`เพิ่มลงวันที่ ${input.dayNumber} แล้ว`);
         }
+      }
+    }
+
+    const pairedDraft = options?.pairedStayDraft;
+    if (pairedDraft) {
+      const updatedStopsSnapshot = stops.map((s) =>
+        s.id === savedStopId
+          ? {
+              ...s,
+              dayNumber: input.dayNumber,
+              startTime: input.startTime,
+              endTime: input.endTime,
+              placeName: input.placeName,
+              formattedAddress: input.formattedAddress,
+              hasCoords: input.hasCoords,
+              lat: input.lat,
+              lng: input.lng,
+              mapsUrl: input.mapsUrl,
+              category: input.category,
+              notes: input.notes,
+              isBackup: input.isBackup,
+            }
+          : s
+      );
+      if (pairedDraft.existingStopId) {
+        await updateTripStop(
+          activeTrip.id,
+          pairedDraft.existingStopId,
+          pairedDraft.input,
+          [],
+          updatedStopsSnapshot,
+          user.uid,
+          activeRouteResolver
+        );
+      } else {
+        await addTripStop(
+          activeTrip.id,
+          user.uid,
+          pairedDraft.input,
+          updatedStopsSnapshot,
+          activeRouteResolver
+        );
       }
     }
 
@@ -2600,6 +2645,7 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
           <StopModal
             isOpen={stopModalOpen}
             dayCount={activeTrip.dayCount}
+            tripStartDate={activeTrip.startDate}
             defaultDay={stopModalDefaultDay}
             existingStops={stops}
             initialStop={editingStop}

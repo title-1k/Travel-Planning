@@ -134,3 +134,19 @@ export function applyHighlightToPlaceName(
 
   return base ? `${meta.prefix}${base}` : meta.defaultTitle;
 }
+
+export function stripStayPrefix(name: string): string {
+  const cleaned = name
+    .replace(/^(Check-in|Check[\s-]?in|เช็คอิน|เช็กอิน)\s*[·:\-–]\s*/i, '')
+    .replace(/^(Check-out|Check[\s-]?out|เช็คเอาท์|เช็คเอ้าท์|เช็กเอาท์)\s*[·:\-–]\s*/i, '')
+    .replace(/^(Check-in Hotel|Check-out Hotel)$/i, '')
+    .trim();
+  return cleaned || name.trim();
+}
+
+export function normalizeHotelKey(name: string): string {
+  return stripStayPrefix(name)
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}

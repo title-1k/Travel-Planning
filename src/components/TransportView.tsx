@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Calendar,
   Check,
+  ChevronDown,
   Clock,
   Fuel,
   Luggage,
@@ -117,6 +118,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
     return currentUserName.trim();
   }, [tripMembers, currentUserName]);
 
+  const [fuelOpen, setFuelOpen] = useState(false);
   const [editingFuelId, setEditingFuelId] = useState<string | null>(null);
   const [fuelTitle, setFuelTitle] = useState('');
   const [fuelAmount, setFuelAmount] = useState('');
@@ -133,6 +135,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
   useEffect(() => {
     if (prevTripIdRef.current === trip.id) return;
     prevTripIdRef.current = trip.id;
+    setFuelOpen(false);
     setEditingFuelId(null);
     setFuelTitle('');
     setFuelAmount('');
@@ -302,6 +305,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
       exp.paidBy && (allowedSet.size === 0 || allowedSet.has(exp.paidBy.trim().toLowerCase()))
         ? exp.paidBy
         : defaultFuelPayer;
+    setFuelOpen(true);
     setEditingFuelId(exp.id);
     setFuelTitle(exp.title);
     setFuelAmount(String(exp.amount));
@@ -642,9 +646,15 @@ export const TransportView: React.FC<TransportViewProps> = ({
         </div>
       )}
 
-      {/* Manual Fuel Cost Tracker */}
-      <section className="rounded-2xl bg-white border border-[#E3DCD4] p-4 shadow-[0_2px_10px_rgba(26,29,70,0.04)] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Manual Fuel Cost Tracker (Dropdown) */}
+      <section className="rounded-2xl bg-white border border-[#E3DCD4] shadow-[0_2px_10px_rgba(26,29,70,0.04)] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setFuelOpen((prev) => !prev)}
+          aria-expanded={fuelOpen}
+          aria-controls="fuel-trip-panel"
+          className="w-full p-4 flex items-center justify-between gap-2.5 text-left hover:bg-[#F9F6F2]/70 transition-colors cursor-pointer"
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[#F1E3E3] text-[#1A1D46] flex items-center justify-center shrink-0">
               <Fuel className="w-4 h-4" />
@@ -653,7 +663,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
               <h3 className="text-sm sm:text-base font-bold text-[#1A1D46] leading-tight">
                 ค่าน้ำมันทริป
               </h3>
-              <p className="text-[11px] text-[#6E6C80] tabular-nums">
+              <p className="text-[11px] text-[#6E6C80] tabular-nums truncate">
                 {savedFuelExpenses.length > 0
                   ? `${savedFuelExpenses.length} รายการ · ซิงค์กับงบทริป`
                   : 'บันทึกรายการค่าน้ำมันของทริป'}
@@ -661,20 +671,44 @@ export const TransportView: React.FC<TransportViewProps> = ({
             </div>
           </div>
 
-          {fuelTotalsByCurrency.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {fuelTotalsByCurrency.map(([cur, total]) => (
-                <span
-                  key={cur}
-                  className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] text-[12px] font-bold text-[#1A1D46] tabular-nums"
-                >
-                  รวม {formatMoneyShort(total, cur)}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {fuelTotalsByCurrency.length > 0 && (
+              <div className="hidden sm:flex flex-wrap items-center justify-end gap-1.5">
+                {fuelTotalsByCurrency.map(([cur, total]) => (
+                  <span
+                    key={cur}
+                    className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] text-[12px] font-bold text-[#1A1D46] tabular-nums"
+                  >
+                    รวม {formatMoneyShort(total, cur)}
+                  </span>
+                ))}
+              </div>
+            )}
+            <span className="w-8 h-8 rounded-full bg-[#F9F6F2] border border-[#E3DCD4] text-[#3B3B5E] flex items-center justify-center shrink-0">
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  fuelOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </span>
+          </div>
+        </button>
 
+        {fuelTotalsByCurrency.length > 0 && (
+          <div className="sm:hidden px-4 pb-3 -mt-1 flex flex-wrap items-center gap-1.5">
+            {fuelTotalsByCurrency.map(([cur, total]) => (
+              <span
+                key={cur}
+                className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#F9F6F2] border border-[#E3DCD4] text-[12px] font-bold text-[#1A1D46] tabular-nums"
+              >
+                รวม {formatMoneyShort(total, cur)}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {fuelOpen && (
+          <div id="fuel-trip-panel" className="border-t border-[#E9E2DA] p-4 space-y-3">
         {canEdit && (
           <form onSubmit={(e) => void handleSaveFuelExpense(e)} className="space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_132px_96px] gap-2">
@@ -897,6 +931,8 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
           </div>
         )}
       </section>

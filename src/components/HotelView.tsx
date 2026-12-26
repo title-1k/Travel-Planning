@@ -10,7 +10,11 @@ import {
   Plus,
 } from 'lucide-react';
 import { buildGoogleMapsUrl } from '../lib/googleMaps';
-import { detectStopHighlight } from '../lib/stopHighlight';
+import {
+  detectStopHighlight,
+  normalizeHotelKey,
+  stripStayPrefix,
+} from '../lib/stopHighlight';
 import type { StopPhoto, Trip, TripStop } from '../types/trip';
 import { PlacePhoto } from './PlacePhoto';
 
@@ -40,22 +44,6 @@ function formatDayDateShort(startDate: string, dayNumber: number): string {
   if (!y || !m || !d) return `วันที่ ${dayNumber}`;
   const date = new Date(y, m - 1, d + (dayNumber - 1));
   return date.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
-}
-
-function stripStayPrefix(name: string): string {
-  const cleaned = name
-    .replace(/^(Check-in|Check[\s-]?in|เช็คอิน|เช็กอิน)\s*[·:\-–]\s*/i, '')
-    .replace(/^(Check-out|Check[\s-]?out|เช็คเอาท์|เช็คเอ้าท์|เช็กเอาท์)\s*[·:\-–]\s*/i, '')
-    .replace(/^(Check-in Hotel|Check-out Hotel)$/i, '')
-    .trim();
-  return cleaned || name.trim();
-}
-
-function normalizeHotelKey(name: string): string {
-  return stripStayPrefix(name)
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 interface HotelStayGroup {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import {
   Bookmark,
+  Calendar,
   Camera,
   ChevronDown,
   Clock,
@@ -33,7 +34,9 @@ import { compressImageFile } from '../lib/imageUtils';
 import {
   applyHighlightToPlaceName,
   detectStopHighlight,
+  normalizeHotelKey,
   STOP_HIGHLIGHTS,
+  stripStayPrefix,
   type StopHighlightType,
 } from '../lib/stopHighlight';
 import type {
@@ -94,9 +97,15 @@ export interface StopExpenseDraft {
   newMembers?: string[];
 }
 
+export interface StopPairedStayDraft {
+  existingStopId: string | null;
+  input: UpsertStopInput;
+}
+
 interface StopModalProps {
   isOpen: boolean;
   dayCount: number;
+  tripStartDate?: string;
   defaultDay: number;
   existingStops: MapStopItem[];
   initialStop: TripStop | null;
@@ -123,6 +132,7 @@ interface StopModalProps {
         beforeStopId?: string | null;
       };
       expenseDraft?: StopExpenseDraft;
+      pairedStayDraft?: StopPairedStayDraft;
     }
   ) => Promise<void>;
 }
@@ -131,6 +141,50 @@ function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return 9 * 60 + 30;
   return h * 60 + m;
+}
+
+function formatTripDayOption(startDate: string | undefined, dayNum: number): string {
+  if (!startDate) return `วันที่ ${dayNum}`;
+  const [y, m, d] = startDate.split('-').map(Number);
+  if (!y || !m || !d) return `วันที่ ${dayNum}`;
+  const dt = new Date(y, m - 1, d + (dayNum - 1));
+  if (Number.isNaN(dt.getTime())) return `วันที่ ${dayNum}`;
+  const label = dt.toLocaleDateString('th-TH', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+  return `วันที่ ${dayNum} · ${label}`;
+}
+
+function findPairedHotelStop(
+  targetStop: TripStop,
+  allStops: MapStopItem[],
+  targetType: 'checkin' | 'checkout'
+): TripStop | null {
+  const key = normalizeHotelKey(targetStop.placeName);
+  if (!key) return null;
+  const wantType = targetType === 'checkin' ? 'checkout' : 'checkin';
+  const candidates = allStops
+    .filter((s): s is TripStop => {
+      if (s.id === targetStop.id || s.isBackup || s.category === 'transit') return false;
+      if (normalizeHotelKey(s.placeName) !== key) return false;
+      const hl = detectStopHighlight(s.placeName, s.notes);
+      return hl?.type === wantType;
+    })
+    .sort((a, b) => {
+      if (a.dayNumber !== b.dayNumber) return a.dayNumber - b.dayNumber;
+      return (a.startTime || '').localeCompare(b.startTime || '');
+    });
+
+  if (candidates.length === 0) return null;
+  if (wantType === 'checkout') {
+    return (
+      candidates.find((c) => c.dayNumber >= targetStop.dayNumber) ?? candidates[0]
+    );
+  }
+  const prior = candidates.filter((c) => c.dayNumber <= targetStop.dayNumber);
+  return prior.length > 0 ? prior[prior.length - 1] : candidates[0];
 }
 
 function fromMinutes(total: number): string {
@@ -309,6 +363,8 @@ function getTodayHoursLine(hoursText: string): { summary: string; lines: string[
 
 export const StopModal: React.FC<StopModalProps> = ({
   isOpen,
+  dayCount,
+  tripStartDate,
   defaultDay,
   existingStops,
   initialStop,
@@ -359,9 +415,18 @@ export const StopModal: React.FC<StopModalProps> = ({
   const [isLoadingHours, setIsLoadingHours] = useState(false);
   const [showAllHours, setShowAllHours] = useState(false);
   const [isBackup, setIsBackup] = useState(false);
-  const [activeTimeWheel, setActiveTimeWheel] = useState<'start' | 'end' | 'duration' | null>(null);
+  const [activeTimeWheel, setActiveTimeWheel] = useState<
+    'start' | 'end' | 'duration' | 'pairedStart' | 'pairedEnd' | null
+  >(null);
   const [selectedWishlistId, setSelectedWishlistId] = useState<string | null>(null);
   const [showWishlistPicker, setShowWishlistPicker] = useState(false);
+
+  // Paired hotel check-in / check-out state
+  const [stayPairedStopId, setStayPairedStopId] = useState<string | null>(null);
+  const [enablePairedStay, setEnablePairedStay] = useState(false);
+  const [pairedDayNumber, setPairedDayNumber] = useState(defaultDay);
+  const [pairedStartTime, setPairedStartTime] = useState('11:00');
+  const [pairedEndTime, setPairedEndTime] = useState('11:30');
 
   // Per-place budget & split state
   const [expenseAmount, setExpenseAmount] = useState('');
@@ -498,6 +563,43 @@ export const StopModal: React.FC<StopModalProps> = ({
       setNotes(initialStop.notes);
       setOpeningHours(initialStop.openingHours || '');
       setIsBackup(Boolean(initialStop.isBackup));
+
+      if (
+        !initialStop.isBackup &&
+        (initialStop.category === 'lodging' ||
+          initHl?.type === 'checkin' ||
+          initHl?.type === 'checkout')
+      ) {
+        const currentRole =
+          initHl?.type === 'checkout' ? 'checkout' : 'checkin';
+        const paired =
+          initHl?.type === 'checkin' || initHl?.type === 'checkout'
+            ? findPairedHotelStop(initialStop, existingStops, currentRole)
+            : null;
+        if (paired) {
+          setStayPairedStopId(paired.id);
+          setEnablePairedStay(true);
+          setPairedDayNumber(paired.dayNumber);
+          setPairedStartTime(paired.startTime || (currentRole === 'checkin' ? '11:00' : '15:00'));
+          setPairedEndTime(paired.endTime || (currentRole === 'checkin' ? '11:30' : '16:00'));
+        } else {
+          setStayPairedStopId(null);
+          setEnablePairedStay(false);
+          const fallbackDay =
+            currentRole === 'checkin'
+              ? Math.min(Math.max(1, dayCount), initialStop.dayNumber + 1)
+              : Math.max(1, initialStop.dayNumber - 1);
+          setPairedDayNumber(fallbackDay);
+          setPairedStartTime(currentRole === 'checkin' ? '11:00' : '15:00');
+          setPairedEndTime(currentRole === 'checkin' ? '11:30' : '16:00');
+        }
+      } else {
+        setStayPairedStopId(null);
+        setEnablePairedStay(false);
+        setPairedDayNumber(Math.min(Math.max(1, dayCount), initialStop.dayNumber + 1));
+        setPairedStartTime('11:00');
+        setPairedEndTime('11:30');
+      }
     } else if (initialSlotPreset) {
       const prefill = initialSlotPreset.prefillPlace;
       const prefix = initialSlotPreset.highlightPreset
@@ -525,6 +627,16 @@ export const StopModal: React.FC<StopModalProps> = ({
       setNotes(prefill?.notes || '');
       setOpeningHours('');
       setIsBackup(initialSlotPreset.isBackup);
+      setStayPairedStopId(null);
+      setEnablePairedStay(false);
+      const isPresetCheckout = initialSlotPreset.highlightPreset === 'checkout';
+      setPairedDayNumber(
+        isPresetCheckout
+          ? Math.max(1, initialSlotPreset.dayNumber - 1)
+          : Math.min(Math.max(1, dayCount), initialSlotPreset.dayNumber + 1)
+      );
+      setPairedStartTime(isPresetCheckout ? '15:00' : '11:00');
+      setPairedEndTime(isPresetCheckout ? '16:00' : '11:30');
     } else {
       const suggested = getSuggestedSlotForDay(existingStops, defaultDay);
       setLocationLabel('');
@@ -545,6 +657,11 @@ export const StopModal: React.FC<StopModalProps> = ({
       setNotes('');
       setOpeningHours('');
       setIsBackup(false);
+      setStayPairedStopId(null);
+      setEnablePairedStay(false);
+      setPairedDayNumber(Math.min(Math.max(1, dayCount), defaultDay + 1));
+      setPairedStartTime('11:00');
+      setPairedEndTime('11:30');
     }
   }, [
     isOpen,
@@ -555,6 +672,7 @@ export const StopModal: React.FC<StopModalProps> = ({
     defaultCurrency,
     tripMembers,
     currentUserName,
+    dayCount,
     defaultDay,
     existingStops,
     resetSession,
@@ -1203,6 +1321,75 @@ export const StopModal: React.FC<StopModalProps> = ({
 
     const effectiveBackup = activeHighlight ? false : isBackup;
 
+    let pairedStayDraft: StopPairedStayDraft | undefined;
+    let primaryPlaceName = placeName.trim();
+    if (
+      category === 'lodging' &&
+      !isSpotTimeMilestone &&
+      !effectiveBackup &&
+      enablePairedStay
+    ) {
+      const currentIsCheckout = activeHighlight?.type === 'checkout';
+      const pairedRole: 'checkin' | 'checkout' = currentIsCheckout
+        ? 'checkin'
+        : 'checkout';
+      const baseHotelName = stripStayPrefix(primaryPlaceName);
+      if (!activeHighlight) {
+        primaryPlaceName = baseHotelName
+          ? `${STOP_HIGHLIGHTS.checkin.prefix}${baseHotelName}`
+          : STOP_HIGHLIGHTS.checkin.defaultTitle;
+      }
+
+      const checkInDay = currentIsCheckout ? pairedDayNumber : dayNumber;
+      const checkInStart = currentIsCheckout ? pairedStartTime : resolvedTimes.startTime;
+      const checkOutDay = currentIsCheckout ? dayNumber : pairedDayNumber;
+      const checkOutStart = currentIsCheckout ? resolvedTimes.startTime : pairedStartTime;
+      if (
+        checkOutDay < checkInDay ||
+        (checkOutDay === checkInDay && toMinutes(checkOutStart) < toMinutes(checkInStart))
+      ) {
+        setFormError('วันและเวลาเช็คเอาท์ต้องไม่ก่อนเช็คอิน');
+        return;
+      }
+
+      const safePairedEnd =
+        toMinutes(pairedEndTime) >= toMinutes(pairedStartTime)
+          ? pairedEndTime
+          : fromMinutes(
+              Math.min(
+                23 * 60 + 59,
+                toMinutes(pairedStartTime) + (pairedRole === 'checkout' ? 30 : 60)
+              )
+            );
+      const pairedMeta = STOP_HIGHLIGHTS[pairedRole];
+      const pairedName = baseHotelName
+        ? `${pairedMeta.prefix}${baseHotelName}`
+        : pairedMeta.defaultTitle;
+
+      pairedStayDraft = {
+        existingStopId: stayPairedStopId,
+        input: {
+          dayNumber: pairedDayNumber,
+          startTime: pairedStartTime,
+          endTime: safePairedEnd,
+          placeName: pairedName,
+          formattedAddress: formattedAddress.trim(),
+          hasCoords,
+          lat: hasCoords ? lat : 0,
+          lng: hasCoords ? lng : 0,
+          mapsUrl: mapsUrl.trim(),
+          category: 'lodging',
+          customPhotoUrl: '',
+          hasUploadedPhoto: false,
+          uploadedPhotoDataUrl: null,
+          removeUploadedPhoto: false,
+          notes: notes.trim(),
+          openingHours: openingHours.trim().slice(0, 500),
+          isBackup: false,
+        },
+      };
+    }
+
     const parsedExpenseAmount = Number(expenseAmount.replace(/,/g, '').trim());
     const hasExpenseValue =
       expenseAmount.trim() !== '' &&
@@ -1244,7 +1431,7 @@ export const StopModal: React.FC<StopModalProps> = ({
       expenseDraft = {
         existingExpenseId: initialExpense?.id ?? null,
         expense: {
-          title: placeName.trim().slice(0, 120),
+          title: primaryPlaceName.slice(0, 120),
           amount: Math.round(parsedExpenseAmount * 100) / 100,
           currency: expenseCurrency,
           category: initialExpense?.category || mapPlaceCategoryToExpenseCategory(category),
@@ -1276,7 +1463,7 @@ export const StopModal: React.FC<StopModalProps> = ({
           dayNumber,
           startTime: resolvedTimes.startTime,
           endTime: isSpotTimeMilestone ? resolvedTimes.startTime : resolvedTimes.endTime,
-          placeName: placeName.trim(),
+          placeName: primaryPlaceName,
           formattedAddress: formattedAddress.trim(),
           hasCoords,
           lat: hasCoords ? lat : 0,
@@ -1300,6 +1487,7 @@ export const StopModal: React.FC<StopModalProps> = ({
             ? { insertBetween: initialSlotPreset?.insertBetween }
             : {}),
           ...(expenseDraft ? { expenseDraft } : {}),
+          ...(pairedStayDraft ? { pairedStayDraft } : {}),
         }
       );
       onClose();
@@ -1773,18 +1961,24 @@ export const StopModal: React.FC<StopModalProps> = ({
                 )}
 
                 {category === 'lodging' && !isSpotTimeMilestone && !isBackup && (
-                  <div className="rounded-xl bg-[#F8F5FF] border border-[#E2D9FA] p-2.5 space-y-1.5">
+                  <div className="rounded-xl bg-[#F8F5FF] border border-[#E2D9FA] p-2.5 space-y-2">
                     <span className="block text-[11px] font-semibold text-[#523996]">
                       ประเภทการเข้าพัก
                     </span>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        onClick={() =>
-                          handleSelectHighlight(
-                            activeHighlight?.type === 'checkin' ? '' : 'checkin'
-                          )
-                        }
+                        onClick={() => {
+                          const next = activeHighlight?.type === 'checkin' ? '' : 'checkin';
+                          handleSelectHighlight(next);
+                          if (next === 'checkin' && !stayPairedStopId) {
+                            setPairedDayNumber(
+                              Math.min(Math.max(1, dayCount), dayNumber + 1)
+                            );
+                            setPairedStartTime('11:00');
+                            setPairedEndTime('11:30');
+                          }
+                        }}
                         aria-pressed={activeHighlight?.type === 'checkin'}
                         className={`min-h-[36px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
                           activeHighlight?.type === 'checkin'
@@ -1797,11 +1991,15 @@ export const StopModal: React.FC<StopModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          handleSelectHighlight(
-                            activeHighlight?.type === 'checkout' ? '' : 'checkout'
-                          )
-                        }
+                        onClick={() => {
+                          const next = activeHighlight?.type === 'checkout' ? '' : 'checkout';
+                          handleSelectHighlight(next);
+                          if (next === 'checkout' && !stayPairedStopId) {
+                            setPairedDayNumber(Math.max(1, dayNumber - 1));
+                            setPairedStartTime('15:00');
+                            setPairedEndTime('16:00');
+                          }
+                        }}
                         aria-pressed={activeHighlight?.type === 'checkout'}
                         className={`min-h-[36px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
                           activeHighlight?.type === 'checkout'
@@ -1818,8 +2016,57 @@ export const StopModal: React.FC<StopModalProps> = ({
               </div>
             )}
 
-            {/* Section 3: Time Card */}
+            {/* Section 3: Date & Time Card */}
             <div className="rounded-xl bg-[#F9F6F2] border border-[#EAECF5] p-3 space-y-2.5">
+              {!isSpotTimeMilestone && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="stop-modal-day"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3B3B5E] shrink-0"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-[#6E6C80]" />
+                    <span>
+                      {activeHighlight?.type === 'checkin'
+                        ? 'วันที่เช็คอิน'
+                        : activeHighlight?.type === 'checkout'
+                          ? 'วันที่เช็คเอาท์'
+                          : 'วันที่'}
+                    </span>
+                  </label>
+                  <select
+                    id="stop-modal-day"
+                    value={dayNumber}
+                    onChange={(e) => {
+                      const nextDay = Number(e.target.value);
+                      setDayNumber(nextDay);
+                      if (
+                        category === 'lodging' &&
+                        enablePairedStay &&
+                        !stayPairedStopId
+                      ) {
+                        if (activeHighlight?.type === 'checkout') {
+                          if (pairedDayNumber > nextDay) {
+                            setPairedDayNumber(Math.max(1, nextDay - 1));
+                          }
+                        } else if (pairedDayNumber < nextDay) {
+                          setPairedDayNumber(
+                            Math.min(Math.max(1, dayCount), nextDay + 1)
+                          );
+                        }
+                      }
+                    }}
+                    className="flex-1 min-w-0 h-[36px] px-2.5 text-xs font-semibold text-[#1A1D46] bg-white border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/25 focus:border-[#1A1D46]"
+                  >
+                    {Array.from({ length: Math.max(1, dayCount) }, (_, i) => i + 1).map(
+                      (d) => (
+                        <option key={d} value={d}>
+                          {formatTripDayOption(tripStartDate, d)}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+              )}
               {isSpotTimeMilestone ? (
                 <div className="space-y-2">
                   <button
@@ -2350,6 +2597,234 @@ export const StopModal: React.FC<StopModalProps> = ({
                 )}
               </div>
             )}
+
+            {/* Paired Hotel Check-in / Check-out Card */}
+            {category === 'lodging' &&
+              !isSpotTimeMilestone &&
+              !isBackup &&
+              (() => {
+                const currentIsCheckout = activeHighlight?.type === 'checkout';
+                const pairedRole: 'checkin' | 'checkout' = currentIsCheckout
+                  ? 'checkin'
+                  : 'checkout';
+                const pairedLabel = pairedRole === 'checkout' ? 'เช็คเอาท์' : 'เช็คอิน';
+                const PairedIcon = pairedRole === 'checkout' ? LogOut : LogIn;
+                const checkInDay = currentIsCheckout ? pairedDayNumber : dayNumber;
+                const checkOutDay = currentIsCheckout ? dayNumber : pairedDayNumber;
+                const nights = checkOutDay - checkInDay;
+                const cardClass =
+                  pairedRole === 'checkout'
+                    ? 'bg-[#F6F3FF] border-[#D9CEF7]'
+                    : 'bg-[#FFF8EB] border-[#EED39E]';
+                const accentText =
+                  pairedRole === 'checkout' ? 'text-[#4C328E]' : 'text-[#7B4B0D]';
+                const badgeClass =
+                  pairedRole === 'checkout'
+                    ? 'bg-[#E5DCFE] text-[#4C328E]'
+                    : 'bg-[#FCE8C2] text-[#7B4B0D]';
+
+                return (
+                  <div className={`rounded-xl border p-3 space-y-2.5 ${cardClass}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <PairedIcon className={`w-4 h-4 shrink-0 ${accentText}`} />
+                        <span className={`text-xs font-bold truncate ${accentText}`}>
+                          {stayPairedStopId
+                            ? `เวลา${pairedLabel}ที่ผูกไว้`
+                            : `เพิ่ม${pairedLabel}พร้อมกัน`}
+                        </span>
+                        {enablePairedStay && nights >= 0 && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${badgeClass}`}
+                          >
+                            {nights === 0 ? 'วันเดียวกัน' : `${nights} คืน`}
+                          </span>
+                        )}
+                      </div>
+
+                      {!stayPairedStopId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextEnabled = !enablePairedStay;
+                            setEnablePairedStay(nextEnabled);
+                            setActiveTimeWheel(null);
+                            if (nextEnabled) {
+                              if (!activeHighlight) {
+                                handleSelectHighlight('checkin');
+                              }
+                              const nextDay =
+                                pairedRole === 'checkout'
+                                  ? Math.min(Math.max(1, dayCount), dayNumber + 1)
+                                  : Math.max(1, dayNumber - 1);
+                              setPairedDayNumber(nextDay);
+                              setPairedStartTime(
+                                pairedRole === 'checkout' ? '11:00' : '15:00'
+                              );
+                              setPairedEndTime(
+                                pairedRole === 'checkout' ? '11:30' : '16:00'
+                              );
+                            }
+                          }}
+                          className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                            enablePairedStay
+                              ? 'bg-white text-[#6E6C80] border border-[#DDD5CC] hover:text-[#1A1D46]'
+                              : 'bg-[#1A1D46] text-white hover:bg-[#2B2E59]'
+                          }`}
+                        >
+                          {enablePairedStay ? 'ไม่เพิ่ม' : `+ เพิ่ม${pairedLabel}`}
+                        </button>
+                      )}
+                    </div>
+
+                    {enablePairedStay && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="stop-modal-paired-day"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3B3B5E] shrink-0"
+                          >
+                            <Calendar className="w-3.5 h-3.5 text-[#6E6C80]" />
+                            <span>วันที่{pairedLabel}</span>
+                          </label>
+                          <select
+                            id="stop-modal-paired-day"
+                            value={pairedDayNumber}
+                            onChange={(e) => setPairedDayNumber(Number(e.target.value))}
+                            className="flex-1 min-w-0 h-[36px] px-2.5 text-xs font-semibold text-[#1A1D46] bg-white border border-[#DDD5CC] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/25 focus:border-[#1A1D46]"
+                          >
+                            {Array.from(
+                              { length: Math.max(1, dayCount) },
+                              (_, i) => i + 1
+                            ).map((d) => (
+                              <option key={d} value={d}>
+                                {formatTripDayOption(tripStartDate, d)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            aria-expanded={activeTimeWheel === 'pairedStart'}
+                            onClick={() =>
+                              setActiveTimeWheel((prev) =>
+                                prev === 'pairedStart' ? null : 'pairedStart'
+                              )
+                            }
+                            className={`min-h-[54px] px-3 py-2 rounded-xl bg-white border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              activeTimeWheel === 'pairedStart'
+                                ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/15'
+                                : 'border-[#DDD5CC] hover:border-[#B8AEC0]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="block text-[11px] font-semibold text-[#6E6C80] truncate">
+                                เวลา{pairedLabel}
+                              </span>
+                              <span className="block font-mono text-base font-bold text-[#1A1D46] tabular-nums">
+                                {pairedStartTime}
+                              </span>
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#6E6C80] shrink-0 transition-transform duration-200 ${
+                                activeTimeWheel === 'pairedStart' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-expanded={activeTimeWheel === 'pairedEnd'}
+                            onClick={() =>
+                              setActiveTimeWheel((prev) =>
+                                prev === 'pairedEnd' ? null : 'pairedEnd'
+                              )
+                            }
+                            className={`min-h-[54px] px-3 py-2 rounded-xl bg-white border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              activeTimeWheel === 'pairedEnd'
+                                ? 'border-[#1A1D46] ring-2 ring-[#1A1D46]/15'
+                                : 'border-[#DDD5CC] hover:border-[#B8AEC0]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="block text-[11px] font-semibold text-[#6E6C80] truncate">
+                                ออกจากโรงแรม
+                              </span>
+                              <span className="block font-mono text-base font-bold text-[#1A1D46] tabular-nums">
+                                {pairedEndTime}
+                              </span>
+                            </div>
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#6E6C80] shrink-0 transition-transform duration-200 ${
+                                activeTimeWheel === 'pairedEnd' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        {activeTimeWheel === 'pairedStart' && (
+                          <div className="rounded-xl bg-white border border-[#E3DCD4] p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <span className="text-[11px] font-semibold text-[#3B3B5E]">
+                                เลือกเวลา{pairedLabel}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTimeWheel(null)}
+                                className="min-h-[30px] px-3 rounded-lg bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                เสร็จ
+                              </button>
+                            </div>
+                            <IosTimeWheelPicker
+                              label={`เวลา${pairedLabel}`}
+                              value={pairedStartTime}
+                              onChange={(val) => {
+                                setPairedStartTime(val);
+                                if (toMinutes(pairedEndTime) < toMinutes(val)) {
+                                  setPairedEndTime(
+                                    fromMinutes(
+                                      Math.min(
+                                        23 * 60 + 59,
+                                        toMinutes(val) +
+                                          (pairedRole === 'checkout' ? 30 : 60)
+                                      )
+                                    )
+                                  );
+                                }
+                              }}
+                            />
+                          </div>
+                        )}
+
+                        {activeTimeWheel === 'pairedEnd' && (
+                          <div className="rounded-xl bg-white border border-[#E3DCD4] p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <span className="text-[11px] font-semibold text-[#3B3B5E]">
+                                เลือกเวลาออกจากโรงแรม
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTimeWheel(null)}
+                                className="min-h-[30px] px-3 rounded-lg bg-[#1A1D46] hover:bg-[#2B2E59] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                เสร็จ
+                              </button>
+                            </div>
+                            <IosTimeWheelPicker
+                              label="เวลาออกจากโรงแรม"
+                              value={pairedEndTime}
+                              onChange={(val) => setPairedEndTime(val)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             {/* Section 4: Picture Menu + Quick Add Alternative */}
             <div className="flex items-center gap-2.5 flex-wrap">
