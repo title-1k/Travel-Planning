@@ -70,6 +70,7 @@ const TripModal = lazy(() =>
   import('./TripModal').then((m) => ({ default: m.TripModal }))
 );
 import { auth, normalizeEmail, signInWithGoogle, signOutAccount } from '../lib/firebase';
+import { formatThaiDateRange as formatDateRange } from '../lib/dateTime';
 import {
   buildGoogleMapsDirectionsUrl,
   computeLiveTravelRoute,
@@ -78,7 +79,6 @@ import {
 } from '../lib/googleMaps';
 import {
   addTravelBetweenStops,
-  addTripExpense,
   addTripStop,
   buildOptimisticMovedToEmptyDayStops,
   buildOptimisticReorderedStops,
@@ -87,7 +87,6 @@ import {
   deleteTrip,
   deleteTripExpense,
   deleteTripStop,
-  deleteTripWishlistItem,
   deleteUserSavedLocation,
   ensureTripStartAndEndMilestones,
   fetchSharedTripSnapshot,
@@ -99,6 +98,11 @@ import {
   saveTripDayHeader,
   saveTripMembersAndRenameExpenses,
   saveUserLocation,
+  stageBudgetSettingsWriteInBatch,
+  stageExpenseCreateInBatch,
+  stageExpenseDeleteInBatch,
+  stageExpenseUpdateInBatch,
+  stageWishlistDeleteInBatch,
   subscribeOwnedTrips,
   subscribeSharedTrips,
   subscribeTripBudgetSettings,
@@ -114,7 +118,6 @@ import {
   syncUserProfile,
   updateTripCollaborators,
   updateTripDetails,
-  updateTripExpense,
   updateTripStop,
   type AddTripStopOptions,
   type CreateTripInput,
@@ -139,15 +142,7 @@ import {
   type TripWishlistItem,
 } from '../types/trip';
 
-function formatDateRange(start: string, end: string): string {
-  const s = new Date(`${start}T00:00:00`);
-  const e = new Date(`${end}T00:00:00`);
-  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
-    return `${start} – ${end}`;
-  }
-  const fmt = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
-  return `${fmt.format(s)} – ${fmt.format(e)}`;
-}
+
 
 const AUTO_MAPS_TRAVEL_STORAGE_KEY = 'tripplanner_auto_maps_travel';
 
@@ -829,6 +824,72 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
     }
   ) => {
     if (!user || !activeTrip) return;
+    const isCreating = !editingStop;
+    const wishlistMoveId = isCreating ? pendingWishlistMoveId : null;
+    const draft = options?.expenseDraft;
+
+    const mergedMembersToPersist = (() => {
+      if (!draft || draft.expense === null || !draft.newMembers || draft.newMembers.length === 0) {
+        return null;
+      }
+      const persistedBase =
+        budgetSettings?.memberNames && budgetSettings.memberNames.length > 0
+          ? budgetSettings.memberNames
+          : tripMembers;
+      const existingSavedLower = new Set(
+        (budgetSettings?.memberNames || []).map((m) => m.trim().toLowerCase()).filter(Boolean)
+      );
+      const mergedSeen = new Set<string>();
+      const mergedMembers: string[] = [];
+      for (const raw of [...persistedBase, ...draft.newMembers]) {
+        const clean = raw.trim().slice(0, 80);
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (mergedSeen.has(key)) continue;
+        mergedSeen.add(key);
+        mergedMembers.push(clean);
+        if (mergedMembers.length >= 12) break;
+      }
+      const shouldPersistMembers =
+        existingSavedLower.size === 0 ||
+        mergedMembers.some((m) => !existingSavedLower.has(m.toLowerCase()));
+      return shouldPersistMembers && mergedMembers.length > 0 ? mergedMembers : null;
+    })();
+
+    const stageCompanionWrites: AddTripStopOptions['beforeCommitBatch'] = (
+      batch,
+      committedStopId
+    ) => {
+      if (wishlistMoveId) {
+        stageWishlistDeleteInBatch(batch, activeTrip.id, wishlistMoveId);
+      }
+      if (mergedMembersToPersist) {
+        stageBudgetSettingsWriteInBatch(
+          batch,
+          activeTrip.id,
+          budgetSettings?.targetAmount || 0,
+          budgetSettings?.currency || 'THB',
+          mergedMembersToPersist
+        );
+      }
+      if (draft && committedStopId) {
+        if (draft.expense === null && draft.existingExpenseId) {
+          stageExpenseDeleteInBatch(batch, activeTrip.id, draft.existingExpenseId);
+        } else if (draft.expense !== null && draft.existingExpenseId) {
+          stageExpenseUpdateInBatch(batch, activeTrip.id, draft.existingExpenseId, {
+            ...draft.expense,
+            stopId: committedStopId,
+          });
+        } else if (draft.expense !== null && !draft.existingExpenseId) {
+          stageExpenseCreateInBatch(batch, activeTrip.id, user.uid, {
+            ...draft.expense,
+            stopId: committedStopId,
+          });
+        }
+      }
+      options?.beforeCommitBatch?.(batch, committedStopId);
+    };
+
     let savedStopId = '';
     if (editingStop) {
       savedStopId = editingStop.id;
@@ -839,7 +900,8 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
         shifts,
         stops,
         user.uid,
-        activeRouteResolver
+        activeRouteResolver,
+        { beforeCommitBatch: stageCompanionWrites }
       );
     } else {
       savedStopId = await addTripStop(
@@ -848,19 +910,16 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
         input,
         stops,
         activeRouteResolver,
-        options
+        {
+          insertBetween: options?.insertBetween,
+          beforeCommitBatch: stageCompanionWrites,
+        }
       );
       setSelectedDay(input.dayNumber);
       setSelectedStopId(savedStopId);
-      if (pendingWishlistMoveId) {
-        const moveId = pendingWishlistMoveId;
+      if (wishlistMoveId) {
         setPendingWishlistMoveId(null);
-        try {
-          await deleteTripWishlistItem(activeTrip.id, moveId);
-          showToast(`เพิ่มลงวันที่ ${input.dayNumber} และนำออกจากกล่องอยากไปแล้ว`);
-        } catch {
-          showToast(`เพิ่มลงวันที่ ${input.dayNumber} แล้ว`);
-        }
+        showToast(`เพิ่มลงวันที่ ${input.dayNumber} และนำออกจากกล่องอยากไปแล้ว`);
       }
     }
 
@@ -885,73 +944,29 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
             }
           : s
       );
-      if (pairedDraft.existingStopId) {
-        await updateTripStop(
-          activeTrip.id,
-          pairedDraft.existingStopId,
-          pairedDraft.input,
-          [],
-          updatedStopsSnapshot,
-          user.uid,
-          activeRouteResolver
-        );
-      } else {
-        await addTripStop(
-          activeTrip.id,
-          user.uid,
-          pairedDraft.input,
-          updatedStopsSnapshot,
-          activeRouteResolver
-        );
-      }
-    }
-
-    const draft = options?.expenseDraft;
-    if (draft && savedStopId) {
-      if (draft.expense !== null && draft.newMembers && draft.newMembers.length > 0) {
-        const persistedBase =
-          budgetSettings?.memberNames && budgetSettings.memberNames.length > 0
-            ? budgetSettings.memberNames
-            : tripMembers;
-        const existingSavedLower = new Set(
-          (budgetSettings?.memberNames || []).map((m) => m.trim().toLowerCase()).filter(Boolean)
-        );
-        const mergedSeen = new Set<string>();
-        const mergedMembers: string[] = [];
-        for (const raw of [...persistedBase, ...draft.newMembers]) {
-          const clean = raw.trim().slice(0, 80);
-          if (!clean) continue;
-          const key = clean.toLowerCase();
-          if (mergedSeen.has(key)) continue;
-          mergedSeen.add(key);
-          mergedMembers.push(clean);
-          if (mergedMembers.length >= 12) break;
-        }
-        const shouldPersistMembers =
-          existingSavedLower.size === 0 ||
-          mergedMembers.some((m) => !existingSavedLower.has(m.toLowerCase()));
-        if (shouldPersistMembers && mergedMembers.length > 0) {
-          await saveTripBudgetSettings(
+      try {
+        if (pairedDraft.existingStopId) {
+          await updateTripStop(
             activeTrip.id,
-            budgetSettings?.targetAmount || 0,
-            budgetSettings?.currency || 'THB',
-            mergedMembers
+            pairedDraft.existingStopId,
+            pairedDraft.input,
+            [],
+            updatedStopsSnapshot,
+            user.uid,
+            activeRouteResolver
+          );
+        } else {
+          await addTripStop(
+            activeTrip.id,
+            user.uid,
+            pairedDraft.input,
+            updatedStopsSnapshot,
+            activeRouteResolver
           );
         }
-      }
-
-      if (draft.expense === null && draft.existingExpenseId) {
-        await deleteTripExpense(activeTrip.id, draft.existingExpenseId);
-      } else if (draft.expense !== null && draft.existingExpenseId) {
-        await updateTripExpense(activeTrip.id, draft.existingExpenseId, {
-          ...draft.expense,
-          stopId: savedStopId,
-        });
-      } else if (draft.expense !== null && !draft.existingExpenseId) {
-        await addTripExpense(activeTrip.id, user.uid, {
-          ...draft.expense,
-          stopId: savedStopId,
-        });
+      } catch (err) {
+        console.error('Primary stop saved, but paired stay update failed:', err);
+        showToast('บันทึกสถานที่หลักแล้ว แต่บันทึกวันเช็คอิน/เช็คเอาท์คู่กันไม่สำเร็จ กรุณาลองแก้ไขอีกครั้ง');
       }
     }
   };

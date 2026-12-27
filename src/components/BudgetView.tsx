@@ -368,8 +368,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
           ? `บันทึกและอัปเดตสมาชิกใน ${updatedCount} รายการแล้ว`
           : `บันทึกสมาชิก ${cleaned.length} คนแล้ว`
       );
-    } catch {
-      onNotify('ไม่สามารถบันทึกสมาชิกได้');
+    } catch (err) {
+      console.error('Failed to save trip members:', err);
+      onNotify('ไม่สามารถบันทึกสมาชิกได้ กรุณาลองใหม่');
     } finally {
       setSavingMembers(false);
     }
@@ -513,9 +514,10 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     try {
       await saveTripBudgetSettledKeys(trip.id, targetAmount, activeCurrency, clamped);
       onNotify(wasSettled ? 'ยกเลิกสถานะโอนแล้ว' : `ทำเครื่องหมายว่า ${tr.from} โอนแล้ว`);
-    } catch {
+    } catch (err) {
+      console.error('Failed to save transfer settled status:', err);
       setLocalSettledKeys(prevKeys);
-      onNotify('ไม่สามารถบันทึกสถานะการโอนได้');
+      onNotify('ไม่สามารถบันทึกสถานะการโอนได้ กรุณาลองใหม่');
     }
   };
 
@@ -646,6 +648,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       setExtraMembers([]);
       setExpenseModalOpen(false);
     } catch (err) {
+      console.error('Failed to save expense:', err);
       setFormError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกค่าใช้จ่ายได้');
     } finally {
       setSaving(false);
@@ -660,6 +663,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       setExpenseModalOpen(false);
       onNotify('ลบค่าใช้จ่ายแล้ว');
     } catch (err) {
+      console.error('Failed to delete expense:', err);
       setFormError(err instanceof Error ? err.message : 'ไม่สามารถลบค่าใช้จ่ายได้');
     } finally {
       setDeleting(false);
@@ -678,8 +682,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
       await saveTripBudgetSettings(trip.id, parsed, draftCurrency);
       setTargetModalOpen(false);
       onNotify('บันทึกงบแล้ว');
-    } catch {
-      onNotify('ไม่สามารถบันทึกงบได้');
+    } catch (err) {
+      console.error('Failed to save budget target:', err);
+      onNotify('ไม่สามารถบันทึกงบได้ กรุณาลองใหม่');
     } finally {
       setSavingTarget(false);
     }

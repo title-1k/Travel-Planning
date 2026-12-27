@@ -20,6 +20,13 @@ import {
 } from 'lucide-react';
 import { CATEGORY_META, type MapStopItem, type TripExpense } from '../types/trip';
 import { CategoryTagIcon } from '../lib/categoryIcons';
+import {
+  formatTripDayHeadingDate,
+  formatTripDayShortDate,
+  fromMinutes,
+  toMinutes,
+} from '../lib/dateTime';
+import { computeDragAutoScrollDelta } from '../lib/dragAutoScroll';
 import { formatMoneyShort } from '../lib/expenseSplit';
 import {
   buildGoogleMapsDirectionsUrl,
@@ -106,29 +113,8 @@ const GoogleMapsIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h
   </svg>
 );
 
-function formatDayHeadingDate(startDate: string | undefined, dayNumber: number): string {
-  if (!startDate) return '';
-  const base = new Date(`${startDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return '';
-  base.setDate(base.getDate() + (dayNumber - 1));
-  return new Intl.DateTimeFormat('th-TH', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(base);
-}
-
-function formatDayTabDate(startDate: string | undefined, dayNumber: number): string {
-  if (!startDate) return '';
-  const base = new Date(`${startDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return '';
-  base.setDate(base.getDate() + (dayNumber - 1));
-  return new Intl.DateTimeFormat('th-TH', {
-    day: 'numeric',
-    month: 'short',
-  }).format(base);
-}
+const formatDayHeadingDate = formatTripDayHeadingDate;
+const formatDayTabDate = formatTripDayShortDate;
 
 interface DayTabButtonProps {
   day: number;
@@ -861,28 +847,12 @@ const TimetableViewInner: React.FC<TimetableViewProps> = ({
         refreshedAfterLift = true;
         refreshDragLayoutGeometry();
       }
-      const dt = Math.min(48, Math.max(8, ts - lastTs));
+      const dt = ts - lastTs;
       lastTs = ts;
-      const frameScale = dt / 16.67;
 
       const ptr = latestPointerRef.current;
       if (ptr && dragLayoutRef.current) {
-        const vh = window.innerHeight;
-        // Larger edge zones account for the sticky top header & bottom floating dock
-        const topEdge = Math.min(128, Math.max(88, vh * 0.16));
-        const bottomEdge = Math.min(148, Math.max(108, vh * 0.2));
-        let dy = 0;
-
-        if (ptr.y < topEdge) {
-          const intensity = Math.min(1, (topEdge - ptr.y) / topEdge);
-          const speed = (3 + intensity * intensity * 19) * frameScale;
-          dy = -Math.max(1, Math.round(speed));
-        } else if (ptr.y > vh - bottomEdge) {
-          const intensity = Math.min(1, (ptr.y - (vh - bottomEdge)) / bottomEdge);
-          const speed = (3 + intensity * intensity * 19) * frameScale;
-          dy = Math.max(1, Math.round(speed));
-        }
-
+        const dy = computeDragAutoScrollDelta(ptr.y, window.innerHeight, dt);
         if (dy !== 0) {
           const prevY = window.scrollY;
           window.scrollBy({ top: dy, left: 0, behavior: 'instant' });
@@ -1157,18 +1127,8 @@ const TimetableViewInner: React.FC<TimetableViewProps> = ({
     openHapticMenuForStop(stopId);
   };
 
-  const toMinutesLocal = (hhmm: string): number => {
-    const [h, m] = hhmm.split(':').map(Number);
-    if (Number.isNaN(h) || Number.isNaN(m)) return 9 * 60 + 30;
-    return h * 60 + m;
-  };
-
-  const fromMinutesLocal = (total: number): string => {
-    const clamped = Math.max(0, Math.min(23 * 60 + 59, total));
-    const h = Math.floor(clamped / 60);
-    const m = clamped % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  };
+  const toMinutesLocal = toMinutes;
+  const fromMinutesLocal = fromMinutes;
 
   const handleInsertAt = (
     dayNumber: number,

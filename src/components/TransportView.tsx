@@ -23,6 +23,7 @@ import {
   updateTripExpense,
   updateTripFlight,
 } from '../services/tripService';
+import { formatThaiDateShortYear } from '../lib/dateTime';
 import { formatMoneyShort } from '../lib/expenseSplit';
 import { CalendarDateModal, formatThaiShortDate } from './CalendarDatePicker';
 import { TimeWheelModal } from './IosWheelPicker';
@@ -56,14 +57,7 @@ const PICKER_BTN_CLASS =
   'w-full min-w-0 h-[38px] box-border px-2.5 inline-flex items-center justify-center gap-1.5 text-[13px] font-normal font-sans bg-white border border-[#DDD5CC] rounded-xl hover:border-[#D5B0B0] focus:outline-none focus:ring-2 focus:ring-[#1A1D46]/40 focus:border-[#1A1D46] transition-colors cursor-pointer';
 
 function formatFlightDateShort(dateStr: string): string {
-  if (!dateStr) return '';
-  const d = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString('th-TH', {
-    day: 'numeric',
-    month: 'short',
-    year: '2-digit',
-  });
+  return formatThaiDateShortYear(dateStr);
 }
 
 export const TransportView: React.FC<TransportViewProps> = ({

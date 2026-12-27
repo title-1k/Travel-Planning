@@ -161,7 +161,8 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
         isChecked: false,
       });
       setQuickTitle('');
-    } catch {
+    } catch (err) {
+      console.error('Failed to quick-add checklist item:', err);
       onNotify?.('เพิ่มรายการไม่สำเร็จ กรุณาลองใหม่');
     } finally {
       setQuickAdding(false);
@@ -179,8 +180,9 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
       } else {
         onNotify?.(`รายการชุด "${preset.label}" มีอยู่ในทริปครบแล้ว`);
       }
-    } catch {
-      onNotify?.('เพิ่มรายการเริ่มต้นไม่สำเร็จ');
+    } catch (err) {
+      console.error('Failed to add checklist preset:', err);
+      onNotify?.('เพิ่มรายการเริ่มต้นไม่สำเร็จ กรุณาลองใหม่');
     } finally {
       setAddingPresetId(null);
     }
@@ -190,8 +192,9 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
     if (!canEdit) return;
     try {
       await toggleTripChecklistItem(trip.id, item.id, !item.isChecked);
-    } catch {
-      onNotify?.('อัปเดตสถานะไม่สำเร็จ');
+    } catch (err) {
+      console.error('Failed to toggle checklist item:', err);
+      onNotify?.('อัปเดตสถานะไม่สำเร็จ กรุณาลองใหม่');
     }
   };
 
@@ -220,6 +223,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
       }
       setModalOpen(false);
     } catch (err) {
+      console.error('Failed to save checklist item:', err);
       setFormError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
     } finally {
       setSaving(false);
@@ -235,8 +239,9 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
         setEditingItem(null);
       }
       onNotify?.('ลบรายการแล้ว');
-    } catch {
-      onNotify?.('ลบรายการไม่สำเร็จ');
+    } catch (err) {
+      console.error('Failed to delete checklist item:', err);
+      onNotify?.('ลบรายการไม่สำเร็จ กรุณาลองใหม่');
     } finally {
       setDeleting(false);
     }
@@ -250,8 +255,9 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
       const removed = await deleteCheckedChecklistItems(trip.id, checkedItems);
       setConfirmClearDone(false);
       onNotify?.(`ล้างรายการที่ติ๊กแล้ว ${removed} รายการ`);
-    } catch {
-      onNotify?.('ล้างรายการไม่สำเร็จ');
+    } catch (err) {
+      console.error('Failed to clear checked checklist items:', err);
+      onNotify?.('ล้างรายการไม่สำเร็จ กรุณาลองใหม่');
     } finally {
       setClearingDone(false);
     }

@@ -1,18 +1,7 @@
 import type { MapStopItem } from '../types/trip';
+import { formatTripDayWeekdayDate } from './dateTime';
 import { buildGoogleMapsUrl } from './googleMaps';
 import { formatTravelDuration, parseTravelStopTitle } from './travelMeta';
-
-function formatThaiDayDate(startDate: string | undefined, dayNumber: number): string {
-  if (!startDate) return '';
-  const base = new Date(`${startDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return '';
-  base.setDate(base.getDate() + (dayNumber - 1));
-  return new Intl.DateTimeFormat('th-TH', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  }).format(base);
-}
 
 export function buildDaySummaryText(options: {
   tripTitle?: string;
@@ -22,7 +11,7 @@ export function buildDaySummaryText(options: {
   stops: MapStopItem[];
 }): string {
   const { tripTitle, dayNumber, startDate, dayTitle, stops } = options;
-  const dateLabel = formatThaiDayDate(startDate, dayNumber);
+  const dateLabel = formatTripDayWeekdayDate(startDate, dayNumber);
   const headerParts = [
     `📅 วันที่ ${dayNumber}`,
     dateLabel ? `(${dateLabel})` : '',

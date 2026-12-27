@@ -13,6 +13,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  formatDurationCompact,
+  fromMinutes,
+  toMinutes as parseTimeMinutes,
+} from '../lib/dateTime';
+import {
   buildGoogleMapsDirectionsUrl,
   computeLiveTravelRoute,
   isJapanLocation,
@@ -83,26 +88,11 @@ const TRANSIT_KIND_OPTIONS: Array<{ value: TransitLegKind; label: string }> = [
   { value: 'transit', label: 'Transit' },
 ];
 
-function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return 9 * 60;
-  return h * 60 + m;
-}
-
-function fromMinutes(total: number): string {
-  const clamped = Math.max(0, Math.min(23 * 60 + 59, total));
-  const h = Math.floor(clamped / 60);
-  const m = clamped % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
+const toMinutes = (hhmm: string): number => parseTimeMinutes(hhmm, 9 * 60);
 
 function formatMins(diffMins: number): string {
   const abs = Math.abs(diffMins);
-  const hrs = Math.floor(abs / 60);
-  const mins = abs % 60;
-  if (hrs > 0 && mins > 0) return `${hrs}h ${mins}m`;
-  if (hrs > 0) return `${hrs}h`;
-  return `${mins}m`;
+  return abs === 0 ? '0m' : formatDurationCompact(abs);
 }
 
 export const TravelModal: React.FC<TravelModalProps> = ({

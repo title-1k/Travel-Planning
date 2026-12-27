@@ -20,8 +20,13 @@ import {
   computeMinimumTransfers,
   formatMoneyShort,
 } from '../lib/expenseSplit';
+import {
+  formatThaiDate,
+  formatThaiTodayWithYear,
+  formatTripDayWeekdayDate,
+} from '../lib/dateTime';
 import { buildGoogleMapsUrl } from '../lib/googleMaps';
-import { detectStopHighlight } from '../lib/stopHighlight';
+import { detectStopHighlight, stripStayPrefix } from '../lib/stopHighlight';
 import { formatTravelDuration } from '../lib/travelMeta';
 import { compareTripStopsChronologically } from '../services/tripService';
 import {
@@ -58,37 +63,7 @@ const CATEGORY_ORDER: ExpenseCategory[] = [
   'other',
 ];
 
-function formatThaiDate(iso: string | undefined): string {
-  if (!iso) return '';
-  const base = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return iso;
-  return new Intl.DateTimeFormat('th-TH', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(base);
-}
 
-function formatThaiDayHeading(startDate: string | undefined, dayNumber: number): string {
-  if (!startDate) return '';
-  const base = new Date(`${startDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return '';
-  base.setDate(base.getDate() + (dayNumber - 1));
-  return new Intl.DateTimeFormat('th-TH', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  }).format(base);
-}
-
-function stripStayPrefix(name: string): string {
-  const cleaned = name
-    .replace(/^(Check-in|Check[\s-]?in|เช็คอิน|เช็กอิน)\s*[·:\-–]\s*/i, '')
-    .replace(/^(Check-out|Check[\s-]?out|เช็คเอาท์|เช็คเอ้าท์|เช็กเอาท์)\s*[·:\-–]\s*/i, '')
-    .replace(/^(Check-in Hotel|Check-out Hotel)$/i, '')
-    .trim();
-  return cleaned || name.trim();
-}
 
 function formatMoney(amount: number, currency: BudgetCurrency): string {
   const meta = BUDGET_CURRENCY_META[currency] || BUDGET_CURRENCY_META.THB;
@@ -320,11 +295,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
   if (!isOpen) return null;
 
   const days = Array.from({ length: trip.dayCount }, (_, i) => i + 1);
-  const generatedDate = new Intl.DateTimeFormat('th-TH', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date());
+  const generatedDate = formatThaiTodayWithYear();
 
   const documentContent = (
     <div className="bg-white text-[#1A1D46] space-y-5 text-[11px] leading-relaxed">
@@ -435,13 +406,13 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
                   <p>
                     Check-in:{' '}
                     {hotel.checkInStop
-                      ? `วันที่ ${hotel.checkInStop.dayNumber} (${formatThaiDayHeading(trip.startDate, hotel.checkInStop.dayNumber)}) · ${hotel.checkInStop.startTime}`
+                      ? `วันที่ ${hotel.checkInStop.dayNumber} (${formatTripDayWeekdayDate(trip.startDate, hotel.checkInStop.dayNumber)}) · ${hotel.checkInStop.startTime}`
                       : 'ยังไม่ได้ระบุ'}
                   </p>
                   <p>
                     Check-out:{' '}
                     {hotel.checkOutStop
-                      ? `วันที่ ${hotel.checkOutStop.dayNumber} (${formatThaiDayHeading(trip.startDate, hotel.checkOutStop.dayNumber)}) · ${hotel.checkOutStop.startTime}`
+                      ? `วันที่ ${hotel.checkOutStop.dayNumber} (${formatTripDayWeekdayDate(trip.startDate, hotel.checkOutStop.dayNumber)}) · ${hotel.checkOutStop.startTime}`
                       : 'ยังไม่ได้ระบุ'}
                   </p>
                 </div>
@@ -467,7 +438,7 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
               .filter((s) => s.dayNumber === dayNumber)
               .sort(compareTripStopsChronologically);
             const mainStops = dayStops.filter((s) => !s.isBackup);
-            const dateLabel = formatThaiDayHeading(trip.startDate, dayNumber);
+            const dateLabel = formatTripDayWeekdayDate(trip.startDate, dayNumber);
             const headerTitle = (dayHeaders[dayNumber] || '').trim();
 
             return (

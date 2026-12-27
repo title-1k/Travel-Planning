@@ -14,6 +14,7 @@ import {
   where,
   writeBatch,
   type Unsubscribe,
+  type WriteBatch,
 } from 'firebase/firestore';
 import {
   clampString,
@@ -35,28 +36,16 @@ import {
   type TravelMode,
 } from '../lib/travelMeta';
 import type {
-  BudgetCurrency,
-  ChecklistCategory,
   CoverPreset,
-  ExpenseCategory,
-  ExpenseSplitEntry,
-  ExpenseSplitMethod,
   PlaceCategory,
-  SavedLocation,
-  SaveLocationInput,
   SharedTrip,
   SharedTripStop,
   StopPhoto,
   TransitLeg,
   TransitLegKind,
   Trip,
-  TripBudgetSettings,
-  TripChecklistItem,
-  TripDayHeader,
   TripExpense,
-  TripFlight,
   TripStop,
-  TripWishlistItem,
 } from '../types/trip';
 
 export async function syncUserProfile(user: User): Promise<void> {
@@ -1586,6 +1575,11 @@ export interface AddTripStopOptions {
     afterStopId?: string | null;
     beforeStopId?: string | null;
   };
+  beforeCommitBatch?: (batch: WriteBatch, savedStopId: string) => void;
+}
+
+export interface UpdateTripStopOptions {
+  beforeCommitBatch?: (batch: WriteBatch, savedStopId: string) => void;
 }
 
 export async function addTripStop(
@@ -1610,7 +1604,8 @@ export async function addTripStop(
 
   try {
     if (clean.isBackup) {
-      await setDoc(doc(db, 'trips', tripId, 'stops', stopId), {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'trips', tripId, 'stops', stopId), {
         tripId,
         ...clean,
         createdByUid: userUid,
@@ -1619,7 +1614,7 @@ export async function addTripStop(
       });
 
       if (validUpload) {
-        await setDoc(doc(db, 'trips', tripId, 'photos', stopId), {
+        batch.set(doc(db, 'trips', tripId, 'photos', stopId), {
           tripId,
           stopId,
           dataUrl: validUpload,
@@ -1627,6 +1622,8 @@ export async function addTripStop(
         });
       }
 
+      options?.beforeCommitBatch?.(batch, stopId);
+      await batch.commit();
       return stopId;
     }
 
@@ -1724,7 +1721,9 @@ export async function addTripStop(
     if (
       otherCreates.length === 0 &&
       plan.updates.length === 0 &&
-      allDeletes.length === 0
+      allDeletes.length === 0 &&
+      !validUpload &&
+      !options?.beforeCommitBatch
     ) {
       await setDoc(doc(db, 'trips', tripId, 'stops', stopId), {
         tripId,
@@ -1781,16 +1780,16 @@ export async function addTripStop(
         new Set(allDeletes)
       );
       syncBackupsForMainTimeChanges(batch, tripId, existingStops, changedMainPairs);
+      if (validUpload) {
+        batch.set(doc(db, 'trips', tripId, 'photos', stopId), {
+          tripId,
+          stopId,
+          dataUrl: validUpload,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      options?.beforeCommitBatch?.(batch, stopId);
       await batch.commit();
-    }
-
-    if (validUpload) {
-      await setDoc(doc(db, 'trips', tripId, 'photos', stopId), {
-        tripId,
-        stopId,
-        dataUrl: validUpload,
-        updatedAt: serverTimestamp(),
-      });
     }
 
     return stopId;
@@ -1806,7 +1805,8 @@ export async function updateTripStop(
   shifts: TravelStopShiftUpdate[] = [],
   existingStops: TripStop[] = [],
   userUid = '',
-  resolveRouteDuration?: RouteDurationResolver
+  resolveRouteDuration?: RouteDurationResolver,
+  options?: UpdateTripStopOptions
 ): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
   const validUpload =
@@ -1827,12 +1827,46 @@ export async function updateTripStop(
 
   try {
     const orig = existingStops.find((s) => s.id === stopId) ?? null;
+    const photoRef = doc(db, 'trips', tripId, 'photos', stopId);
+    const hasPhotoMutation = Boolean(validUpload || input.removeUploadedPhoto);
+    const existingPhotoExists = validUpload ? (await getDoc(photoRef)).exists() : false;
+
+    const stagePhotoAndExtraOps = (batch: WriteBatch) => {
+      if (validUpload) {
+        if (existingPhotoExists) {
+          batch.update(photoRef, {
+            dataUrl: validUpload,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(photoRef, {
+            tripId,
+            stopId,
+            dataUrl: validUpload,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } else if (input.removeUploadedPhoto) {
+        batch.delete(photoRef);
+      }
+      options?.beforeCommitBatch?.(batch, stopId);
+    };
 
     if (orig && orig.isBackup && clean.isBackup) {
-      await updateDoc(doc(db, 'trips', tripId, 'stops', stopId), {
-        ...clean,
-        updatedAt: serverTimestamp(),
-      });
+      if (!hasPhotoMutation && !options?.beforeCommitBatch) {
+        await updateDoc(doc(db, 'trips', tripId, 'stops', stopId), {
+          ...clean,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'trips', tripId, 'stops', stopId), {
+          ...clean,
+          updatedAt: serverTimestamp(),
+        });
+        stagePhotoAndExtraOps(batch);
+        await batch.commit();
+      }
     } else if (existingStops.length > 0 && orig && userUid) {
       const shiftMap = new Map(shifts.map((s) => [s.id, s]));
       const updatedInMemory: TripStop[] = existingStops.map((s) => {
@@ -2016,9 +2050,9 @@ export async function updateTripStop(
         }
       }
       syncBackupsForMainTimeChanges(batch, tripId, existingStops, changedMainPairs);
-
+      stagePhotoAndExtraOps(batch);
       await batch.commit();
-    } else if (shifts.length > 0) {
+    } else if (shifts.length > 0 || hasPhotoMutation || options?.beforeCommitBatch) {
       const batch = writeBatch(db);
       batch.update(doc(db, 'trips', tripId, 'stops', stopId), {
         ...clean,
@@ -2033,32 +2067,13 @@ export async function updateTripStop(
           updatedAt: serverTimestamp(),
         });
       }
+      stagePhotoAndExtraOps(batch);
       await batch.commit();
     } else {
       await updateDoc(doc(db, 'trips', tripId, 'stops', stopId), {
         ...clean,
         updatedAt: serverTimestamp(),
       });
-    }
-
-    const photoRef = doc(db, 'trips', tripId, 'photos', stopId);
-    if (validUpload) {
-      const existingPhoto = await getDoc(photoRef);
-      if (existingPhoto.exists()) {
-        await updateDoc(photoRef, {
-          dataUrl: validUpload,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(photoRef, {
-          tripId,
-          stopId,
-          dataUrl: validUpload,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } else if (input.removeUploadedPhoto) {
-      await deleteDoc(photoRef);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -3334,1084 +3349,8 @@ export async function cloneSharedTripToUser(
   return newTripId;
 }
 
-export function subscribeUserSavedLocations(
-  userUid: string,
-  onData: (locations: SavedLocation[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `users/${userUid}/savedLocations`;
-  const q = query(collection(db, 'users', userUid, 'savedLocations'), limit(30));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows: SavedLocation[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<SavedLocation, 'id'>),
-      }));
-      rows.sort((a, b) => a.label.localeCompare(b.label));
-      onData(rows);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function saveUserLocation(
-  userUid: string,
-  input: SaveLocationInput,
-  existingId?: string
-): Promise<string> {
-  if (!userUid) throw new Error('You must be signed in to save a location.');
-  const safeLabel = clampString(input.label.trim(), 80);
-  if (!safeLabel) throw new Error('Give this saved location a label first.');
-
-  const hasCoords = Boolean(input.hasCoords && Number.isFinite(input.lat) && Number.isFinite(input.lng));
-  const safeLat = hasCoords ? Math.max(-90, Math.min(90, input.lat)) : 0;
-  const safeLng = hasCoords ? Math.max(-180, Math.min(180, input.lng)) : 0;
-  const safeAddress = clampString(input.formattedAddress || '', 300);
-  const safeMapsUrl = clampString(input.mapsUrl || '', 1000);
-
-  if (existingId && ID_PATTERN.test(existingId)) {
-    const path = `users/${userUid}/savedLocations/${existingId}`;
-    try {
-      await updateDoc(doc(db, 'users', userUid, 'savedLocations', existingId), {
-        label: safeLabel,
-        formattedAddress: safeAddress,
-        hasCoords,
-        lat: safeLat,
-        lng: safeLng,
-        mapsUrl: safeMapsUrl,
-        updatedAt: serverTimestamp(),
-      });
-      return existingId;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
-  }
-
-  const locationId = generateSafeId('loc');
-  const path = `users/${userUid}/savedLocations/${locationId}`;
-  try {
-    await setDoc(doc(db, 'users', userUid, 'savedLocations', locationId), {
-      userId: userUid,
-      label: safeLabel,
-      formattedAddress: safeAddress,
-      hasCoords,
-      lat: safeLat,
-      lng: safeLng,
-      mapsUrl: safeMapsUrl,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return locationId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function deleteUserSavedLocation(
-  userUid: string,
-  locationId: string
-): Promise<void> {
-  if (!userUid || !ID_PATTERN.test(locationId)) return;
-  const path = `users/${userUid}/savedLocations/${locationId}`;
-  try {
-    await deleteDoc(doc(db, 'users', userUid, 'savedLocations', locationId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-const VALID_BUDGET_CURRENCIES: BudgetCurrency[] = [
-  'THB',
-  'JPY',
-  'USD',
-  'EUR',
-  'GBP',
-  'KRW',
-  'SGD',
-];
-
-const VALID_EXPENSE_CATEGORIES: ExpenseCategory[] = [
-  'stay',
-  'food',
-  'transit',
-  'tickets',
-  'shopping',
-  'other',
-];
-
-const VALID_SPLIT_METHODS = new Set<ExpenseSplitMethod>(['equal', 'selected', 'custom']);
-
-export function sanitizeSplitMembers(members?: string[] | null): string[] {
-  if (!Array.isArray(members)) return [];
-  const seen = new Set<string>();
-  const clean: string[] = [];
-  for (const raw of members) {
-    if (typeof raw !== 'string') continue;
-    const trimmed = clampString(raw.trim(), 80);
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    clean.push(trimmed);
-    if (clean.length >= 12) break;
-  }
-  return clean;
-}
-
-export function sanitizeCustomSplits(entries?: ExpenseSplitEntry[] | null): ExpenseSplitEntry[] {
-  if (!Array.isArray(entries)) return [];
-  const seen = new Set<string>();
-  const clean: ExpenseSplitEntry[] = [];
-  for (const raw of entries) {
-    if (!raw || typeof raw !== 'object') continue;
-    const name = clampString(String(raw.name || '').trim(), 80);
-    if (!name) continue;
-    const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const amount = Number.isFinite(raw.amount)
-      ? Math.max(0, Math.min(100000000, Math.round(Number(raw.amount) * 100) / 100))
-      : 0;
-    clean.push({ name, amount });
-    if (clean.length >= 12) break;
-  }
-  return clean;
-}
-
-export interface UpsertTripExpenseInput {
-  title: string;
-  amount: number;
-  currency: BudgetCurrency;
-  category: ExpenseCategory;
-  dayNumber: number;
-  paidBy: string;
-  notes: string;
-  stopId?: string;
-  splitMethod?: ExpenseSplitMethod;
-  splitMembers?: string[];
-  customSplits?: ExpenseSplitEntry[];
-}
-
-export function subscribeTripExpenses(
-  tripId: string,
-  onData: (expenses: TripExpense[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `trips/${tripId}/expenses`;
-  const q = query(collection(db, 'trips', tripId, 'expenses'), limit(200));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows: TripExpense[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<TripExpense, 'id'>),
-      }));
-      rows.sort((a, b) => {
-        const dayDiff = (a.dayNumber || 0) - (b.dayNumber || 0);
-        if (dayDiff !== 0) return dayDiff;
-        const aTime = a.createdAt?.toMillis?.() ?? 0;
-        const bTime = b.createdAt?.toMillis?.() ?? 0;
-        return bTime - aTime;
-      });
-      onData(rows);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function addTripExpense(
-  tripId: string,
-  userUid: string,
-  input: UpsertTripExpenseInput
-): Promise<string> {
-  const expenseId = generateSafeId('exp');
-  const path = `trips/${tripId}/expenses/${expenseId}`;
-  const safeTitle = clampString(input.title.trim(), 120) || 'Expense';
-  const safeAmount = Number.isFinite(input.amount)
-    ? Math.max(0, Math.min(100000000, Math.round(input.amount * 100) / 100))
-    : 0;
-  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(input.currency)
-    ? input.currency
-    : 'THB';
-  const safeCategory: ExpenseCategory = VALID_EXPENSE_CATEGORIES.includes(input.category)
-    ? input.category
-    : 'other';
-  const safeDayNumber = Math.max(0, Math.min(30, Math.trunc(Number(input.dayNumber) || 0)));
-  const safePaidBy = clampString((input.paidBy || '').trim(), 80);
-  const safeNotes = clampString((input.notes || '').trim(), 300);
-  const safeStopId = input.stopId && ID_PATTERN.test(input.stopId) ? input.stopId.slice(0, 128) : '';
-  const safeSplitMethod: ExpenseSplitMethod =
-    input.splitMethod && VALID_SPLIT_METHODS.has(input.splitMethod)
-      ? input.splitMethod
-      : 'equal';
-  const safeSplitMembers = sanitizeSplitMembers(input.splitMembers);
-  const safeCustomSplits = sanitizeCustomSplits(input.customSplits);
-
-  try {
-    await setDoc(doc(db, 'trips', tripId, 'expenses', expenseId), {
-      tripId,
-      title: safeTitle,
-      amount: safeAmount,
-      currency: safeCurrency,
-      category: safeCategory,
-      dayNumber: safeDayNumber,
-      paidBy: safePaidBy,
-      notes: safeNotes,
-      stopId: safeStopId,
-      splitMethod: safeSplitMethod,
-      splitMembers: safeSplitMembers,
-      customSplits: safeCustomSplits,
-      createdByUid: userUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return expenseId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function updateTripExpense(
-  tripId: string,
-  expenseId: string,
-  input: UpsertTripExpenseInput
-): Promise<void> {
-  const path = `trips/${tripId}/expenses/${expenseId}`;
-  const safeTitle = clampString(input.title.trim(), 120) || 'Expense';
-  const safeAmount = Number.isFinite(input.amount)
-    ? Math.max(0, Math.min(100000000, Math.round(input.amount * 100) / 100))
-    : 0;
-  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(input.currency)
-    ? input.currency
-    : 'THB';
-  const safeCategory: ExpenseCategory = VALID_EXPENSE_CATEGORIES.includes(input.category)
-    ? input.category
-    : 'other';
-  const safeDayNumber = Math.max(0, Math.min(30, Math.trunc(Number(input.dayNumber) || 0)));
-  const safePaidBy = clampString((input.paidBy || '').trim(), 80);
-  const safeNotes = clampString((input.notes || '').trim(), 300);
-  const safeStopId = input.stopId && ID_PATTERN.test(input.stopId) ? input.stopId.slice(0, 128) : '';
-  const safeSplitMethod: ExpenseSplitMethod =
-    input.splitMethod && VALID_SPLIT_METHODS.has(input.splitMethod)
-      ? input.splitMethod
-      : 'equal';
-  const safeSplitMembers = sanitizeSplitMembers(input.splitMembers);
-  const safeCustomSplits = sanitizeCustomSplits(input.customSplits);
-
-  try {
-    await updateDoc(doc(db, 'trips', tripId, 'expenses', expenseId), {
-      title: safeTitle,
-      amount: safeAmount,
-      currency: safeCurrency,
-      category: safeCategory,
-      dayNumber: safeDayNumber,
-      paidBy: safePaidBy,
-      notes: safeNotes,
-      stopId: safeStopId,
-      splitMethod: safeSplitMethod,
-      splitMembers: safeSplitMembers,
-      customSplits: safeCustomSplits,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteTripExpense(tripId: string, expenseId: string): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(expenseId)) return;
-  const path = `trips/${tripId}/expenses/${expenseId}`;
-  try {
-    await deleteDoc(doc(db, 'trips', tripId, 'expenses', expenseId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export function subscribeTripBudgetSettings(
-  tripId: string,
-  onData: (settings: TripBudgetSettings | null) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `trips/${tripId}/budgetSettings/default`;
-  return onSnapshot(
-    doc(db, 'trips', tripId, 'budgetSettings', 'default'),
-    (snap) => {
-      if (!snap.exists()) {
-        onData(null);
-        return;
-      }
-      onData({
-        id: snap.id,
-        ...(snap.data() as Omit<TripBudgetSettings, 'id'>),
-      });
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.GET, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function saveTripBudgetSettings(
-  tripId: string,
-  targetAmount: number,
-  currency: BudgetCurrency,
-  memberNames?: string[],
-  settledKeys?: string[]
-): Promise<void> {
-  const path = `trips/${tripId}/budgetSettings/default`;
-  const safeTarget = Number.isFinite(targetAmount)
-    ? Math.max(0, Math.min(100000000, Math.round(targetAmount * 100) / 100))
-    : 0;
-  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(currency)
-    ? currency
-    : 'THB';
-
-  const payload: Record<string, unknown> = {
-    tripId,
-    targetAmount: safeTarget,
-    currency: safeCurrency,
-    updatedAt: serverTimestamp(),
-  };
-  if (Array.isArray(memberNames)) {
-    payload.memberNames = sanitizeSplitMembers(memberNames);
-  }
-  if (Array.isArray(settledKeys)) {
-    payload.settledKeys = settledKeys
-      .map((k) => clampString((k || '').trim(), 160))
-      .filter(Boolean)
-      .slice(0, 12);
-  }
-
-  try {
-    await setDoc(doc(db, 'trips', tripId, 'budgetSettings', 'default'), payload, {
-      merge: true,
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-export async function saveTripBudgetSettledKeys(
-  tripId: string,
-  targetAmount: number,
-  currency: BudgetCurrency,
-  settledKeys: string[]
-): Promise<void> {
-  await saveTripBudgetSettings(tripId, targetAmount, currency, undefined, settledKeys);
-}
-
-export async function saveTripMembersAndRenameExpenses(
-  tripId: string,
-  targetAmount: number,
-  currency: BudgetCurrency,
-  memberNames: string[],
-  renameMap: Record<string, string>,
-  expenses: TripExpense[],
-  currentSettledKeys?: string[]
-): Promise<number> {
-  const path = `trips/${tripId}/budgetSettings/default`;
-  const safeTarget = Number.isFinite(targetAmount)
-    ? Math.max(0, Math.min(100000000, Math.round(targetAmount * 100) / 100))
-    : 0;
-  const safeCurrency: BudgetCurrency = VALID_BUDGET_CURRENCIES.includes(currency)
-    ? currency
-    : 'THB';
-  const safeMembers = sanitizeSplitMembers(memberNames);
-  const safeMemberKeySet = new Set(safeMembers.map((m) => m.toLowerCase()));
-
-  const normalizedRenameMap: Record<string, string> = {};
-  for (const [oldKey, newName] of Object.entries(renameMap)) {
-    const cleanOld = oldKey.trim().toLowerCase();
-    const cleanNew = clampString((newName || '').trim(), 80);
-    if (cleanOld && cleanNew) {
-      normalizedRenameMap[cleanOld] = cleanNew;
-    }
-  }
-
-  const mapName = (raw: string): { value: string; changed: boolean } => {
-    const trimmed = (raw || '').trim();
-    if (!trimmed) return { value: '', changed: false };
-    const mapped = normalizedRenameMap[trimmed.toLowerCase()];
-    if (mapped && mapped !== trimmed) {
-      return { value: mapped, changed: true };
-    }
-    return { value: trimmed, changed: false };
-  };
-
-  const budgetPayload: Record<string, unknown> = {
-    tripId,
-    targetAmount: safeTarget,
-    currency: safeCurrency,
-    memberNames: safeMembers,
-    updatedAt: serverTimestamp(),
-  };
-
-  // Prune any settled transfer keys referencing deleted or renamed members
-  if (Array.isArray(currentSettledKeys)) {
-    const renamedOldKeys = new Set(
-      Object.entries(normalizedRenameMap)
-        .filter(([oldKey, newName]) => oldKey !== newName.toLowerCase())
-        .map(([oldKey]) => oldKey)
-    );
-    const nextSettledKeys = currentSettledKeys
-      .map((k) => clampString((k || '').trim(), 160))
-      .filter((k) => {
-        if (!k) return false;
-        const parts = k.split('|');
-        if (parts.length < 2) return false;
-        const fromKey = parts[0].trim().toLowerCase();
-        const toKey = parts[1].trim().toLowerCase();
-        if (renamedOldKeys.has(fromKey) || renamedOldKeys.has(toKey)) return false;
-        if (safeMemberKeySet.size > 0) {
-          return safeMemberKeySet.has(fromKey) && safeMemberKeySet.has(toKey);
-        }
-        return true;
-      })
-      .slice(0, 12);
-    budgetPayload.settledKeys = nextSettledKeys;
-  }
-
-  const expenseUpdates: Array<{ id: string; data: Record<string, unknown> }> = [];
-
-  if (expenses.length > 0) {
-    for (const exp of expenses) {
-      if (!ID_PATTERN.test(exp.id)) continue;
-      let changed = false;
-
-      const paidRes = mapName(exp.paidBy || '');
-      let nextPaidBy = paidRes.value;
-      if (paidRes.changed) changed = true;
-      if (
-        nextPaidBy &&
-        safeMemberKeySet.size > 0 &&
-        !safeMemberKeySet.has(nextPaidBy.toLowerCase())
-      ) {
-        nextPaidBy = '';
-        changed = true;
-      }
-
-      let nextSplitMembers: string[] | undefined;
-      if (Array.isArray(exp.splitMembers) && exp.splitMembers.length > 0) {
-        let listChanged = false;
-        const kept: string[] = [];
-        for (const m of exp.splitMembers) {
-          const r = mapName(m);
-          if (r.changed) listChanged = true;
-          const clean = r.value.trim();
-          if (!clean) {
-            listChanged = true;
-            continue;
-          }
-          if (safeMemberKeySet.size > 0 && !safeMemberKeySet.has(clean.toLowerCase())) {
-            listChanged = true;
-            continue;
-          }
-          kept.push(clean);
-        }
-        if (listChanged) {
-          changed = true;
-          nextSplitMembers = sanitizeSplitMembers(kept);
-        }
-      }
-
-      let nextCustomSplits: ExpenseSplitEntry[] | undefined;
-      if (Array.isArray(exp.customSplits) && exp.customSplits.length > 0) {
-        let customChanged = false;
-        const mergedAmounts = new Map<string, { name: string; amount: number }>();
-        for (const entry of exp.customSplits) {
-          const r = mapName(entry.name);
-          if (r.changed) customChanged = true;
-          const clean = r.value.trim();
-          const key = clean.toLowerCase();
-          if (!clean || (safeMemberKeySet.size > 0 && !safeMemberKeySet.has(key))) {
-            customChanged = true;
-            continue;
-          }
-          const amt = Number(entry.amount) || 0;
-          const existing = mergedAmounts.get(key);
-          if (existing) {
-            customChanged = true;
-            existing.amount = Math.round((existing.amount + amt) * 100) / 100;
-          } else {
-            mergedAmounts.set(key, { name: clean, amount: amt });
-          }
-        }
-        if (customChanged) {
-          changed = true;
-          nextCustomSplits = sanitizeCustomSplits(Array.from(mergedAmounts.values()));
-        }
-      }
-
-      if (!changed) continue;
-
-      const expenseUpdate: Record<string, unknown> = {
-        paidBy: clampString(nextPaidBy, 80),
-        updatedAt: serverTimestamp(),
-      };
-      if (nextSplitMembers !== undefined) {
-        expenseUpdate.splitMembers = nextSplitMembers;
-      }
-      if (nextCustomSplits !== undefined) {
-        expenseUpdate.customSplits = nextCustomSplits;
-      }
-      expenseUpdates.push({ id: exp.id, data: expenseUpdate });
-    }
-  }
-
-  // Commit budgetSettings + all affected expense updates atomically in one batch
-  // (splitting cleanly only if a trip ever exceeds Firestore's 500-op batch limit).
-  const MAX_BATCH_OPS = 450;
-  try {
-    let batch = writeBatch(db);
-    let ops = 0;
-    batch.set(doc(db, 'trips', tripId, 'budgetSettings', 'default'), budgetPayload, {
-      merge: true,
-    });
-    ops += 1;
-
-    for (const upd of expenseUpdates) {
-      if (ops >= MAX_BATCH_OPS) {
-        await batch.commit();
-        batch = writeBatch(db);
-        ops = 0;
-      }
-      batch.update(doc(db, 'trips', tripId, 'expenses', upd.id), upd.data);
-      ops += 1;
-    }
-
-    if (ops > 0) {
-      await batch.commit();
-    }
-    return expenseUpdates.length;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-export interface UpsertTripFlightInput {
-  airline: string;
-  flightNumber: string;
-  fromAirport: string;
-  toAirport: string;
-  departDate: string;
-  departTime: string;
-  arriveDate: string;
-  arriveTime: string;
-  bookingRef: string;
-  seat: string;
-  terminal: string;
-  baggage: string;
-  notes: string;
-}
-
-function sanitizeOptionalDate(raw: string): string {
-  const clean = (raw || '').trim();
-  return DATE_PATTERN.test(clean) ? clean : '';
-}
-
-function sanitizeOptionalTime(raw: string): string {
-  const clean = (raw || '').trim();
-  return TIME_PATTERN.test(clean) ? clean : '';
-}
-
-function sanitizeFlightFields(input: UpsertTripFlightInput) {
-  return {
-    airline: clampString((input.airline || '').trim(), 80),
-    flightNumber: clampString((input.flightNumber || '').trim().toUpperCase(), 24) || 'FLIGHT',
-    fromAirport: clampString((input.fromAirport || '').trim(), 60),
-    toAirport: clampString((input.toAirport || '').trim(), 60),
-    departDate: sanitizeOptionalDate(input.departDate),
-    departTime: sanitizeOptionalTime(input.departTime),
-    arriveDate: sanitizeOptionalDate(input.arriveDate),
-    arriveTime: sanitizeOptionalTime(input.arriveTime),
-    bookingRef: clampString((input.bookingRef || '').trim().toUpperCase(), 40),
-    seat: clampString((input.seat || '').trim(), 40),
-    terminal: clampString((input.terminal || '').trim(), 40),
-    baggage: clampString((input.baggage || '').trim(), 80),
-    notes: clampString((input.notes || '').trim(), 400),
-  };
-}
-
-export function subscribeTripFlights(
-  tripId: string,
-  onData: (flights: TripFlight[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `trips/${tripId}/flights`;
-  const q = query(collection(db, 'trips', tripId, 'flights'), limit(40));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows: TripFlight[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<TripFlight, 'id'>),
-      }));
-      rows.sort((a, b) => {
-        const aKey = `${a.departDate || '9999-99-99'} ${a.departTime || '99:99'}`;
-        const bKey = `${b.departDate || '9999-99-99'} ${b.departTime || '99:99'}`;
-        return aKey.localeCompare(bKey);
-      });
-      onData(rows);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function addTripFlight(
-  tripId: string,
-  userUid: string,
-  input: UpsertTripFlightInput
-): Promise<string> {
-  if (!userUid) throw new Error('You must be signed in to add flights.');
-  const flightId = generateSafeId('flt');
-  const path = `trips/${tripId}/flights/${flightId}`;
-  const fields = sanitizeFlightFields(input);
-
-  try {
-    await setDoc(doc(db, 'trips', tripId, 'flights', flightId), {
-      tripId,
-      ...fields,
-      createdByUid: userUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return flightId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function updateTripFlight(
-  tripId: string,
-  flightId: string,
-  input: UpsertTripFlightInput
-): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(flightId)) return;
-  const path = `trips/${tripId}/flights/${flightId}`;
-  const fields = sanitizeFlightFields(input);
-
-  try {
-    await updateDoc(doc(db, 'trips', tripId, 'flights', flightId), {
-      ...fields,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteTripFlight(tripId: string, flightId: string): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(flightId)) return;
-  const path = `trips/${tripId}/flights/${flightId}`;
-  try {
-    await deleteDoc(doc(db, 'trips', tripId, 'flights', flightId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export function subscribeTripDayHeaders(
-  tripId: string,
-  onData: (headersByDay: Record<number, string>) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `trips/${tripId}/dayHeaders`;
-  const q = query(collection(db, 'trips', tripId, 'dayHeaders'), limit(30));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const map: Record<number, string> = {};
-      snapshot.docs.forEach((d) => {
-        const data = d.data() as Omit<TripDayHeader, 'id'>;
-        if (typeof data.dayNumber === 'number' && data.title?.trim()) {
-          map[data.dayNumber] = data.title.trim();
-        }
-      });
-      onData(map);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function saveTripDayHeader(
-  tripId: string,
-  dayNumber: number,
-  title: string
-): Promise<void> {
-  if (!ID_PATTERN.test(tripId)) return;
-  const safeDay = Math.min(30, Math.max(1, Math.trunc(Number(dayNumber) || 1)));
-  const dayId = String(safeDay);
-  const path = `trips/${tripId}/dayHeaders/${dayId}`;
-  const safeTitle = clampString((title || '').trim(), 120);
-
-  try {
-    if (!safeTitle) {
-      await deleteDoc(doc(db, 'trips', tripId, 'dayHeaders', dayId));
-      return;
-    }
-    await setDoc(doc(db, 'trips', tripId, 'dayHeaders', dayId), {
-      tripId,
-      dayNumber: safeDay,
-      title: safeTitle,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Trip Wishlist ("อยากไป" unscheduled places board)
-// ---------------------------------------------------------------------------
-
-const VALID_PLACE_CATEGORIES = new Set<PlaceCategory>([
-  'sightseeing',
-  'dining',
-  'lodging',
-  'transit',
-  'activity',
-  'shopping',
-]);
-
-export interface UpsertTripWishlistInput {
-  placeName: string;
-  category: PlaceCategory;
-  area: string;
-  formattedAddress: string;
-  hasCoords: boolean;
-  lat: number;
-  lng: number;
-  mapsUrl: string;
-  notes: string;
-}
-
-function sanitizeWishlistFields(input: UpsertTripWishlistInput) {
-  const hasCoords = Boolean(input.hasCoords);
-  return {
-    placeName: clampString((input.placeName || '').trim(), 160) || 'สถานที่ใหม่',
-    category: VALID_PLACE_CATEGORIES.has(input.category) ? input.category : 'sightseeing',
-    area: clampString((input.area || '').trim(), 80),
-    formattedAddress: clampString((input.formattedAddress || '').trim(), 300),
-    hasCoords,
-    lat: hasCoords ? Math.min(90, Math.max(-90, Number(input.lat) || 0)) : 0,
-    lng: hasCoords ? Math.min(180, Math.max(-180, Number(input.lng) || 0)) : 0,
-    mapsUrl: clampString((input.mapsUrl || '').trim(), 1000),
-    notes: clampString((input.notes || '').trim(), 600),
-  };
-}
-
-export function subscribeTripWishlist(
-  tripId: string,
-  onData: (items: TripWishlistItem[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `trips/${tripId}/wishlist`;
-  const q = query(collection(db, 'trips', tripId, 'wishlist'), limit(150));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows: TripWishlistItem[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<TripWishlistItem, 'id'>),
-      }));
-      rows.sort((a, b) => {
-        const aMs = a.createdAt?.toMillis?.() ?? 0;
-        const bMs = b.createdAt?.toMillis?.() ?? 0;
-        if (aMs !== bMs) return bMs - aMs;
-        return a.placeName.localeCompare(b.placeName);
-      });
-      onData(rows);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function addTripWishlistItem(
-  tripId: string,
-  userUid: string,
-  input: UpsertTripWishlistInput
-): Promise<string> {
-  if (!userUid) throw new Error('กรุณาเข้าสู่ระบบก่อนเพิ่มสถานที่');
-  if (!ID_PATTERN.test(tripId)) throw new Error('ไม่พบรหัสทริปที่ถูกต้อง');
-  const itemId = generateSafeId('wsh');
-  const path = `trips/${tripId}/wishlist/${itemId}`;
-  const fields = sanitizeWishlistFields(input);
-
-  try {
-    await setDoc(doc(db, 'trips', tripId, 'wishlist', itemId), {
-      tripId,
-      ...fields,
-      createdByUid: userUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return itemId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function updateTripWishlistItem(
-  tripId: string,
-  itemId: string,
-  input: UpsertTripWishlistInput
-): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(itemId)) return;
-  const path = `trips/${tripId}/wishlist/${itemId}`;
-  const fields = sanitizeWishlistFields(input);
-
-  try {
-    await updateDoc(doc(db, 'trips', tripId, 'wishlist', itemId), {
-      ...fields,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteTripWishlistItem(tripId: string, itemId: string): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(itemId)) return;
-  const path = `trips/${tripId}/wishlist/${itemId}`;
-  try {
-    await deleteDoc(doc(db, 'trips', tripId, 'wishlist', itemId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Trip Checklist (pre-trip & packing list)
-// ---------------------------------------------------------------------------
-
-const VALID_CHECKLIST_CATEGORIES = new Set<ChecklistCategory>([
-  'documents',
-  'clothes',
-  'tech',
-  'health',
-  'essentials',
-  'todo',
-]);
-
-export interface UpsertTripChecklistInput {
-  title: string;
-  category: ChecklistCategory;
-  assignee: string;
-  notes: string;
-  isChecked?: boolean;
-}
-
-function sanitizeChecklistFields(input: UpsertTripChecklistInput) {
-  return {
-    title: clampString((input.title || '').trim(), 120) || 'รายการใหม่',
-    category: VALID_CHECKLIST_CATEGORIES.has(input.category) ? input.category : 'essentials',
-    assignee: clampString((input.assignee || '').trim(), 80),
-    notes: clampString((input.notes || '').trim(), 300),
-  };
-}
-
-export function subscribeTripChecklist(
-  tripId: string,
-  onData: (items: TripChecklistItem[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = `trips/${tripId}/checklist`;
-  const q = query(collection(db, 'trips', tripId, 'checklist'), limit(200));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows: TripChecklistItem[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<TripChecklistItem, 'id'>),
-      }));
-      rows.sort((a, b) => {
-        if (a.isChecked !== b.isChecked) return a.isChecked ? 1 : -1;
-        const aMs = a.createdAt?.toMillis?.() ?? 0;
-        const bMs = b.createdAt?.toMillis?.() ?? 0;
-        if (aMs !== bMs) return aMs - bMs;
-        return a.title.localeCompare(b.title);
-      });
-      onData(rows);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function addTripChecklistItem(
-  tripId: string,
-  userUid: string,
-  input: UpsertTripChecklistInput
-): Promise<string> {
-  if (!userUid) throw new Error('กรุณาเข้าสู่ระบบก่อนเพิ่มรายการ');
-  if (!ID_PATTERN.test(tripId)) throw new Error('ไม่พบรหัสทริปที่ถูกต้อง');
-  const itemId = generateSafeId('chk');
-  const path = `trips/${tripId}/checklist/${itemId}`;
-  const fields = sanitizeChecklistFields(input);
-
-  try {
-    await setDoc(doc(db, 'trips', tripId, 'checklist', itemId), {
-      tripId,
-      ...fields,
-      isChecked: Boolean(input.isChecked),
-      createdByUid: userUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return itemId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function addTripChecklistItemsBulk(
-  tripId: string,
-  userUid: string,
-  items: Array<{ title: string; category: ChecklistCategory }>,
-  existingItems: TripChecklistItem[]
-): Promise<number> {
-  if (!userUid || !ID_PATTERN.test(tripId)) return 0;
-  const existingTitles = new Set(existingItems.map((item) => item.title.trim().toLowerCase()));
-  const toAdd = items.filter((item) => {
-    const clean = item.title.trim().toLowerCase();
-    return clean.length > 0 && !existingTitles.has(clean);
-  });
-  if (toAdd.length === 0) return 0;
-
-  const path = `trips/${tripId}/checklist`;
-  try {
-    const batch = writeBatch(db);
-    for (const item of toAdd.slice(0, 20)) {
-      const itemId = generateSafeId('chk');
-      const safeCat = VALID_CHECKLIST_CATEGORIES.has(item.category) ? item.category : 'essentials';
-      batch.set(doc(db, 'trips', tripId, 'checklist', itemId), {
-        tripId,
-        title: clampString(item.title.trim(), 120),
-        category: safeCat,
-        isChecked: false,
-        assignee: '',
-        notes: '',
-        createdByUid: userUid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch.commit();
-    return Math.min(toAdd.length, 20);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function toggleTripChecklistItem(
-  tripId: string,
-  itemId: string,
-  isChecked: boolean
-): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(itemId)) return;
-  const path = `trips/${tripId}/checklist/${itemId}`;
-  try {
-    await updateDoc(doc(db, 'trips', tripId, 'checklist', itemId), {
-      isChecked: Boolean(isChecked),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function updateTripChecklistItem(
-  tripId: string,
-  itemId: string,
-  input: UpsertTripChecklistInput
-): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(itemId)) return;
-  const path = `trips/${tripId}/checklist/${itemId}`;
-  const fields = sanitizeChecklistFields(input);
-  const payload: Record<string, unknown> = {
-    ...fields,
-    updatedAt: serverTimestamp(),
-  };
-  if (typeof input.isChecked === 'boolean') {
-    payload.isChecked = input.isChecked;
-  }
-
-  try {
-    await updateDoc(doc(db, 'trips', tripId, 'checklist', itemId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteTripChecklistItem(tripId: string, itemId: string): Promise<void> {
-  if (!ID_PATTERN.test(tripId) || !ID_PATTERN.test(itemId)) return;
-  const path = `trips/${tripId}/checklist/${itemId}`;
-  try {
-    await deleteDoc(doc(db, 'trips', tripId, 'checklist', itemId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function deleteCheckedChecklistItems(
-  tripId: string,
-  checkedItems: TripChecklistItem[]
-): Promise<number> {
-  if (!ID_PATTERN.test(tripId)) return 0;
-  const validIds = checkedItems.filter((item) => ID_PATTERN.test(item.id)).map((item) => item.id);
-  if (validIds.length === 0) return 0;
-  const path = `trips/${tripId}/checklist`;
-  try {
-    const batch = writeBatch(db);
-    for (const id of validIds.slice(0, 200)) {
-      batch.delete(doc(db, 'trips', tripId, 'checklist', id));
-    }
-    await batch.commit();
-    return Math.min(validIds.length, 200);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-
+// Domain services re-exported for backward-compatible imports.
+export * from './tripSavedLocationsService';
+export * from './tripBudgetService';
+export * from './tripFlightService';
+export * from './tripPlanningService';

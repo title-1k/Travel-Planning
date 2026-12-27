@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
 } from 'lucide-react';
+import { formatTripDayShortDate } from '../lib/dateTime';
 import { buildGoogleMapsUrl } from '../lib/googleMaps';
 import {
   detectStopHighlight,
@@ -39,11 +40,7 @@ interface HotelViewProps {
 }
 
 function formatDayDateShort(startDate: string, dayNumber: number): string {
-  if (!startDate) return `วันที่ ${dayNumber}`;
-  const [y, m, d] = startDate.split('-').map(Number);
-  if (!y || !m || !d) return `วันที่ ${dayNumber}`;
-  const date = new Date(y, m - 1, d + (dayNumber - 1));
-  return date.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+  return formatTripDayShortDate(startDate, dayNumber) || `วันที่ ${dayNumber}`;
 }
 
 interface HotelStayGroup {

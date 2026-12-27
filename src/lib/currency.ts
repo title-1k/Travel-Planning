@@ -43,7 +43,8 @@ export function getCachedFxRates(): FxRateTable {
       source: parsed.source === 'live' ? 'live' : 'fallback',
       updatedAt: parsed.updatedAt,
     };
-  } catch {
+  } catch (err) {
+    console.warn('Failed to read cached FX rates:', err);
     return { thbPerUnit: { ...FALLBACK_THB_PER_UNIT }, source: 'fallback' };
   }
 }
@@ -84,11 +85,12 @@ export async function fetchLiveFxRates(): Promise<FxRateTable> {
     };
     try {
       window.localStorage.setItem(CACHE_KEY, JSON.stringify(table));
-    } catch {
-      // ignore storage quota errors
+    } catch (err) {
+      console.warn('Failed to cache FX rates in localStorage:', err);
     }
     return table;
-  } catch {
+  } catch (err) {
+    console.warn('Failed to fetch live FX rates; using cached/fallback rates:', err);
     return cached;
   } finally {
     window.clearTimeout(timer);
