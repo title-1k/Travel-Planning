@@ -19,32 +19,32 @@ export const PLACE_CATEGORY_STYLE: Record<
 > = {
   sightseeing: {
     Icon: Landmark,
-    badgeClass: 'bg-[#F1E3E3] text-[#3B3B5E] border-[#D9E0FF]',
+    badgeClass: 'bg-[#242847] text-[#E6E9FF] border-[#3A3F6B]',
     softBg: 'bg-[#F8F5F1]',
   },
   dining: {
     Icon: Utensils,
-    badgeClass: 'bg-[#FFF3DC] text-[#845313] border-[#F2DCB0]',
+    badgeClass: 'bg-[#3A2812] text-[#FCD796] border-[#593E1E]',
     softBg: 'bg-[#FFFBF2]',
   },
   lodging: {
     Icon: BedDouble,
-    badgeClass: 'bg-[#F1ECFF] text-[#523996] border-[#DDD2FA]',
+    badgeClass: 'bg-[#2D2148] text-[#DFD2FF] border-[#493773]',
     softBg: 'bg-[#F8F5FF]',
   },
   transit: {
     Icon: Train,
-    badgeClass: 'bg-[#E7F6F9] text-[#186073] border-[#C5E8EF]',
+    badgeClass: 'bg-[#12303B] text-[#9BE3F0] border-[#214D5C]',
     softBg: 'bg-[#F1FAFC]',
   },
   activity: {
     Icon: Sparkles,
-    badgeClass: 'bg-[#E5F6EE] text-[#1B6043] border-[#C0E5D3]',
+    badgeClass: 'bg-[#133326] text-[#9CE5C3] border-[#225440]',
     softBg: 'bg-[#F2FBF6]',
   },
   shopping: {
     Icon: ShoppingBag,
-    badgeClass: 'bg-[#FDECEF] text-[#952A44] border-[#F4CAD5]',
+    badgeClass: 'bg-[#3F1B26] text-[#FBB8C8] border-[#632C3C]',
     softBg: 'bg-[#FFF5F7]',
   },
 };

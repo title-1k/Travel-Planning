@@ -85,12 +85,13 @@ import {
   cloneSharedTripToUser,
   createTrip,
   deleteTrip,
-  deleteTripExpense,
   deleteTripStop,
   deleteUserSavedLocation,
   ensureTripStartAndEndMilestones,
   fetchSharedTripSnapshot,
+  fetchTripChecklistSummary,
   fetchTripPhotos,
+  fetchTripWishlistCount,
   moveStopToEmptyDay,
   publishOrSyncShareLink,
   reorderTimetableStops,
@@ -170,7 +171,14 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
   const [flights, setFlights] = useState<TripFlight[]>([]);
   const [dayHeaders, setDayHeaders] = useState<Record<number, string>>({});
   const [wishlistItems, setWishlistItems] = useState<TripWishlistItem[]>([]);
+  const [wishlistLoadedTripId, setWishlistLoadedTripId] = useState<string | null>(null);
+  const [wishlistCount, setWishlistCount] = useState<number | null>(null);
   const [checklistItems, setChecklistItems] = useState<TripChecklistItem[]>([]);
+  const [checklistLoadedTripId, setChecklistLoadedTripId] = useState<string | null>(null);
+  const [checklistSummary, setChecklistSummary] = useState<{
+    total: number;
+    checked: number;
+  } | null>(null);
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   const [workspaceTab, setWorkspaceTab] = useState<
     'timetable' | 'transport' | 'hotel' | 'budget' | 'wishlist' | 'checklist'
@@ -645,6 +653,41 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
     pdfModalOpen,
   ]);
 
+  // Fetch lightweight counts on trip open so badges render before opening lazy tabs
+  useEffect(() => {
+    const canFetch =
+      authReady &&
+      Boolean(userUid) &&
+      !incomingShareId &&
+      Boolean(activeTripId) &&
+      canAccessActiveTrip &&
+      !suspendTripListeners;
+    if (!canFetch || !activeTripId) return;
+    let cancelled = false;
+    Promise.all([
+      fetchTripWishlistCount(activeTripId),
+      fetchTripChecklistSummary(activeTripId),
+    ])
+      .then(([wCount, cSummary]) => {
+        if (cancelled) return;
+        setWishlistCount((prev) => (prev === null ? wCount : prev));
+        setChecklistSummary((prev) => (prev === null ? cSummary : prev));
+      })
+      .catch((err) => {
+        console.warn('Could not load wishlist/checklist counts:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    userUid,
+    activeTripId,
+    canAccessActiveTrip,
+    incomingShareId,
+    suspendTripListeners,
+  ]);
+
   // Lazy-attach wishlist listener when Wishlist tab or add-place modal is open
   useEffect(() => {
     const shouldListen =
@@ -658,7 +701,11 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
     if (!shouldListen || !activeTripId) return;
     const unsubWishlist = subscribeTripWishlist(
       activeTripId,
-      (nextItems) => setWishlistItems(nextItems),
+      (nextItems) => {
+        setWishlistItems(nextItems);
+        setWishlistLoadedTripId(activeTripId);
+        setWishlistCount(nextItems.length);
+      },
       () => setWishlistItems([])
     );
     return () => unsubWishlist();
@@ -687,7 +734,14 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
     if (!shouldListen || !activeTripId) return;
     const unsubChecklist = subscribeTripChecklist(
       activeTripId,
-      (nextItems) => setChecklistItems(nextItems),
+      (nextItems) => {
+        setChecklistItems(nextItems);
+        setChecklistLoadedTripId(activeTripId);
+        setChecklistSummary({
+          total: nextItems.length,
+          checked: nextItems.filter((i) => i.isChecked).length,
+        });
+      },
       () => setChecklistItems([])
     );
     return () => unsubChecklist();
@@ -713,7 +767,11 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
     setDockFabOpen(false);
     setFlights([]);
     setWishlistItems([]);
+    setWishlistLoadedTripId(null);
+    setWishlistCount(null);
     setChecklistItems([]);
+    setChecklistLoadedTripId(null);
+    setChecklistSummary(null);
   }, [activeTripId, incomingShareId]);
 
   const handleSignIn = async () => {
@@ -973,21 +1031,21 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
 
   const handleDeleteStop = async (stop: MapStopItem) => {
     if (!activeTrip) return;
+    const linkedExpense = expensesByStopId[stop.id];
     await deleteTripStop(
       activeTrip.id,
       stop.id,
       stops,
       user?.uid ?? '',
-      activeRouteResolver
+      activeRouteResolver,
+      linkedExpense
+        ? {
+            beforeCommitBatch: (batch) => {
+              stageExpenseDeleteInBatch(batch, activeTrip.id, linkedExpense.id);
+            },
+          }
+        : undefined
     );
-    const linkedExpense = expensesByStopId[stop.id];
-    if (linkedExpense) {
-      try {
-        await deleteTripExpense(activeTrip.id, linkedExpense.id);
-      } catch (err) {
-        console.error('Failed to delete linked stop expense:', err);
-      }
-    }
     if (selectedStopId === stop.id) {
       setSelectedStopId(null);
     }
@@ -2150,11 +2208,15 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
                         >
                           <Bookmark className="w-3.5 h-3.5 shrink-0" />
                           <span>อยากไป</span>
-                          {wishlistItems.length > 0 && (
-                            <span className="tabular-nums opacity-80">
-                              ({wishlistItems.length})
-                            </span>
-                          )}
+                          {(() => {
+                            const count =
+                              wishlistLoadedTripId === activeTripId
+                                ? wishlistItems.length
+                                : (wishlistCount ?? 0);
+                            return count > 0 ? (
+                              <span className="tabular-nums opacity-80">({count})</span>
+                            ) : null;
+                          })()}
                         </button>
                         <button
                           type="button"
@@ -2173,11 +2235,21 @@ function WorkspaceApp({ initialUser }: { initialUser: User }) {
                         >
                           <CheckSquare className="w-3.5 h-3.5 shrink-0" />
                           <span>เช็กลิสต์</span>
-                          {checklistItems.length > 0 && (
-                            <span className="tabular-nums opacity-80">
-                              ({checklistItems.filter((i) => i.isChecked).length}/{checklistItems.length})
-                            </span>
-                          )}
+                          {(() => {
+                            const total =
+                              checklistLoadedTripId === activeTripId
+                                ? checklistItems.length
+                                : (checklistSummary?.total ?? 0);
+                            const checked =
+                              checklistLoadedTripId === activeTripId
+                                ? checklistItems.filter((i) => i.isChecked).length
+                                : (checklistSummary?.checked ?? 0);
+                            return total > 0 ? (
+                              <span className="tabular-nums opacity-80">
+                                ({checked}/{total})
+                              </span>
+                            ) : null;
+                          })()}
                         </button>
                       </div>
                     </div>

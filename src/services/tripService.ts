@@ -2085,7 +2085,8 @@ export async function deleteTripStop(
   stopId: string,
   existingStops: TripStop[] = [],
   userUid = '',
-  resolveRouteDuration?: RouteDurationResolver
+  resolveRouteDuration?: RouteDurationResolver,
+  options?: { beforeCommitBatch?: (batch: WriteBatch) => void }
 ): Promise<void> {
   const path = `trips/${tripId}/stops/${stopId}`;
   try {
@@ -2166,12 +2167,16 @@ export async function deleteTripStop(
         new Set([...plan.deletes, stopId])
       );
       syncBackupsForMainTimeChanges(batch, tripId, existingStops, changedMainPairs);
+      options?.beforeCommitBatch?.(batch);
       await batch.commit();
       return;
     }
 
-    await deleteDoc(doc(db, 'trips', tripId, 'stops', stopId));
-    await deleteDoc(doc(db, 'trips', tripId, 'photos', stopId));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'trips', tripId, 'stops', stopId));
+    batch.delete(doc(db, 'trips', tripId, 'photos', stopId));
+    options?.beforeCommitBatch?.(batch);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

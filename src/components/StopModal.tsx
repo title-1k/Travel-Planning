@@ -287,6 +287,15 @@ export const StopModal: React.FC<StopModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pictureMenuRef = useRef<HTMLDivElement | null>(null);
   const autoFetchedHoursForIdRef = useRef<string | null>(null);
+  const lastInitSessionKeyRef = useRef<string | null>(null);
+  const userTouchedPhotoRef = useRef(false);
+  const pairedStopSnapshotRef = useRef<{
+    id: string;
+    notes: string;
+    openingHours: string;
+    customPhotoUrl: string;
+    hasUploadedPhoto: boolean;
+  } | null>(null);
 
   const placesLib = useMapsLibrary('places');
   const hasMapsApiKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
@@ -302,7 +311,26 @@ export const StopModal: React.FC<StopModalProps> = ({
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      lastInitSessionKeyRef.current = null;
+      userTouchedPhotoRef.current = false;
+      pairedStopSnapshotRef.current = null;
+      return;
+    }
+
+    const sessionKey = initialStop
+      ? `edit:${initialStop.id}`
+      : initialSlotPreset
+        ? `preset:${initialSlotPreset.dayNumber}:${initialSlotPreset.startTime}:${initialSlotPreset.endTime}:${initialSlotPreset.isBackup ? 1 : 0}:${initialSlotPreset.highlightPreset ?? ''}:${initialSlotPreset.category ?? ''}:${initialSlotPreset.prefillPlace?.placeName ?? ''}`
+        : 'new';
+
+    if (lastInitSessionKeyRef.current === sessionKey) {
+      return;
+    }
+    lastInitSessionKeyRef.current = sessionKey;
+    userTouchedPhotoRef.current = false;
+    pairedStopSnapshotRef.current = null;
+
     setFormError(null);
     setMapsNotice(null);
     setMapsError(null);
@@ -416,12 +444,20 @@ export const StopModal: React.FC<StopModalProps> = ({
             ? findPairedHotelStop(initialStop, existingStops, currentRole)
             : null;
         if (paired) {
+          pairedStopSnapshotRef.current = {
+            id: paired.id,
+            notes: paired.notes,
+            openingHours: paired.openingHours || '',
+            customPhotoUrl: paired.customPhotoUrl || '',
+            hasUploadedPhoto: Boolean(paired.hasUploadedPhoto),
+          };
           setStayPairedStopId(paired.id);
           setEnablePairedStay(true);
           setPairedDayNumber(paired.dayNumber);
           setPairedStartTime(paired.startTime || (currentRole === 'checkin' ? '11:00' : '15:00'));
           setPairedEndTime(paired.endTime || (currentRole === 'checkin' ? '11:30' : '16:00'));
         } else {
+          pairedStopSnapshotRef.current = null;
           setStayPairedStopId(null);
           setEnablePairedStay(false);
           const fallbackDay =
@@ -516,6 +552,12 @@ export const StopModal: React.FC<StopModalProps> = ({
     existingStops,
     resetSession,
   ]);
+
+  useEffect(() => {
+    if (!isOpen || !initialStop?.hasUploadedPhoto || !initialUploadedPhoto) return;
+    if (userTouchedPhotoRef.current) return;
+    setUploadedPhotoDataUrl(initialUploadedPhoto);
+  }, [isOpen, initialStop?.id, initialStop?.hasUploadedPhoto, initialUploadedPhoto]);
 
   useEffect(() => {
     if (!pictureMenuOpen) return;
@@ -1122,6 +1164,7 @@ export const StopModal: React.FC<StopModalProps> = ({
     setIsCompressingPhoto(true);
     try {
       const compressed = await compressImageFile(file);
+      userTouchedPhotoRef.current = true;
       setUploadedPhotoDataUrl(compressed);
       setRemoveUploadedPhoto(false);
     } catch (err: unknown) {
@@ -1205,6 +1248,11 @@ export const StopModal: React.FC<StopModalProps> = ({
         ? `${pairedMeta.prefix}${baseHotelName}`
         : pairedMeta.defaultTitle;
 
+      const existingPairedMeta =
+        stayPairedStopId && pairedStopSnapshotRef.current?.id === stayPairedStopId
+          ? pairedStopSnapshotRef.current
+          : null;
+
       pairedStayDraft = {
         existingStopId: stayPairedStopId,
         input: {
@@ -1218,12 +1266,12 @@ export const StopModal: React.FC<StopModalProps> = ({
           lng: hasCoords ? lng : 0,
           mapsUrl: mapsUrl.trim(),
           category: 'lodging',
-          customPhotoUrl: '',
-          hasUploadedPhoto: false,
+          customPhotoUrl: existingPairedMeta ? existingPairedMeta.customPhotoUrl : '',
+          hasUploadedPhoto: existingPairedMeta ? existingPairedMeta.hasUploadedPhoto : false,
           uploadedPhotoDataUrl: null,
           removeUploadedPhoto: false,
-          notes: notes.trim(),
-          openingHours: openingHours.trim().slice(0, 500),
+          notes: existingPairedMeta ? existingPairedMeta.notes : '',
+          openingHours: existingPairedMeta ? existingPairedMeta.openingHours : '',
           isBackup: false,
         },
       };
@@ -2744,6 +2792,7 @@ export const StopModal: React.FC<StopModalProps> = ({
                         onClick={() => {
                           setPictureMenuOpen(false);
                           setShowPhotoUrlInput(false);
+                          userTouchedPhotoRef.current = true;
                           setUploadedPhotoDataUrl(null);
                           setCustomPhotoUrl('');
                           if (initialStop?.hasUploadedPhoto) {

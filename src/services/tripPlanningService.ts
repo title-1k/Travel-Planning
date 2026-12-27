@@ -2,12 +2,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type Unsubscribe,
   type WriteBatch,
@@ -137,6 +139,17 @@ export function stageWishlistDeleteInBatch(
   batch.delete(doc(db, 'trips', tripId, 'wishlist', itemId));
 }
 
+export async function fetchTripWishlistCount(tripId: string): Promise<number> {
+  if (!ID_PATTERN.test(tripId)) return 0;
+  const path = `trips/${tripId}/wishlist`;
+  try {
+    const snap = await getCountFromServer(collection(db, 'trips', tripId, 'wishlist'));
+    return snap.data().count;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
 export function subscribeTripWishlist(
   tripId: string,
   onData: (items: TripWishlistItem[]) => void,
@@ -251,6 +264,26 @@ function sanitizeChecklistFields(input: UpsertTripChecklistInput) {
     assignee: clampString((input.assignee || '').trim(), 80),
     notes: clampString((input.notes || '').trim(), 300),
   };
+}
+
+export async function fetchTripChecklistSummary(
+  tripId: string
+): Promise<{ total: number; checked: number }> {
+  if (!ID_PATTERN.test(tripId)) return { total: 0, checked: 0 };
+  const path = `trips/${tripId}/checklist`;
+  try {
+    const col = collection(db, 'trips', tripId, 'checklist');
+    const [totalSnap, checkedSnap] = await Promise.all([
+      getCountFromServer(col),
+      getCountFromServer(query(col, where('isChecked', '==', true))),
+    ]);
+    return {
+      total: totalSnap.data().count,
+      checked: checkedSnap.data().count,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 
 export function subscribeTripChecklist(

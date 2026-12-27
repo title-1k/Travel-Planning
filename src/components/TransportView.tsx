@@ -350,12 +350,12 @@ export const TransportView: React.FC<TransportViewProps> = ({
         ? existing.customSplits
         : undefined;
       let rescaledCustomSplit = false;
+      const currencyChanged = Boolean(existing && existing.currency !== fuelCurrency);
+      const amountChanged = Boolean(
+        existing && Math.abs(roundedAmount - (Number(existing.amount) || 0)) >= 0.01
+      );
 
-      if (
-        existing &&
-        existing.splitMethod === 'custom' &&
-        Math.abs(roundedAmount - (Number(existing.amount) || 0)) >= 0.01
-      ) {
+      if (existing && existing.splitMethod === 'custom' && (amountChanged || currencyChanged)) {
         const oldEntries = Array.isArray(existing.customSplits)
           ? existing.customSplits.filter((c) => c.name.trim() && (Number(c.amount) || 0) > 0)
           : [];
@@ -399,9 +399,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
       if (editingFuelId) {
         await updateTripExpense(trip.id, editingFuelId, payload);
         onNotify(
-          rescaledCustomSplit
-            ? 'แก้ไขค่าน้ำมันแล้ว (ปรับสัดส่วนการหารตามยอดใหม่)'
-            : 'แก้ไขรายการค่าน้ำมันแล้ว'
+          currencyChanged && rescaledCustomSplit
+            ? `แก้ไขค่าน้ำมันแล้ว (ปรับสัดส่วนการหารเป็น ${fuelCurrency} ตามยอดใหม่ — กรุณาตรวจสอบในหน้างบประมาณ)`
+            : rescaledCustomSplit
+              ? 'แก้ไขค่าน้ำมันแล้ว (ปรับสัดส่วนการหารตามยอดใหม่)'
+              : 'แก้ไขรายการค่าน้ำมันแล้ว'
         );
       } else {
         await addTripExpense(trip.id, currentUserUid, payload);
@@ -757,6 +759,20 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 </select>
               </div>
             </div>
+
+            {(() => {
+              const editingItem = editingFuelId
+                ? savedFuelExpenses.find((item) => item.id === editingFuelId) ?? null
+                : null;
+              if (!editingItem || editingItem.splitMethod !== 'custom' || editingItem.currency === fuelCurrency) {
+                return null;
+              }
+              return (
+                <p className="rounded-xl border border-[#F0D29C] bg-[#FFF8E8] px-3 py-2 text-[11px] font-medium text-[#7A4B08]">
+                  รายการนี้ใช้การหารแบบกำหนดเอง ({editingItem.currency}) เมื่อเปลี่ยนเป็น {fuelCurrency} ระบบจะคงสัดส่วนเดิมตามยอดที่กรอก — กรุณาตรวจสอบอีกครั้งในหน้างบประมาณ
+                </p>
+              );
+            })()}
 
             <div
               className={`grid grid-cols-1 gap-2 items-end ${
