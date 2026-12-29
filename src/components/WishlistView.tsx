@@ -245,16 +245,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   const handleMapsUrlChange = (raw: string) => {
     setMapsUrl(raw);
     const trimmed = raw.trim();
-    if (!trimmed) {
-      setHasCoords(false);
-      setLat(0);
-      setLng(0);
-      return;
-    }
-    if (!isValidHttpUrl(trimmed)) {
-      setHasCoords(false);
-      setLat(0);
-      setLng(0);
+    if (!trimmed || !isValidHttpUrl(trimmed)) {
       return;
     }
     const parsed = parseGoogleMapsUrl(trimmed);
@@ -262,10 +253,6 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       setHasCoords(true);
       setLat(parsed.lat);
       setLng(parsed.lng);
-    } else {
-      setHasCoords(false);
-      setLat(0);
-      setLng(0);
     }
     if (!placeName.trim() && parsed.placeName) {
       setPlaceName(parsed.placeName);

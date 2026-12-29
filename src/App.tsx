@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Menu, X } from 'lucide-react';
+import { CoupleWalkBackdrop } from './components/CoupleWalkBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -297,6 +298,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <LandingShell />
+      <CoupleWalkBackdrop />
     </ErrorBoundary>
   );
 }

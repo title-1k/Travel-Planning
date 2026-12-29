@@ -4,7 +4,12 @@ import {
   computeMinimumTransfers,
   getExpenseShares,
   getExpenseSplitBadgeText,
+  getLegacyTransferSettlementKey,
+  getTransferSettlementKey,
+  isCurrencyScopedSettlementKey,
+  isTransferSettledInSet,
   mapPlaceCategoryToExpenseCategory,
+  parseTransferSettlementKey,
 } from '../expenseSplit';
 import type { TripExpense } from '../../types/trip';
 
@@ -83,5 +88,34 @@ describe('expenseSplit', () => {
       splitMembers: ['Alice', 'Bob', 'Carol'],
     });
     expect(badge).toBe('หารเท่า 3 คน');
+  });
+
+  it('formats, parses, and matches currency-scoped and legacy settlement keys', () => {
+    const tr = { from: 'Alice', to: 'Bob', amount: 500.4 };
+    const scoped = getTransferSettlementKey(tr, 'THB');
+    const legacy = getLegacyTransferSettlementKey(tr);
+
+    expect(scoped).toBe('THB|alice|bob|500');
+    expect(legacy).toBe('alice|bob|500');
+    expect(isCurrencyScopedSettlementKey(scoped)).toBe(true);
+    expect(isCurrencyScopedSettlementKey(legacy)).toBe(false);
+
+    expect(parseTransferSettlementKey(scoped)).toEqual({
+      currency: 'THB',
+      fromKey: 'alice',
+      toKey: 'bob',
+      amount: '500',
+    });
+    expect(parseTransferSettlementKey(legacy)).toEqual({
+      currency: null,
+      fromKey: 'alice',
+      toKey: 'bob',
+      amount: '500',
+    });
+    expect(parseTransferSettlementKey('invalid')).toBeNull();
+
+    expect(isTransferSettledInSet(new Set([scoped]), tr, 'THB')).toBe(true);
+    expect(isTransferSettledInSet(new Set([legacy]), tr, 'THB')).toBe(true);
+    expect(isTransferSettledInSet(new Set([scoped]), tr, 'JPY')).toBe(false);
   });
 });

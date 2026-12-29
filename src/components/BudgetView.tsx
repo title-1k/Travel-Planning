@@ -32,6 +32,9 @@ import {
   computeMinimumTransfers,
   formatMoneyShort,
   getExpenseSplitBadgeText,
+  getLegacyTransferSettlementKey,
+  getTransferSettlementKey,
+  isCurrencyScopedSettlementKey,
 } from '../lib/expenseSplit';
 import {
   addTripExpense,
@@ -95,29 +98,6 @@ function formatMoney(amount: number, currency: BudgetCurrency): string {
     maximumFractionDigits: meta.decimals,
   });
   return `${meta.symbol}${formatted}`;
-}
-
-function getLegacyTransferSettlementKey(tr: {
-  from: string;
-  to: string;
-  amount: number;
-}): string {
-  return `${tr.from.trim().toLowerCase()}|${tr.to.trim().toLowerCase()}|${Math.round(tr.amount)}`.slice(
-    0,
-    160
-  );
-}
-
-function getTransferSettlementKey(
-  tr: { from: string; to: string; amount: number },
-  currency: BudgetCurrency
-): string {
-  return `${currency}|${getLegacyTransferSettlementKey(tr)}`.slice(0, 160);
-}
-
-function isCurrencyScopedKey(key: string): boolean {
-  const parts = key.split('|');
-  return parts.length >= 4 && CURRENCY_ORDER.includes(parts[0] as BudgetCurrency);
 }
 
 export const BudgetView: React.FC<BudgetViewProps> = ({
@@ -502,7 +482,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
     const nextKeys = prevKeys.filter((k) => {
       if (k === targetKey || k === legacyKey) return false;
       // Preserve settled entries scoped to a different currency (e.g. when toggling currency/FX)
-      if (isCurrencyScopedKey(k) && !k.startsWith(currencyPrefix)) return true;
+      if (isCurrencyScopedSettlementKey(k) && !k.startsWith(currencyPrefix)) return true;
       return activeKeys.has(k);
     });
     if (!wasSettled) {
@@ -636,7 +616,17 @@ export const BudgetView: React.FC<BudgetViewProps> = ({
               splitMembers: effectiveSplitMembers,
               customSplits: effectiveCustomSplits,
             }
-          : {}),
+          : editingExpense
+            ? {
+                splitMethod: editingExpense.splitMethod || splitMethod,
+                splitMembers: Array.isArray(editingExpense.splitMembers)
+                  ? editingExpense.splitMembers
+                  : splitMembers,
+                customSplits: Array.isArray(editingExpense.customSplits)
+                  ? editingExpense.customSplits
+                  : customSplits,
+              }
+            : {}),
       };
       if (editingExpense) {
         await updateTripExpense(trip.id, editingExpense.id, payload);

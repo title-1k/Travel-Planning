@@ -20,6 +20,7 @@ import {
   ID_PATTERN,
   OperationType,
 } from '../lib/firebase';
+import { parseTransferSettlementKey } from '../lib/expenseSplit';
 import type {
   BudgetCurrency,
   ExpenseCategory,
@@ -413,13 +414,11 @@ export async function saveTripMembersAndRenameExpenses(
       .map((k) => clampString((k || '').trim(), 160))
       .filter((k) => {
         if (!k) return false;
-        const parts = k.split('|');
-        if (parts.length < 2) return false;
-        const fromKey = parts[0].trim().toLowerCase();
-        const toKey = parts[1].trim().toLowerCase();
-        if (renamedOldKeys.has(fromKey) || renamedOldKeys.has(toKey)) return false;
+        const parsed = parseTransferSettlementKey(k);
+        if (!parsed) return false;
+        if (renamedOldKeys.has(parsed.fromKey) || renamedOldKeys.has(parsed.toKey)) return false;
         if (safeMemberKeySet.size > 0) {
-          return safeMemberKeySet.has(fromKey) && safeMemberKeySet.has(toKey);
+          return safeMemberKeySet.has(parsed.fromKey) && safeMemberKeySet.has(parsed.toKey);
         }
         return true;
       })

@@ -289,3 +289,79 @@ export function computeMinimumTransfers(
 
   return transfers;
 }
+
+const VALID_SETTLEMENT_CURRENCIES = new Set<BudgetCurrency>([
+  'THB',
+  'JPY',
+  'USD',
+  'EUR',
+  'GBP',
+  'KRW',
+  'SGD',
+]);
+
+export function getLegacyTransferSettlementKey(tr: {
+  from: string;
+  to: string;
+  amount: number;
+}): string {
+  return `${tr.from.trim().toLowerCase()}|${tr.to.trim().toLowerCase()}|${Math.round(tr.amount)}`.slice(
+    0,
+    160
+  );
+}
+
+export function getTransferSettlementKey(
+  tr: { from: string; to: string; amount: number },
+  currency: BudgetCurrency
+): string {
+  return `${currency}|${getLegacyTransferSettlementKey(tr)}`.slice(0, 160);
+}
+
+export function isCurrencyScopedSettlementKey(key: string): boolean {
+  const parts = key.split('|');
+  return parts.length >= 4 && VALID_SETTLEMENT_CURRENCIES.has(parts[0].trim().toUpperCase() as BudgetCurrency);
+}
+
+export function parseTransferSettlementKey(key: string): {
+  currency: BudgetCurrency | null;
+  fromKey: string;
+  toKey: string;
+  amount: string;
+} | null {
+  const parts = (key || '').split('|');
+  if (parts.length < 2) return null;
+  const maybeCurrency = parts[0].trim().toUpperCase() as BudgetCurrency;
+  if (parts.length >= 4 && VALID_SETTLEMENT_CURRENCIES.has(maybeCurrency)) {
+    const fromKey = parts[1].trim().toLowerCase();
+    const toKey = parts[2].trim().toLowerCase();
+    if (!fromKey || !toKey) return null;
+    return {
+      currency: maybeCurrency,
+      fromKey,
+      toKey,
+      amount: parts[3].trim(),
+    };
+  }
+  const fromKey = parts[0].trim().toLowerCase();
+  const toKey = parts[1].trim().toLowerCase();
+  if (!fromKey || !toKey) return null;
+  return {
+    currency: null,
+    fromKey,
+    toKey,
+    amount: (parts[2] ?? '').trim(),
+  };
+}
+
+export function isTransferSettledInSet(
+  settledKeys: Set<string>,
+  tr: { from: string; to: string; amount: number },
+  currency: BudgetCurrency
+): boolean {
+  return (
+    settledKeys.has(getTransferSettlementKey(tr, currency)) ||
+    settledKeys.has(getLegacyTransferSettlementKey(tr))
+  );
+}
+

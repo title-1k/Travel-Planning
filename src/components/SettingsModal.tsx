@@ -217,15 +217,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setFormNotice(
         `ตรวจพบพิกัดแล้ว (${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)})`
       );
-    } else {
-      setHasCoords(false);
-      setLat(0);
-      setLng(0);
-      if (parsed.isShortLink) {
-        setFormNotice('บันทึกลิงก์สั้นได้ แนะนำให้ค้นหาจากช่องด้านบนเพื่อให้คำนวณเวลาเดินทางแม่นยำ');
-      } else if (parsed.placeName && !label.trim()) {
-        setLabel(parsed.placeName.slice(0, 80));
-      }
+    } else if (parsed.isShortLink) {
+      setFormNotice(
+        hasCoords
+          ? 'บันทึกลิงก์สั้นแล้ว โดยยังคงพิกัดเดิมไว้'
+          : 'บันทึกลิงก์สั้นได้ แนะนำให้ค้นหาจากช่องด้านบนเพื่อให้คำนวณเวลาเดินทางแม่นยำ'
+      );
+    } else if (parsed.placeName && !label.trim()) {
+      setLabel(parsed.placeName.slice(0, 80));
     }
   };
 

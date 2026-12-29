@@ -13,12 +13,14 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { convertCurrency, getCachedFxRates } from '../lib/currency';
+import { fetchLiveFxRates, getCachedFxRates, convertCurrency } from '../lib/currency';
 import {
   collectTripMemberNames,
   computeMemberSettlements,
   computeMinimumTransfers,
   formatMoneyShort,
+  getTransferSettlementKey,
+  isTransferSettledInSet,
 } from '../lib/expenseSplit';
 import {
   formatThaiDate,
@@ -117,7 +119,24 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
 
   const activeCurrency: BudgetCurrency = budgetSettings?.currency || 'THB';
   const targetAmount = budgetSettings?.targetAmount || 0;
-  const fxRates = useMemo(() => getCachedFxRates(), []);
+  const [fxRates, setFxRates] = useState(() => getCachedFxRates());
+
+  const hasForeignCurrency = useMemo(
+    () => expenses.some((item) => item.currency && item.currency !== activeCurrency),
+    [expenses, activeCurrency]
+  );
+
+  useEffect(() => {
+    if (!isOpen || !hasForeignCurrency) return;
+    setFxRates(getCachedFxRates());
+    let active = true;
+    void fetchLiveFxRates().then((table) => {
+      if (active) setFxRates(table);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, hasForeignCurrency]);
 
   const tripMembers = useMemo(
     () => collectTripMemberNames(trip, currentUserName, expenses, budgetSettings?.memberNames),
@@ -572,11 +591,8 @@ export const TripPdfSheet: React.FC<TripPdfSheetProps> = ({
               ) : (
                 <div className="space-y-1">
                   {minimumTransfers.map((tr) => {
-                    const key = `${tr.from.trim().toLowerCase()}|${tr.to.trim().toLowerCase()}|${Math.round(tr.amount)}`.slice(
-                      0,
-                      160
-                    );
-                    const paid = settledKeySet.has(key);
+                    const key = getTransferSettlementKey(tr, activeCurrency);
+                    const paid = isTransferSettledInSet(settledKeySet, tr, activeCurrency);
                     return (
                       <div
                         key={key}

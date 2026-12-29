@@ -240,7 +240,208 @@
   animation: haptic-menu-pop-up 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes couple-walk-across {
+  0% {
+    transform: translate3d(-190px, 0, 0);
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  94% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(100vw + 40px), 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes couple-ground-fade {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes couple-bob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.4px);
+  }
+}
+
+@keyframes couple-leg-swing-a {
+  0%, 100% {
+    transform: rotate(-18deg);
+  }
+  50% {
+    transform: rotate(18deg);
+  }
+}
+
+@keyframes couple-leg-swing-b {
+  0%, 100% {
+    transform: rotate(18deg);
+  }
+  50% {
+    transform: rotate(-18deg);
+  }
+}
+
+@keyframes couple-arm-swing {
+  0%, 100% {
+    transform: rotate(-14deg);
+  }
+  50% {
+    transform: rotate(15deg);
+  }
+}
+
+@keyframes couple-scarf-flutter {
+  0%, 100% {
+    transform: rotate(-4deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(6deg) translateY(-1px);
+  }
+}
+
+@keyframes couple-heart-float {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.75);
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-15px) scale(1.08);
+  }
+}
+
+@keyframes couple-plane-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg);
+  }
+  50% {
+    transform: translate3d(4px, -4px, 0) rotate(2deg);
+  }
+}
+
+@keyframes couple-shadow-pulse {
+  0%, 100% {
+    transform: scaleX(1);
+    opacity: 0.14;
+  }
+  50% {
+    transform: scaleX(0.88);
+    opacity: 0.09;
+  }
+}
+
+.animate-couple-walk {
+  animation: couple-walk-across 13.5s linear 0.3s both;
+}
+
+.animate-couple-ground {
+  animation: couple-ground-fade 13.5s linear 0.3s both;
+}
+
+.animate-couple-bob {
+  animation: couple-bob 0.62s ease-in-out infinite;
+}
+
+.animate-couple-bob-alt {
+  animation: couple-bob 0.62s ease-in-out 0.14s infinite;
+}
+
+.animate-couple-suitcase {
+  animation: couple-bob 0.62s ease-in-out 0.08s infinite;
+}
+
+.animate-leg-front-a {
+  transform-box: view-box;
+  transform-origin: 76px 68px;
+  animation: couple-leg-swing-a 0.62s ease-in-out infinite;
+}
+
+.animate-leg-back-a {
+  transform-box: view-box;
+  transform-origin: 76px 68px;
+  animation: couple-leg-swing-b 0.62s ease-in-out infinite;
+}
+
+.animate-leg-front-b {
+  transform-box: view-box;
+  transform-origin: 125.5px 64px;
+  animation: couple-leg-swing-b 0.62s ease-in-out 0.1s infinite;
+}
+
+.animate-leg-back-b {
+  transform-box: view-box;
+  transform-origin: 125.5px 64px;
+  animation: couple-leg-swing-a 0.62s ease-in-out 0.1s infinite;
+}
+
+.animate-arm-swing-b {
+  transform-box: view-box;
+  transform-origin: 132px 42px;
+  animation: couple-arm-swing 0.62s ease-in-out 0.1s infinite;
+}
+
+.animate-couple-scarf {
+  transform-box: view-box;
+  transform-origin: 72px 41px;
+  animation: couple-scarf-flutter 0.72s ease-in-out infinite;
+}
+
+.animate-couple-heart-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: couple-heart-float 2.2s ease-out infinite;
+}
+
+.animate-couple-heart-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: couple-heart-float 2.2s ease-out 0.9s infinite;
+}
+
+.animate-couple-plane {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: couple-plane-drift 2.4s ease-in-out infinite;
+}
+
+.animate-couple-shadow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: couple-shadow-pulse 0.62s ease-in-out infinite;
+}
+
+.animate-couple-shadow-alt {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: couple-shadow-pulse 0.62s ease-in-out 0.14s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .animate-couple-walk,
+  .animate-couple-ground {
+    display: none !important;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
